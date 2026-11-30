@@ -75,13 +75,13 @@ SETTORI_GICS = {
     "Real Estate": "Immobiliare",
 }
 
-# Pesi dei settori nell'indice MSCI ACWI (USD), dalla scheda ufficiale MSCI «Index Factsheet» del 30/09/2026,
-# sezione Sector Weights: https://www.msci.com/documents/10199/255599/msci-acwi-net.pdf
+# Pesi dei settori nell'indice MSCI ACWI (USD), dalla scheda ufficiale MSCI «Index Factsheet» del 30/10/2026,
+# sezione Sector Weights: https://www.msci.com/documents/10199/255599/msci-acwi-net.pdf — Verificato: 2026-11
 # Da riverificare a ogni release: il peso della tecnologia cambia di qualche punto in pochi mesi.
 PESI_MONDO = {
-    "Information Technology": 0.3321, "Financials": 0.1617, "Industrials": 0.1027, "Health Care": 0.0842,
-    "Consumer Discretionary": 0.0824, "Communication Services": 0.0801, "Consumer Staples": 0.0451,
-    "Energy": 0.0396, "Materials": 0.0351, "Utilities": 0.0225, "Real Estate": 0.0145,
+    "Information Technology": 0.3118, "Financials": 0.1663, "Industrials": 0.1023, "Health Care": 0.0936,
+    "Consumer Discretionary": 0.0857, "Communication Services": 0.0704, "Consumer Staples": 0.0509,
+    "Energy": 0.0449, "Materials": 0.0345, "Utilities": 0.0244, "Real Estate": 0.0153,
 }
 
 
@@ -448,7 +448,7 @@ def stampa_proiezione(p):
 def leggi_composizione(path):
     """Composizione settoriale degli strumenti, da un CSV in uno dei due formati (righe «#» saltate, BOM ammesso):
     strumento;dimensione;voce;peso scritto da importa-composizione-etf.py, di cui contano le righe «settore»
-    (le righe «paese» e «titolo» servono al look-through), oppure strumento;settore;peso compilato a mano.
+    (le righe «paese», «titolo» e «valuta» servono al look-through), oppure strumento;settore;peso compilato a mano.
     La chiave è il campo «strumento» del CSV: un ISIN o un nome (vedi chiave_composizione).
     Pesi in frazione o in percento (se quelli di uno strumento sommano più di 1,5), virgola o punto."""
     if not os.path.exists(path):
@@ -472,9 +472,9 @@ def leggi_composizione(path):
         if not any(r.values()):
             continue
         if importato:
-            if r["dimensione"] not in ("settore", "paese", "titolo"):
+            if r["dimensione"] not in ("settore", "paese", "titolo", "valuta"):
                 errore(f"--composizione: dimensione {r['dimensione']!r} sconosciuta ({r['strumento']}): "
-                       "attese «settore», «paese» o «titolo»")
+                       "attese «settore», «paese», «titolo» o «valuta»")
             if r["dimensione"] != "settore":
                 continue
             r["settore"] = r["voce"]
@@ -763,6 +763,8 @@ def main():
             "profilo_usato": {**{k: v for k, v in profilo.items() if k not in ("fonte", "natura")},
                               "eta_pensione": c["ETA_PENSIONE"], "pensione_netta": c["PENSIONE_NETTA"],
                               "eta_fine": c["ETA_FINE"], "origine": origine},
+            # vero senza --dati: il JSON può circolare da solo, e il cruscotto anonimo rifiuta gli importi d'esempio
+            "dati_esempio": esempio,
         })
 
 

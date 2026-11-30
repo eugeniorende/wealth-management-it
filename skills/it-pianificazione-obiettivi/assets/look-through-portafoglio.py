@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-look-through-portafoglio.py — cosa possiedi davvero sommando gli ETF: settori, paesi e primi titoli aggregati
+look-through-portafoglio.py — cosa possiedi davvero sommando gli ETF: settori, paesi, valute e primi titoli aggregati
 su tutte le posizioni, pesati per controvalore.
 
 Perché esiste: composizione.csv (scritto da importa-composizione-etf.py) descrive ogni ETF per settore GICS,
-paese e primi titoli, ma nessuno script risponde alla domanda «messi insieme, cosa contengono i miei ETF?».
+paese, valuta e primi titoli, ma nessuno script risponde alla domanda «messi insieme, cosa contengono i miei ETF?».
 Questo script legge quel CSV e le posizioni (il --json di importa-estratto-broker.py, o il --dati del capitale
 umano), confronta ogni posizione con la composizione per ISIN e poi per nome, e aggrega. Tutto offline: niente
 rete, nessun dato lascia la cartella di lavoro. Non è consulenza finanziaria.
 
 Regole applicate (references/composizione-etf.md, «Il look-through del portafoglio»):
-- per ogni dimensione (settori, paesi, titoli) contano solo le posizioni che la hanno nel CSV; i pesi si
+- per ogni dimensione (settori, paesi, valute, titoli) contano solo le posizioni che la hanno nel CSV; i pesi si
   rinormalizzano sulla PARTE COPERTA e la copertura (quota del controvalore totale) sta sempre accanto;
+- le regioni (Nord America, America Latina e Caraibi, Europa, Asia, Oceania, Africa, Antartide) non si leggono dal
+  CSV: derivano dai paesi con la classificazione ONU M49, hanno la stessa copertura dei paesi e sommano a 1;
+- le valute (codici ISO 4217, per esempio «USD») si aggregano come settori e paesi, con la loro copertura; «quota_euro»
+  è il peso dell'euro sulla parte coperta (0 se l'euro non c'è tra le valute coperte, null se non c'è nessuna valuta);
+  una posizione diretta si descrive a mano («IT0005454241;valuta;EUR;100»);
 - i titoli sono i primi N di ogni ETF, quindi la concentrazione che ne risulta è un MINIMO, non il totale;
 - lo stesso titolo scritto da due emittenti in modi diversi («Apple Inc.», «APPLE INC») si somma con una chiave
   normalizzata del nome (senza punteggiatura, suffissi societari e classi di azioni); «da» elenca gli ETF che
@@ -33,12 +38,14 @@ import csv
 import importlib.util
 import json
 import os
+import re
 
 from motore_bootstrap import cli, errore, euro, numero, pct, scrivi_json
 
 # ── Costanti sovrascrivibili con --set ───────────────────────────────────────
 N_TITOLI_REPORT = 10   # i primi titoli aggregati nel report e nel JSON del cruscotto
 N_PAESI_REPORT = 10    # i primi paesi nel report; gli altri in una riga «altri N paesi»
+N_VALUTE_REPORT = 8    # le prime valute nel report; le altre in una riga «altre N valute»
 # Parole in coda al nome di un titolo che non distinguono la società: si tolgono prima di sommare
 SUFFISSI_SOCIETARI = ("inc", "corp", "corporation", "co", "ltd", "limited", "plc", "sa", "spa", "ag", "se", "nv",
                       "ab", "asa", "oyj", "kk", "holdings", "holding", "group")
@@ -52,7 +59,7 @@ _IMPORTATORE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "importa
 
 
 def _importatore():
-    """Il modulo importa-composizione-etf.py, per SETTORI_GICS, PAESI e normalizza(): una sola copia delle tabelle."""
+    """Il modulo importa-composizione-etf.py, per SETTORI_GICS, PAESI, le valute e normalizza(): una sola copia delle tabelle."""
     spec = importlib.util.spec_from_file_location("importa_composizione_etf", _IMPORTATORE)
     modulo = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(modulo)
@@ -61,7 +68,51 @@ def _importatore():
 
 _imp = _importatore()
 SETTORI_GICS, PAESI, normalizza = _imp.SETTORI_GICS, _imp.PAESI, _imp.normalizza
-DIMENSIONI = ("settori", "paesi", "titoli")
+codice_valuta, nome_valuta = _imp.codice_valuta, _imp.nome_valuta
+DIMENSIONI = ("settori", "paesi", "titoli", "valute")
+ISIN_TITOLO = re.compile(r"[A-Z]{2}[A-Z0-9]{9}[0-9]")
+
+# Le regioni geografiche derivano dai paesi, non si leggono dai file degli emittenti. Fonte: «Standard country or area
+# codes for statistical use (M49)», Divisione di statistica dell'ONU, vista «Geographic Regions»,
+# https://unstats.un.org/unsd/methodology/m49/overview/, letta il 14/11/2026. Le Americhe si dividono nelle
+# sottoregioni «Northern America» e «Latin America and the Caribbean»; Europa, Asia, Oceania e Africa sono le regioni M49.
+# Due scelte fuori dallo standard (spec §7.3): Taiwan (TW), che M49 non elenca, sta in «asia»; l'Antartide (AQ), che
+# M49 lascia senza regione, ha la voce «antartide». Ogni codice di PAESI sta in una sola regione (lo verifica un test).
+REGIONI = {
+    "nord_america": ("Nord America", tuple("""
+    BM CA GL PM US
+    """.split())),
+    "america_latina": ("America Latina e Caraibi", tuple("""
+    AG AI AR AW BB BL BO BQ BR BS BV BZ CL CO CR CU CW DM DO EC FK GD GF GP GS GT GY HN HT JM KN KY LC
+    MF MQ MS MX NI PA PE PR PY SR SV SX TC TT UY VC VE VG VI
+    """.split())),
+    "europa": ("Europa", tuple("""
+    AD AL AT AX BA BE BG BY CH CZ DE DK EE ES FI FO FR GB GG GI GR HR HU IE IM IS IT JE LI LT LU LV MC
+    MD ME MK MT NL NO PL PT RO RS RU SE SI SJ SK SM UA VA
+    """.split())),
+    "asia": ("Asia", tuple("""
+    AE AF AM AZ BD BH BN BT CN CY GE HK ID IL IN IQ IR JO JP KG KH KP KR KW KZ LA LB LK MM MN MO MV MY
+    NP OM PH PK PS QA SA SG SY TH TJ TL TM TR TW UZ VN YE
+    """.split())),
+    "oceania": ("Oceania", tuple("""
+    AS AU CC CK CX FJ FM GU HM KI MH MP NC NF NR NU NZ PF PG PN PW SB TK TO TV UM VU WF WS
+    """.split())),
+    "africa": ("Africa", tuple("""
+    AO BF BI BJ BW CD CF CG CI CM CV DJ DZ EG EH ER ET GA GH GM GN GQ GW IO KE KM LR LS LY MA MG ML MR
+    MU MW MZ NA NE NG RE RW SC SD SH SL SN SO SS ST SZ TD TF TG TN TZ UG YT ZA ZM ZW
+    """.split())),
+    "antartide": ("Antartide", tuple("""
+    AQ
+    """.split())),
+}
+
+
+def regione_di(codice):
+    """La chiave della regione (una di REGIONI) di un codice ISO di PAESI."""
+    for chiave, (_, codici) in REGIONI.items():
+        if codice in codici:
+            return chiave
+    raise KeyError(codice)
 
 
 # ── Chiave dei titoli ────────────────────────────────────────────────────────
@@ -110,9 +161,10 @@ def _numero_csv(testo):
 
 
 def leggi_composizione(path, avvisi=None):
-    """{chiave: {"settori": {GICS: frazione}, "paesi": {ISO: frazione}, "titoli": {nome: frazione}}} dal CSV
-    dell'importatore (strumento;dimensione;voce;peso) o dal vecchio strumento;settore;peso (solo settori).
-    Pesi in percento o in frazione, per strumento e dimensione: settori e paesi come in capitale-umano.py (somma
+    """{chiave: {"settori": {GICS: frazione}, "paesi": {ISO: frazione}, "titoli": {nome: frazione},
+    "valute": {ISO 4217: frazione}, "isin": {nome del titolo: tupla ordinata dei suoi ISIN}}} dal CSV dell'importatore (strumento;dimensione;voce;peso;isin, o senza l'ultima
+    colonna) o dal vecchio strumento;settore;peso (solo settori). L'ISIN è del solo titolo, non è una dimensione.
+    Pesi in percento o in frazione, per strumento e dimensione: settori, paesi e valute come in capitale-umano.py (somma
     sopra 1,5 → percento); i titoli seguono la scala delle altre dimensioni dello strumento, o sono percento se
     uno supera 1; nei casi in cui la scala dei titoli è un'inferenza (pesi tutti fino a 1) un avviso lo dice.
     Colonne, dimensioni, settori, paesi o pesi non riconosciuti fermano lo script."""
@@ -128,14 +180,14 @@ def leggi_composizione(path, avvisi=None):
     righe = [r for r in testo.splitlines() if r.strip(" ;\t") and not r.lstrip().startswith("#")]
     lettore = csv.DictReader(righe, delimiter=";")
     colonne = [c.strip().lower() for c in lettore.fieldnames or () if c.strip()]
-    if colonne == ["strumento", "dimensione", "voce", "peso"]:
+    if colonne in (["strumento", "dimensione", "voce", "peso"], ["strumento", "dimensione", "voce", "peso", "isin"]):
         vecchio = False
     elif colonne == ["strumento", "settore", "peso"]:
         vecchio = True
     else:
         errore(f"--composizione {path}: colonne non riconosciute ({';'.join(colonne)}): servono "
-               "strumento;dimensione;voce;peso (da importa-composizione-etf.py) o strumento;settore;peso")
-    comp, percento = {}, {}
+               "strumento;dimensione;voce;peso;isin (da importa-composizione-etf.py), la stessa senza isin o strumento;settore;peso")
+    comp, percento, isin_per_nome = {}, {}, {}
     for r in lettore:
         r = {k.strip().lower(): (v or "").strip() for k, v in r.items() if k is not None}
         if not any(r.values()):
@@ -144,15 +196,20 @@ def leggi_composizione(path, avvisi=None):
         if vecchio:
             dim, voce = "settori", r["settore"]
         else:
-            dim = {"settore": "settori", "paese": "paesi", "titolo": "titoli"}.get(r["dimensione"])
-            if dim is None:
+            dim = {"settore": "settori", "paese": "paesi", "titolo": "titoli", "valuta": "valute"}.get(r["dimensione"], "?")
+            if dim == "?":
                 errore(f"--composizione: dimensione {r['dimensione']!r} sconosciuta ({strumento}): "
-                       "attese «settore», «paese» o «titolo»")
+                       "attese «settore», «paese», «valuta» o «titolo»")
             voce = r["voce"]
         if dim == "settori" and voce not in SETTORI_GICS:
             errore(f"--composizione: settore {voce!r} non GICS ({strumento}): usa uno di {', '.join(SETTORI_GICS)}")
         if dim == "paesi" and voce not in PAESI:
             errore(f"--composizione: paese {voce!r} non è un codice ISO 3166-1 alpha-2 ({strumento})")
+        if dim == "valute":
+            codice = codice_valuta(voce)
+            if codice is None:
+                errore(f"--composizione: valuta {voce!r} non è un codice ISO 4217 ({strumento})")
+            voce = codice
         if dim == "titoli" and not voce:
             errore(f"--composizione: riga «titolo» senza nome ({strumento})")
         try:
@@ -161,11 +218,19 @@ def leggi_composizione(path, avvisi=None):
             errore(f"--composizione: peso {r['peso']!r} non numerico ({strumento})")
         if r["peso"].endswith("%"):
             percento[(strumento, dim)] = True
-        voci = comp.setdefault(strumento, {d: {} for d in DIMENSIONI})[dim]
+        scheda = comp.setdefault(strumento, {d: {} for d in DIMENSIONI + ("isin",)})
+        voci = scheda[dim]
         voci[voce] = voci.get(voce, 0.0) + peso
+        isin = r.get("isin", "").strip().upper()
+        if dim == "titoli" and isin:
+            if not ISIN_TITOLO.fullmatch(isin):
+                errore(f"--composizione: ISIN {r['isin']!r} malformato per il titolo {voce!r} ({strumento})")
+            isin_per_nome.setdefault((strumento, voce), set()).add(isin)
     for strumento, dims in comp.items():
+        # un emittente può ripetere il nome di un titolo con ISIN diversi (le obbligazioni): nessun ISIN si perde
+        dims["isin"] = {voce: tuple(sorted(i)) for (s_, voce), i in isin_per_nome.items() if s_ == strumento}
         scala_nota = None
-        for dim in ("settori", "paesi"):
+        for dim in ("settori", "paesi", "valute"):
             voci = dims[dim]
             if not voci:
                 continue
@@ -176,7 +241,8 @@ def leggi_composizione(path, avvisi=None):
                     voci[k] /= 100
             totale = sum(voci.values())
             if abs(totale - 1) > 0.02:
-                errore(f"--composizione: i pesi dei {dim} di {strumento!r} sommano a {pct(totale)}, non a 100%")
+                articolata = {"settori": "dei settori", "paesi": "dei paesi", "valute": "delle valute"}[dim]
+                errore(f"--composizione: i pesi {articolata} di {strumento!r} sommano a {pct(totale)}, non a 100%")
         titoli = dims["titoli"]
         if titoli:
             esplicito = percento.get((strumento, "titoli"))
@@ -249,9 +315,11 @@ def aggrega(posizioni, composizione, csv_path, avvisi):
     totale = sum(p["valore"] for p in posizioni)
     if not posizioni or totale <= 0:
         errore("controvalore totale zero: nessuna posizione con un valore positivo nei file di --posizioni")
+    for nome in ("N_TITOLI_REPORT", "N_PAESI_REPORT", "N_VALUTE_REPORT"):    # i tagli del report, anche da --set
+        valore = globals()[nome]
+        if isinstance(valore, bool) or not isinstance(valore, int) or valore < 1:
+            errore(f"{nome} = {valore!r}: serve un intero positivo")
     n_report = globals()["N_TITOLI_REPORT"]
-    if isinstance(n_report, bool) or not isinstance(n_report, int) or n_report < 1:
-        errore(f"N_TITOLI_REPORT = {n_report!r}: serve un intero positivo")
 
     con, senza = [], []
     for p in posizioni:
@@ -289,28 +357,59 @@ def aggrega(posizioni, composizione, csv_path, avvisi):
     settori = [{"voce": k, "nome": SETTORI_GICS[k], "peso": w}
                for k, w in sorted(pesi["settori"].items(), key=lambda kv: -kv[1])]
     paesi = [{"voce": k, "nome": PAESI[k][0], "peso": w} for k, w in sorted(pesi["paesi"].items(), key=lambda kv: -kv[1])]
+    # le regioni sono i paesi già pesati, sommati per regione: stessa copertura dei paesi
+    pesi_regioni = {}
+    for k, w in pesi["paesi"].items():
+        r_k = regione_di(k)
+        pesi_regioni[r_k] = pesi_regioni.get(r_k, 0.0) + w
+    regioni = [{"voce": k, "nome": REGIONI[k][0], "peso": w} for k, w in sorted(pesi_regioni.items(), key=lambda kv: -kv[1])]
+    copertura["regioni"] = copertura["paesi"]
+    valute = [{"voce": k, "nome": nome_valuta(k), "peso": w} for k, w in sorted(pesi["valute"].items(), key=lambda kv: -kv[1])]
+    # il peso dell'euro sulla parte coperta: zero se la parte coperta non ne ha, nessuno se non c'è parte coperta
+    quota_euro = pesi["valute"].get("EUR", 0.0) if valute else None
 
-    # titoli: somma per chiave normalizzata; il nome viene dallo strumento che contribuisce di più
+    # titoli: due righe sono lo stesso titolo se hanno lo stesso ISIN o la stessa chiave del nome (componenti
+    # connesse, con una union-find sui nodi «ISIN» e «nome»); il nome viene dallo strumento che contribuisce di più
+    padre = {}
+    def radice(x):
+        padre.setdefault(x, x)
+        while padre[x] != x:
+            padre[x] = padre[padre[x]]
+            x = padre[x]
+        return x
+    righe_titoli = []
     V_t = sum(v["valore"] for v, _ in con if v["titoli"])
-    titoli = {}
     for v, c in con:
         for nome, peso in c["titoli"].items():
             k = chiave_titolo(nome)
             if not k:
                 avvisi.append(f"titolo «{nome}» di {v['chiave']} ignorato: dopo la pulizia del nome non resta nulla")
                 continue
-            contributo = v["valore"] * peso / V_t
-            t = titoli.setdefault(k, {"peso": 0.0, "nomi": {}, "da": {}})
-            t["peso"] += contributo
-            t["nomi"][nome] = t["nomi"].get(nome, 0.0) + contributo
-            t["da"][v["chiave"]] = t["da"].get(v["chiave"], 0.0) + contributo
-    lista_titoli = [{"nome": max(t["nomi"], key=t["nomi"].get), "peso": t["peso"],
+            isin = c["isin"].get(nome, ())
+            radice(("nome", k))
+            for i in isin:
+                padre[radice(("isin", i))] = radice(("nome", k))
+            righe_titoli.append((v, nome, k, isin, v["valore"] * peso / V_t))
+    titoli = {}
+    for v, nome, k, isin, contributo in righe_titoli:
+        t = titoli.setdefault(radice(("nome", k)), {"peso": 0.0, "nomi": {}, "nomi_etf": {}, "da": {}, "isin": set()})
+        t["peso"] += contributo
+        t["nomi"][nome] = t["nomi"].get(nome, 0.0) + contributo
+        if v["chiave"] not in diretti:
+            t["nomi_etf"][nome] = t["nomi_etf"].get(nome, 0.0) + contributo
+        t["da"][v["chiave"]] = t["da"].get(v["chiave"], 0.0) + contributo
+        t["isin"].update(isin)
+    # il nome è quello dello strumento che contribuisce di più; se c'è uno strumento che non è una posizione diretta
+    # si sceglie tra i suoi nomi: l'etichetta scritta a mano su una posizione diretta («Azioni del nonno») non rappresenta
+    # il titolo e non deve arrivare al cruscotto
+    lista_titoli = [{"nome": max(t["nomi_etf"] or t["nomi"], key=(t["nomi_etf"] or t["nomi"]).get), "peso": t["peso"],
                      "da": [s for s, _ in sorted(t["da"].items(), key=lambda kv: -kv[1])],
-                     "diretto": all(s in diretti for s in t["da"])}
+                     "diretto": all(s in diretti for s in t["da"]), "isin": sorted(t["isin"])}
                     for t in sorted(titoli.values(), key=lambda t: -t["peso"])]
     return {"controvalore_totale": totale, "posizioni": [v for v, _ in con], "senza_composizione": senza,
             "composizioni_senza_posizione": senza_posizione,
-            "copertura": copertura, "settori": settori, "paesi": paesi, "titoli": lista_titoli,
+            "copertura": copertura, "settori": settori, "paesi": paesi, "regioni": regioni, "valute": valute, "quota_euro": quota_euro,
+            "titoli": lista_titoli,
             "n_titoli_report": n_report, "quota_primi_titoli": sum(t["peso"] for t in lista_titoli[:n_report]),
             "n_titoli_aggregati": len(lista_titoli), "avvisi": avvisi}
 
@@ -347,6 +446,8 @@ def stampa(r):
     if altri:
         riga += f" · altri {len(altri)} paesi {pct(sum(p['peso'] for p in altri))}"
     print("   " + (riga or "nessuna posizione con i paesi"))
+    if r["regioni"]:
+        print("   Per regione: " + " · ".join(f"{x['nome']} {pct(x['peso'])}" for x in r["regioni"]))
     print(f"\n3. PRIMI TITOLI (copertura {pct(r['copertura']['titoli'])}; i primi di ogni ETF, quindi un minimo della "
           "concentrazione)")
     if r["titoli"]:
@@ -356,6 +457,15 @@ def stampa(r):
               f"coperta ({numero(r['n_titoli_aggregati'])} titoli distinti in tutto).")
     else:
         print("   nessuna posizione con i titoli")
+    print(f"\n4. VALUTE (copertura {pct(r['copertura']['valute'])})")
+    primi, altre = r["valute"][:N_VALUTE_REPORT], r["valute"][N_VALUTE_REPORT:]
+    riga = " · ".join(f"{x['nome']} {pct(x['peso'])}" for x in primi)
+    if altre:
+        riga += (f" · {'altra 1 valuta' if len(altre) == 1 else f'altre {len(altre)} valute'} "
+                 f"{pct(sum(x['peso'] for x in altre))}")
+    print("   " + (riga or "nessuna posizione con le valute"))
+    if r["quota_euro"] is not None:
+        print(f"   In euro: {pct(r['quota_euro'])} della parte coperta.")
     print("\nNon è consulenza: è la fotografia delle composizioni alla data dei file degli emittenti, da riguardare "
           "a ogni revisione.")
 
