@@ -80,6 +80,8 @@ Tre fatti, trovati nel repository e sulle fonti il 14/11/2026, decidono l'ordine
 
 **Ordine dentro l'ondata 1**: 1.3, 1.4, 1.5 (look-through), poi 1.1, poi 1.2. La versione anonimizzata classifica ogni campo numerico del bundle, quindi si fa quando il bundle ha la sua forma finale.
 
+> Aggiornamento del 30/11/2026: l'ondata 2 è stata implementata e, per decisione del proprietario, la 0.14.0 esce con la sola ondata 2. L'ondata 3 passa alla 0.15.0 e l'ondata 4 alla 0.16.0; la tabella qui sopra e la riga qui sotto riportano il piano originario.
+
 **Rilasci** (obiettivi, non impegni): 0.13.0 entro metà dicembre 2026; 0.14.0 da febbraio 2027, quando sono uscite le circolari INPS; 0.15.0 dopo, comunque prima di giugno 2027 o dopo la riverifica dei marcatori.
 
 **Fuori dal programma**, perché non si chiudono con il lavoro: le riverifiche di giugno e ottobre 2027, la citazione principale sul testo unico nuovo quando la prassi dell'Agenzia lo segue, i correttivi del D.Lgs. 117/2026. Restano nel calendario del README.

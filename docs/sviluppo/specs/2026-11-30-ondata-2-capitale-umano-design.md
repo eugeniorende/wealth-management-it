@@ -1,6 +1,6 @@
 # Ondata 2 — capitale umano, il modello: volatilità personale e secondo reddito (design)
 
-Stato: spec da approvare, 30/11/2026; già letta da un revisore contro il repository, con le sue osservazioni integrate (§4.1, §6.5, §6.8). È la spec dell'ondata 2 del programma di completamento (`2026-11-14-completamento-roadmap-design.md`, §5 e §8), che ne fissa l'impianto e lascia a questa ciò che resta da chiudere. Le due voci entrano nella 0.14.0, insieme all'ondata 3.
+Stato: approvata dal proprietario il 30/11/2026 e implementata lo stesso giorno (PR #67); letta da un revisore contro il repository prima dell'approvazione (§4.1, §6.5, §6.8) e aggiornata dopo la revisione finale dell'implementazione (§5.1, §14). È la spec dell'ondata 2 del programma di completamento (`2026-11-14-completamento-roadmap-design.md`, §5 e §8), che ne fissa l'impianto e lascia a questa ciò che resta da chiudere. Le due voci entrano nella 0.14.0, che per decisione del proprietario del 30/11/2026 esce con la sola ondata 2; l'ondata 3 passa alla 0.15.0 e l'ondata 4 alla 0.16.0.
 
 > ⚠️ Come il resto del plugin: strumento di pianificazione personale, non consulenza finanziaria, fiscale o previdenziale.
 
@@ -103,7 +103,11 @@ Lo script ha già, per anno, la retribuzione imponibile e le settimane utili. Un
 4. la retribuzione non è al massimale contributivo dell'anno (§5.3);
 5. la retribuzione reale non è sotto il 20% della mediana degli anni che passano i primi quattro controlli. Carroll e Samwick tolgono allo stesso modo i redditi sotto il 20% della media, perché poche osservazioni estreme decidono da sole la stima; qui la mediana, che un anno anomalo non sposta.
 
-Gli anni scartati si contano e si stampano per motivo (parziali, senza indice, al massimale, anomali). Un anno con un periodo senza lavoro è parziale e resta fuori: è coerente con il modello, dove la perdita del lavoro è un parametro a parte (`p_u`) e non deve entrare due volte.
+6. nell'anno non c'è una riga di disoccupazione indennizzata (NASpI, ASpI, mobilità, DIS-COLL), riconosciuta dal testo del tipo di contribuzione. La regola viene dalla revisione finale: la NASpI accredita settimane figurative, quindi l'anno arriva a 52 settimane e il controllo 1 non lo ferma. È un'euristica sul testo della riga, dichiarata come tale.
+
+Gli anni scartati si contano e si stampano per motivo (parziali, con disoccupazione, prima del 1996, senza indice, al massimale, anomali). Un anno con un periodo senza lavoro resta fuori, scoperto o indennizzato che sia: è coerente con il modello, dove la perdita del lavoro è un parametro a parte (`p_u`) e non deve entrare due volte.
+
+Se la variazione annua più ampia supera il 50%, il report la segnala con i suoi due anni: una riga doppia o un arretrato gonfiano l'indicazione, e la regola 5 ferma solo gli anni anormalmente bassi.
 
 ### 5.2 Serie dei prezzi
 
@@ -319,7 +323,7 @@ Mutazioni minime da provare: il secondo generatore tolto, la proporzione del ris
 
 - Due piani in `docs/sviluppo/piani/`: prima la volatilità (2.1), poi il nucleo (2.2: lente, poi cruscotto e `it-revisione`, poi documentazione). Sono indipendenti; l'ordine mette prima il più piccolo.
 - Implementazione in TDD sul branch di sessione, revisione avversariale per tema con l'esito in `docs/sviluppo/revisioni/`, pull request su `develop` quando il proprietario la chiede.
-- Rilascio con l'ondata 3, nella 0.14.0.
+- Rilascio nella 0.14.0, con la sola ondata 2 (decisione del proprietario, 30/11/2026).
 
 ## 10. Cosa resta al proprietario
 
@@ -362,6 +366,15 @@ Il proprietario ha deciso: la somma con la riga «il reddito si ferma» (non una
 | 12 | Chiavi nuove nel JSON anche con `persona` (`n_persone`, `persone`, `settori`) | §6.7 |
 | 13 | Quando cambia il numero di persone le voci del capitale umano escono dal confronto e la pagina lo dice (`nucleo_cambiato`), invece di restare con «n/d» | §6.8 |
 | 14 | Sovrapposizione: stessa base di oggi (posizioni azionarie con composizione); chi non ha settore resta nel denominatore | §6.5 |
+
+## 14. Dopo la revisione finale dell'implementazione (30/11/2026)
+
+La revisione dell'intero branch non ha trovato numeri sbagliati. Ha portato queste modifiche rispetto al testo approvato:
+
+- anni con disoccupazione indennizzata fuori dalla stima, etichetta propria per gli anni prima del 1996, avviso sulla variazione più ampia (§5.1);
+- intervallo della stima fissato dai test con i suoi valori; controllo di `MIN_COPPIE` e `N_SIM_STIMA`;
+- un blocco del JSON scritto come numero o lista dà un errore chiaro, non un traceback; con due persone, chi ha passato la sua età finale si legge «—» nella colonna dell'età;
+- il cruscotto riconosce il JSON dell'importatore anche senza il CSV del fondo.
 
 ## Appendice A. Variazione media annua del FOI senza tabacchi
 
