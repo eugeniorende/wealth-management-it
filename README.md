@@ -71,7 +71,7 @@ La suite di test protegge la meccanica di calcolo di tutti gli script:
 python tests/run_tests.py
 ```
 
-La suite conta 207 test (il numero è l'unico nel README e un test di igiene lo confronta con i decoratori `@test` del runner) e gira in qualche minuto (i più lenti sono i test nel browser e quelli che ricalcolano gli Excel con LibreOffice), con le dipendenze dei Prerequisiti e, per quei test, Playwright con Chromium e LibreOffice. Coprono: igiene del repo e della CI (manifest, pipe nei workflow, disclaimer nei comandi, valori normativi superati), compilazione, parser previdenziali su fixture sintetiche, valori chiusi (proiezione INPS, netto pensione, detrazione pensionati nell'Excel), invarianti di allocatore, Monte Carlo e bootstrap, gli Excel ricalcolati in locale italiano (nessuna cella in errore, cache aggiornate), le regressioni dei bug trovati con l'uso e con l'audit, la lente del capitale umano (valori chiusi, Monte Carlo riproducibile, il caso di Ibbotson et al. 2007), l'importatore della composizione degli ETF (layout sintetici dei cinque emittenti, esclusioni, fusione del CSV), il look-through del portafoglio (valori chiusi, chiave dei titoli, sezione del cruscotto) e la freshness dei dati normativi. Diverse regressioni sono state validate per mutazione: rompendo deliberatamente il codice, i test falliscono.
+La suite conta 228 test (il numero è l'unico nel README e un test di igiene lo confronta con i decoratori `@test` del runner) e gira in qualche minuto (i più lenti sono i test nel browser e quelli che ricalcolano gli Excel con LibreOffice), con le dipendenze dei Prerequisiti e, per quei test, Playwright con Chromium e LibreOffice. Coprono: igiene del repo e della CI (manifest, pipe nei workflow, disclaimer nei comandi, valori normativi superati), compilazione, parser previdenziali su fixture sintetiche, valori chiusi (proiezione INPS, netto pensione, detrazione pensionati nell'Excel), invarianti di allocatore, Monte Carlo e bootstrap, gli Excel ricalcolati in locale italiano (nessuna cella in errore, cache aggiornate), le regressioni dei bug trovati con l'uso e con l'audit, la lente del capitale umano (valori chiusi, Monte Carlo riproducibile, il caso di Ibbotson et al. 2007), l'importatore della composizione degli ETF (layout sintetici dei cinque emittenti, esclusioni, fusione del CSV), il look-through del portafoglio (valori chiusi, chiave dei titoli, sezione del cruscotto) e la freshness dei dati normativi. Diverse regressioni sono state validate per mutazione: rompendo deliberatamente il codice, i test falliscono.
 
 ### Copertura degli strumenti
 
@@ -80,37 +80,37 @@ Per ogni strumento del plugin, i test che lo esercitano (contati dal runner: que
 <!-- generata con: python tests/run_tests.py --tabella-test -->
 | Strumento | Test che lo esercitano |
 |---|---|
-| `it-pianificazione/assets/importa-previdenza.py` | 37: T12 fixture realistiche; T13 riscatto della laurea; T15 capitale umano; T16 look-through; T17 cruscotto ×16; T17 cruscotto nel browser ×5 … |
-| `it-pianificazione/assets/montecarlo-pensione.py` | 32: T12 --json previdenziali; T16 look-through; T17 cruscotto ×16; T17 cruscotto nel browser ×5; T9 catena --json → --from; T9 contratto di input della revisione … |
-| `it-pianificazione/assets/motore_bootstrap.py` | 13: T12 rami avanzati; T14 skill; T17 cruscotto; T9 formati; T9 lettore unico del pianificatore; T9 «Dove lavorare» … |
-| `it-pianificazione/assets/netto-pensione.py` | 44: T12 --json previdenziali; T15 capitale umano ×3; T16 look-through; T17 cruscotto ×16; T17 cruscotto nel browser ×5; T9 catena --json → --from … |
-| `it-pianificazione/assets/ponte-pensione.py` | 36: T12 --json previdenziali; T14 postura e fonti; T15 capitale umano; T16 look-through; T17 cruscotto ×16; T17 cruscotto nel browser ×5 … |
-| `it-pianificazione/assets/proiezione-inps.py` | 42: T12 rami avanzati; T13 riscatto della laurea; T15 capitale umano ×3; T16 look-through; T17 cruscotto ×16; T17 cruscotto nel browser ×5 … |
-| `it-pianificazione/assets/proiezione-pensione.xlsx` | 14: Excel previdenziali; T12 Excel; T15 capitale umano ×2; coerenza tra skill; proiezione-pensione-autonomi.xlsx; proiezione-pensione.xlsx ×8 |
+| `it-pianificazione/assets/importa-previdenza.py` | 48: O2 cruscotto ×4; O2 volatilità ×7; T12 fixture realistiche; T13 riscatto della laurea; T15 capitale umano; T16 look-through … |
+| `it-pianificazione/assets/montecarlo-pensione.py` | 36: O2 cruscotto ×4; T12 --json previdenziali; T16 look-through; T17 cruscotto ×16; T17 cruscotto nel browser ×5; T9 catena --json → --from … |
+| `it-pianificazione/assets/motore_bootstrap.py` | 19: O2 nucleo ×6; T12 rami avanzati; T14 skill; T17 cruscotto; T9 formati; T9 lettore unico del pianificatore … |
+| `it-pianificazione/assets/netto-pensione.py` | 49: O2 cruscotto ×4; O2 volatilità; T12 --json previdenziali; T15 capitale umano ×3; T16 look-through; T17 cruscotto ×16 … |
+| `it-pianificazione/assets/ponte-pensione.py` | 40: O2 cruscotto ×4; T12 --json previdenziali; T14 postura e fonti; T15 capitale umano; T16 look-through; T17 cruscotto ×16 … |
+| `it-pianificazione/assets/proiezione-inps.py` | 47: O2 cruscotto ×4; O2 volatilità; T12 rami avanzati; T13 riscatto della laurea; T15 capitale umano ×3; T16 look-through … |
+| `it-pianificazione/assets/proiezione-pensione.xlsx` | 17: Excel previdenziali; O2 nucleo ×3; T12 Excel; T15 capitale umano ×2; coerenza tra skill; proiezione-pensione-autonomi.xlsx … |
 | `it-pianificazione/assets/rendimenti-storici.csv` | 7: obiettivi ×2; pensione; ponte-pensione; serie storica ×2; sincronia |
-| `it-pianificazione/assets/riscatto-laurea.py` | 33: T13 riscatto della laurea ×3; T14 skill; T15 capitale umano; T16 look-through; T17 cruscotto ×16; T17 cruscotto nel browser ×5 … |
+| `it-pianificazione/assets/riscatto-laurea.py` | 37: O2 cruscotto ×4; T13 riscatto della laurea ×3; T14 skill; T15 capitale umano; T16 look-through; T17 cruscotto ×16 … |
 | `it-pianificazione-autonomi/assets/proiezione-pensione-autonomi.xlsx` | 7: Excel previdenziali; T12 Excel; coerenza tra skill; proiezione-pensione-autonomi.xlsx ×4 |
-| `it-pianificazione-obiettivi/assets/allocatore-capitale.py` | 31: T16 look-through; T17 cruscotto ×16; T17 cruscotto nel browser ×5; T9 contratto di input della revisione; T9 formati; T9 interfaccia ×2 … |
+| `it-pianificazione-obiettivi/assets/allocatore-capitale.py` | 35: O2 cruscotto ×4; T16 look-through; T17 cruscotto ×16; T17 cruscotto nel browser ×5; T9 contratto di input della revisione; T9 formati … |
 | `it-pianificazione-obiettivi/assets/asset-location-optimizer.py` | 9: T9 formati; T9 interfaccia ×2; T9 lettore unico del pianificatore; asset-location; obiettivi ×3; smoke |
-| `it-pianificazione-obiettivi/assets/capitale-umano.py` | 45: T15 capitale umano ×11; T16 composizione ETF ×3; T16 look-through ×4; T17 cruscotto ×16; T17 cruscotto nel browser ×5; T9 contratto di input della revisione … |
+| `it-pianificazione-obiettivi/assets/capitale-umano.py` | 59: O2 cruscotto ×4; O2 nucleo ×9; O2 volatilità; T15 capitale umano ×11; T16 composizione ETF ×3; T16 look-through ×4 … |
 | `it-pianificazione-obiettivi/assets/decumulo-obiettivi.py` | 9: T12 rami avanzati; T9 formati; T9 interfaccia ×2; decumulo-obiettivi; obiettivi; serie storica ×2 … |
-| `it-pianificazione-obiettivi/assets/esempio-composizione.csv` | 26: T15 capitale umano; T16 composizione ETF; T16 look-through ×2; T17 cruscotto ×16; T17 cruscotto nel browser ×5; T9 contratto di input della revisione |
-| `it-pianificazione-obiettivi/assets/glidepath-obiettivi.py` | 34: T12 rami avanzati; T16 look-through; T17 cruscotto ×16; T17 cruscotto nel browser ×5; T9 --json di glide path e Monte Carlo degli obiettivi; T9 contratto di input della revisione … |
+| `it-pianificazione-obiettivi/assets/esempio-composizione.csv` | 30: O2 cruscotto ×4; T15 capitale umano; T16 composizione ETF; T16 look-through ×2; T17 cruscotto ×16; T17 cruscotto nel browser ×5 … |
+| `it-pianificazione-obiettivi/assets/glidepath-obiettivi.py` | 38: O2 cruscotto ×4; T12 rami avanzati; T16 look-through; T17 cruscotto ×16; T17 cruscotto nel browser ×5; T9 --json di glide path e Monte Carlo degli obiettivi … |
 | `it-pianificazione-obiettivi/assets/importa-composizione-etf.py` | 22: T16 composizione ETF ×14; T16 look-through ×5; T9 formati; T9 interfaccia ×2 |
-| `it-pianificazione-obiettivi/assets/look-through-portafoglio.py` | 34: T16 look-through ×9; T17 cruscotto ×16; T17 cruscotto nel browser ×5; T9 contratto di input della revisione; T9 formati; T9 interfaccia ×2 |
-| `it-pianificazione-obiettivi/assets/montecarlo-obiettivi.py` | 38: T16 look-through; T17 cruscotto ×16; T17 cruscotto nel browser ×5; T9 --json di glide path e Monte Carlo degli obiettivi; T9 contratto di input della revisione; T9 formati … |
-| `it-pianificazione-obiettivi/assets/pianificatore-obiettivi.xlsx` | 40: T12 Excel ×2; T16 look-through; T17 cruscotto ×16; T17 cruscotto nel browser ×5; T9 contratto di input della revisione; T9 interfaccia … |
+| `it-pianificazione-obiettivi/assets/look-through-portafoglio.py` | 39: O2 cruscotto ×4; O2 nucleo; T16 look-through ×9; T17 cruscotto ×16; T17 cruscotto nel browser ×5; T9 contratto di input della revisione … |
+| `it-pianificazione-obiettivi/assets/montecarlo-obiettivi.py` | 42: O2 cruscotto ×4; T16 look-through; T17 cruscotto ×16; T17 cruscotto nel browser ×5; T9 --json di glide path e Monte Carlo degli obiettivi; T9 contratto di input della revisione … |
+| `it-pianificazione-obiettivi/assets/pianificatore-obiettivi.xlsx` | 44: O2 cruscotto ×4; T12 Excel ×2; T16 look-through; T17 cruscotto ×16; T17 cruscotto nel browser ×5; T9 contratto di input della revisione … |
 | `it-pianificazione-obiettivi/assets/profili-capitale-umano.csv` | 1: T15 capitale umano |
 | `it-pianificazione-obiettivi/assets/rendimenti-storici.csv` | 7: obiettivi ×2; pensione; ponte-pensione; serie storica ×2; sincronia |
-| `it-rebalance/assets/ribilanciamento-multibroker.py` | 42: T1; T16 look-through; T17 cruscotto ×16; T17 cruscotto nel browser ×5; T17 ribilanciamento --json; T7 ribilanciamento ×10 … |
+| `it-rebalance/assets/ribilanciamento-multibroker.py` | 46: O2 cruscotto ×4; T1; T16 look-through; T17 cruscotto ×16; T17 cruscotto nel browser ×5; T17 ribilanciamento --json … |
 | `it-revisione/assets/cruscotto-patrimoniale.xlsx` | 6: T12 Excel ×2; bande di ribilanciamento; cruscotto; cruscotto TWR; scadenze di fine anno |
-| `it-revisione/assets/genera-cruscotto.py` | 29: T16 look-through; T17 cruscotto ×19; T17 cruscotto nel browser ×6; T9 formati; T9 interfaccia ×2 |
+| `it-revisione/assets/genera-cruscotto.py` | 33: O2 cruscotto ×4; T16 look-through; T17 cruscotto ×19; T17 cruscotto nel browser ×6; T9 formati; T9 interfaccia ×2 |
 | `it-revisione/assets/genera-ips.py` | 11: T14 postura e fonti; T15 capitale umano; T9 formati; T9 input esterno; T9 interfaccia ×2; freshness fiscale … |
 | `it-revisione/assets/investment-policy-statement.xlsx` | 3: T12 Excel; bande di ribilanciamento; scadenze di fine anno |
 | `it-revisione/assets/tracker-secchielli.xlsx` | 4: T12 Excel ×2; bande di ribilanciamento; tracker-secchielli |
 | `it-tax-optimization/assets/esempio-estratto.csv` | 2: T2 importatore ×2 |
 | `it-tax-optimization/assets/esempio-zainetto.csv` | 2: T2 importatore ×2 |
-| `it-tax-optimization/assets/importa-estratto-broker.py` | 44: T14 postura e fonti; T16 look-through ×7; T17 cruscotto ×17; T17 cruscotto nel browser ×5; T2 importatore ×6; T3 … |
+| `it-tax-optimization/assets/importa-estratto-broker.py` | 48: O2 cruscotto ×4; T14 postura e fonti; T16 look-through ×7; T17 cruscotto ×17; T17 cruscotto nel browser ×5; T2 importatore ×6 … |
 
 ### Freshness fiscale
 
@@ -159,6 +159,7 @@ I dati normativi (aliquote, scaglioni, coefficienti, requisiti) portano il marca
 | quando esce | Gazzetta Ufficiale con il decreto del 16/10/2026 sui coefficienti 2027-2028: aggiungere gli estremi alla citazione | `previdenza-obbligatoria.md`, foglio Coefficienti dei due Excel |
 | 1° gennaio 2027 | Nuovi testi unici (TUIR D.Lgs. 117/2026 e collegati): cambiano gli articoli citati. Le doppie citazioni ci sono già, verificate su Normattiva il 22/10/2026; restano due punti aperti nella mappa (rinvii del DM 21/02/2013, probabile refuso dell'art. 306 c. 6) | `it-tax-optimization/references/mappa-nuovo-tuir.md` |
 | gennaio 2027 | Aggiornamento annuale della serie Damodaran e della CPI USA di dicembre 2026 (BLS, colonna inflazione) | `rendimenti-storici.csv` (due copie identiche) |
+| metà gennaio 2027 | Variazione media annua 2026 del FOI senza tabacchi (ISTAT, tavola di Rivaluta) | `importa-previdenza.py` (`VARIAZIONE_PREZZI`; da lì il massimale ricavato, legato da un test a `MASSIMALE_CONTRIBUTIVO`) |
 | gennaio-febbraio 2027 | Circolari INPS su massimale, minimale e prima fascia 2027; aliquote della Gestione Separata | it-pianificazione, it-pianificazione-autonomi |
 | 2027-2028 | Requisiti di pensione già noti (Circ. INPS 28/2026), da applicare alla data | `previdenza-obbligatoria.md`, `previdenza-gestione-separata.md` |
 | giugno-luglio 2027 | Scadono i marcatori di giugno-luglio 2026: suite completa e workflow di release falliscono finché non si riverifica | tabella sopra |
@@ -178,11 +179,11 @@ Ogni skill ha una versione propria, nel campo `metadata.version` del frontmatter
 | # | Skill upstream | Skill fork | Stato |
 |---|---|---|---|
 | 1 | `tax-loss-harvesting` | `it-tax-optimization` | ✅ v0.11 (minus/plus, multi-broker, dichiarativo RT/RW/IVAFE, Tobin tax 2026, cripto: base + avanzata + casi speciali) + importatore estratti broker |
-| 2 | `financial-plan` | `it-pianificazione` | ✅ v0.14 (pensione dipendenti, importatore estratto INPS + fondo, proiezione INPS parametrica con sensibilità, Monte Carlo tasso sostituzione, riscatto della laurea) |
+| 2 | `financial-plan` | `it-pianificazione` | ✅ v0.15 (pensione dipendenti, importatore estratto INPS + fondo, proiezione INPS parametrica con sensibilità, Monte Carlo tasso sostituzione, riscatto della laurea) |
 | 2b | `financial-plan` | `it-pianificazione-autonomi` | ✅ v0.6 (pensione autonomi/forfettari, casse professionali, Excel, rivalsa e acconti del secondo anno) |
-| 2c | `financial-plan` + `investment-proposal` | `it-pianificazione-obiettivi` | ✅ v0.25 (goals-based, allocatore di capitale con split + 6 profili, Monte Carlo onesto + leva di rischio, glide path, asset location, decumulo, capitale umano, importatore della composizione degli ETF con valuta e ISIN dei titoli, look-through del portafoglio per settori, paesi, regioni, valute e titoli) |
+| 2c | `financial-plan` + `investment-proposal` | `it-pianificazione-obiettivi` | ✅ v0.26 (goals-based, allocatore di capitale con split + 6 profili, Monte Carlo onesto + leva di rischio, glide path, asset location, decumulo, capitale umano di una persona o di un nucleo di due redditi, importatore della composizione degli ETF con valuta e ISIN dei titoli, look-through del portafoglio per settori, paesi, regioni, valute e titoli) |
 | 3 | `portfolio-rebalance` | `it-rebalance` | ✅ v0.8 (tax-aware con versamenti, aliquota per posizione e rientro misto, multi-broker, bande 5/25, prelievo in decumulo, sequenza di liquidazione, ordini CSV, piano in JSON per il cruscotto) |
-| 4 | `client-review` + `client-report` + `investment-proposal` (IPS) | `it-revisione` | ✅ v0.10 (revisione di sintesi, template report, tracker azioni, **generatore IPS in Word**, Excel, TWR, **cruscotto grafico** pubblicabile come Artifact, con il look-through del portafoglio (regioni e valute comprese), il confronto con la revisione precedente e la versione anonimizzata da mostrare ad altri) |
+| 4 | `client-review` + `client-report` + `investment-proposal` (IPS) | `it-revisione` | ✅ v0.11 (revisione di sintesi, template report, tracker azioni, **generatore IPS in Word**, Excel, TWR, **cruscotto grafico** pubblicabile come Artifact, con il look-through del portafoglio (regioni e valute comprese), il confronto con la revisione precedente e la versione anonimizzata da mostrare ad altri) |
 
 Le sei skill attive formano un sistema coordinato attorno a un flusso end-to-end: `it-pianificazione-obiettivi` definisce gli obiettivi e le allocazioni (a monte), le due skill previdenziali coprono il secchiello pensione, `it-rebalance` mantiene le allocazioni nel tempo, `it-tax-optimization` ottimizza la fiscalità delle vendite, e `it-revisione` è il **livello di sintesi** che una volta l'anno tiene insieme tutto in un quadro unico con azioni prioritizzate. Vedi la sezione "Architettura" sotto. Note: il goals-based, che nell'upstream è spezzato tra `financial-plan` (modellazione obiettivi) e `investment-proposal` (allocazione/IPS), nel fork è unificato in `it-pianificazione-obiettivi` con postura personale/educativa; e le skill upstream rivolte al consulente (`client-review`, `client-report`, in parte `investment-proposal`) sono riformulate per chi gestisce i propri soldi nell'unica `it-revisione`.
 
@@ -233,7 +234,7 @@ Il plugin fornisce skill e script; i **tuoi dati vivono altrove**. Crea una cart
 Gli script del plugin girano **in locale** e non fanno chiamate di rete: leggono i file che indichi e scrivono gli output (JSON, CSV degli ordini, IPS in Word) nella cartella da cui li lanci. Però tutto ciò che scrivi in chat, che Claude legge dai tuoi file e che gli script stampano **entra nel contesto del modello** e nei transcript della sessione: in Claude Code i transcript restano sul tuo computer (`~/.claude/projects/`), in Cowork e su claude.ai sono gestiti secondo le impostazioni del tuo account Anthropic.
 
 Cosa conviene sapere:
-- `importa-previdenza.py` legge l'estratto conto INPS e il prospetto del fondo pensione. Di default stampa intestatario e data di nascita, da cui calcola l'età; con `--anonimo` li omette e stampa l'età arrotondata all'anno. Le retribuzioni le stampa aggregate per anno, senza i datori di lavoro;
+- `importa-previdenza.py` legge l'estratto conto INPS e il prospetto del fondo pensione. Di default stampa intestatario e data di nascita, da cui calcola l'età; con `--anonimo` li omette e stampa l'età arrotondata all'anno. Le retribuzioni le stampa aggregate per anno, senza i datori di lavoro, e ne ricava un'indicazione per la volatilità del reddito (`sigma_h` della lente del capitale umano): la volatilità delle variazioni reali annue moltiplicata per la radice di una quota permanente del 20% (Carroll e Samwick 1997, campione intero), un'ipotesi media e non una misura personale; la lente continua a usare il valore del profilo e chi vuole l'indicazione la scrive in `persona.override.sigma_h`;
 - gli estratti dei broker contengono posizioni e importi; prima di passarli, togli quello che al calcolo non serve: intestatario, codice fiscale, IBAN, numero di dossier;
 - per i calcoli bastano età, importi e date: nomi e identificativi non servono a nessuno strumento del plugin;
 - `importa-composizione-etf.py` legge i file delle posizioni degli ETF (settori, paesi, valute e primi titoli con il loro ISIN) che scarichi dal sito dell'emittente: restano nella cartella di lavoro, lo script non li invia a nessuno e il plugin non li ridistribuisce; `look-through-portafoglio.py` li incrocia con il JSON dell'estratto del broker: il suo report e il suo JSON portano, oltre agli aggregati (settori, paesi, regioni, valute, primi titoli), l'elenco delle posizioni con nome, ISIN e controvalore, per la revisione; nel cruscotto passano solo gli aggregati, e i titoli che descrivono una posizione diretta non si mostrano;
@@ -255,7 +256,7 @@ Comandi espliciti: sono scorciatoie che caricano la skill corrispondente, con gl
 
 ```
 /obiettivi         → it-pianificazione-obiettivi (pianificazione goals-based multi-obiettivo)
-/capitale-umano    → it-pianificazione-obiettivi (capitale umano e pensione nella ricchezza totale: la lente diagnostica)
+/capitale-umano    → it-pianificazione-obiettivi (capitale umano e pensione nella ricchezza totale, per uno o due redditi: la lente diagnostica)
 /minusvalenze      → it-tax-optimization (ottimizzazione minus/plus, zainetto)
 /pensione          → it-pianificazione (pensione dipendenti: INPS + complementare + TFR)
 /pensione-autonomi → it-pianificazione-autonomi (pensione autonomi/forfettari: Gestione Separata)

@@ -13,6 +13,10 @@ e produce:
     con i tassi di capitalizzazione ufficiali ISTAT — variazione media quinquennale del PIL nominale)
   - montante del fondo pensione per comparto (quote nette × ultimo NAV), stima del mix azionario,
     versamenti per anno e per fonte (iscritto / azienda / TFR)
+  - un'INDICAZIONE di sigma_h, la volatilità annua del reddito da lavoro, dalle variazioni reali tra anni pieni
+    consecutivi dell'estratto, con intervallo P10-P90 (solo se ci sono almeno 8 variazioni) e gli anni
+    esclusi per motivo (parziali, con disoccupazione, prima del 1996, senza indice dei prezzi, al
+    massimale, anomali)
   - un blocco di PARAMETRI PRONTI per proiezione-inps.py e montecarlo-pensione.py: con --json li leggono
     con --from, oppure si passano con --set
 
@@ -33,12 +37,28 @@ ONESTÀ METODOLOGICA
 - Solo il sistema contributivo: le retribuzioni prima del 1996 appartengono alla quota retributiva
   (L. 335/1995 art. 1 c. 12-13), che lo script non calcola; restano fuori dal montante e un avviso
   lo dice.
+- L'indicazione di sigma_h è una stima di massima, non una misura. Quanta parte delle variazioni resta e
+  quanta rientra non si ricava da un solo estratto: si assume la ripartizione media (QUOTA_PERMANENTE, 20%),
+  e l'intervallo non conta questa ipotesi. Chi ha pochi premi ha una parte permanente più alta, chi ne ha
+  molti più bassa. L'estratto dà il lordo, non il netto: l'indicazione è leggermente per eccesso. Il passaggio
+  a part-time con 52 settimane entra nella stima; due datori nello stesso anno si sommano; un cambio con un
+  periodo scoperto rende l'anno parziale ed esce, con le due variazioni che lo toccano. Escono anche gli anni
+  con disoccupazione indennizzata (NASpI, mobilità…): la perdita del lavoro è già nella probabilità di
+  disoccupazione. Si riconoscono dal tipo di contribuzione della riga (TIPI_DISOCCUPAZIONE): è EURISTICA, le
+  etichette vere dell'estratto possono essere diverse. Chi ha avuto periodi di disoccupazione controlli la riga
+  «Anni esclusi». Le altre contribuzioni figurative entrano con la retribuzione riportata, salvo l'anno
+  anomalo. Una variazione annua oltre il 50% ha un avviso: una riga doppia o degli arretrati gonfiano
+  l'indicazione. È il passato, non il futuro: dopo un cambio di lavoro o di settore non descrive il reddito
+  che ti aspetta.
 - La stima del mix azionario del fondo è EURISTICA (dal nome del comparto): verificala sulla
   nota informativa del fondo.
 """
 
 import csv
 import datetime
+import math
+import random
+import statistics
 import xml.etree.ElementTree as ET
 from collections import defaultdict
 
@@ -82,6 +102,136 @@ TASSO_CAP_DEFAULT = 1.000
 # (L. 335/1995 art. 1 c. 12-13: fino al 1995, o fino al 2011 con 18 anni di contributi al 31/12/1995)
 # e non entrano nel montante.
 INIZIO_CONTRIBUTIVO = 1996
+
+# Stima della volatilità personale del reddito (sigma_h) dalle retribuzioni dell'estratto conto.
+QUOTA_PERMANENTE = 0.20   # quota della varianza delle variazioni annue dovuta a shock permanenti (letteratura sui redditi da lavoro)
+MIN_COPPIE = 8            # sotto questo numero di coppie di anni consecutivi non si indica nulla
+SOGLIA_MASSIMALE = 0.995  # una retribuzione ≥ 99,5% del massimale è troncata: l'anno non misura la variabilità
+SOGLIA_ANOMALO = 0.20     # una retribuzione reale < 20% della mediana è un'anomalia (anno di avvio, malattia lunga)
+SOGLIA_VARIAZIONE_ANOMALA = 0.5   # una variazione annua oltre il 50% (in logaritmi, oltre ln 1,5) ha un avviso nel report
+N_SIM_STIMA = 2000        # simulazioni del bootstrap per l'intervallo
+SEED = 42                 # seme fisso: stesso estratto, stesso intervallo
+# Parole che, nel tipo di contribuzione di una riga (TipoContribuzione, senza distinguere maiuscole), indicano una
+# disoccupazione indennizzata: l'anno esce dalla stima qualunque sia il numero di settimane (le settimane figurative
+# lo portano a 52 e la retribuzione è mista; la perdita del lavoro è già in p_u). È EURISTICA sul testo della riga,
+# come MAPPA_AZIONARIA: le etichette vere dell'estratto possono essere diverse.
+TIPI_DISOCCUPAZIONE = ("disoccupazion", "naspi", "aspi", "mobilit", "dis-coll")
+
+# Variazione percentuale della media annua dell'indice FOI senza tabacchi (prezzi al consumo per le
+# famiglie di operai e impiegati), 3,9 = +3,9%. È l'indice delle rivalutazioni di legge e quello con
+# cui si rivaluta il massimale. Servono le variazioni e non i coefficienti di rivalutazione ISTAT:
+# i coefficienti cambiano tutti ogni gennaio, quando cambia l'anno di riferimento; le variazioni non
+# si rivedono e se ne aggiunge una l'anno (arrotondate a un decimale: su dieci anni l'errore
+# accumulato sta sotto lo 0,2%).
+# Fonte: ISTAT, tavola «FOI(nt) 3.3» del servizio Rivaluta (https://rivaluta.istat.it, tavole, media
+# annua), letti il 30/11/2026 — Verificato: 2026-11.
+# Il valore della media dell'anno X esce a metà gennaio di X+1, con il dato definitivo di dicembre
+# (2025: comunicato del 16/01/2026, +1,4%): ogni gennaio si aggiunge una riga.
+VARIAZIONE_PREZZI = {
+    1996: 3.9, 1997: 1.7, 1998: 1.8, 1999: 1.6, 2000: 2.6, 2001: 2.7, 2002: 2.4, 2003: 2.5,
+    2004: 2.0, 2005: 1.7, 2006: 2.0, 2007: 1.7, 2008: 3.2, 2009: 0.7, 2010: 1.6, 2011: 2.7,
+    2012: 3.0, 2013: 1.1, 2014: 0.2, 2015: -0.1, 2016: -0.1, 2017: 1.1, 2018: 1.1, 2019: 0.5,
+    2020: -0.3, 2021: 1.9, 2022: 8.1, 2023: 5.4, 2024: 0.8, 2025: 1.4,
+}
+
+# Massimale contributivo del 1996: 132 milioni di lire (L. 335/1995 art. 2 c. 18), convertiti a
+# 1936,27 lire per euro = 68.172,31. La legge lo rivaluta ogni anno con lo stesso indice FOI e lo
+# lascia fermo dopo una variazione negativa: massimale(X) = massimale(X-1) × (1 + max(var(X-1), 0)).
+# Controllato il 30/11/2026 sui valori delle circolari INPS 1997-2026: scarto massimo 0,0013%.
+MASSIMALE_1996 = 132_000_000 / 1936.27
+
+
+def livello_prezzi():
+    """Livello dei prezzi per anno: prodotto cumulato delle variazioni dal 1996 (1996 = 1 + var 1996)."""
+    livello, fattore = {}, 1.0
+    for anno in sorted(VARIAZIONE_PREZZI):
+        fattore *= 1 + VARIAZIONE_PREZZI[anno] / 100
+        livello[anno] = fattore
+    return livello
+
+
+def massimale(anno):
+    """Massimale contributivo dell'anno, ricavato dal valore del 1996; None fuori dalla tabella (1996..ultimo anno + 1)."""
+    if not INIZIO_CONTRIBUTIVO <= anno <= max(VARIAZIONE_PREZZI) + 1:
+        return None
+    valore = MASSIMALE_1996
+    for a in range(INIZIO_CONTRIBUTIVO, anno):
+        valore *= 1 + max(VARIAZIONE_PREZZI[a], 0) / 100
+    return valore
+
+
+def anni_validi(retrib, sett, anno_corrente, ante_1996, anni_disoccupazione=()):
+    """Anni utilizzabili per stimare la volatilità, in retribuzione reale (a prezzi costanti), e anni scartati per motivo.
+    Scarta, in ordine: anno con una riga di disoccupazione indennizzata, tra anni_disoccupazione (disoccupazione);
+    meno di 52 settimane o retribuzione nulla (parziali); anno prima del 1996, fuori dal contributivo (ante_1996);
+    anno dopo l'ultimo della tabella dei prezzi (senza_indice);
+    retribuzione al massimale, solo senza contributi ante 1996 (al_massimale); retribuzione reale sotto il 20% della
+    mediana (anomali). Gli anni dall'anno corrente in poi sono saltati senza essere contati."""
+    livello = livello_prezzi()
+    scarti = {"parziali": [], "disoccupazione": [], "ante_1996": [], "senza_indice": [], "al_massimale": [], "anomali": []}
+    reali = {}
+    for anno in sorted(retrib):
+        if anno >= anno_corrente:
+            continue
+        if anno in anni_disoccupazione:
+            scarti["disoccupazione"].append(anno)
+        elif sett.get(anno, 0) < 52 or retrib[anno] <= 0:
+            scarti["parziali"].append(anno)
+        elif anno < INIZIO_CONTRIBUTIVO:
+            scarti["ante_1996"].append(anno)
+        elif anno not in livello:
+            scarti["senza_indice"].append(anno)
+        elif not ante_1996 and retrib[anno] >= SOGLIA_MASSIMALE * massimale(anno):
+            scarti["al_massimale"].append(anno)
+        else:
+            reali[anno] = retrib[anno] / livello[anno]
+    if reali:
+        mediana = statistics.median(reali.values())
+        for anno in sorted(reali):
+            if reali[anno] < SOGLIA_ANOMALO * mediana:
+                scarti["anomali"].append(anno)
+                del reali[anno]
+    return reali, scarti
+
+
+def volatilita_osservata(reali):
+    """Deviazione standard campionaria delle variazioni logaritmiche tra anni consecutivi, e numero di coppie;
+    None con meno di 2 coppie."""
+    diff = [math.log(reali[a + 1]) - math.log(reali[a]) for a in sorted(reali) if a + 1 in reali]
+    if len(diff) < 2:
+        return None, len(diff)
+    return statistics.stdev(diff), len(diff)
+
+
+def variazione_piu_ampia(reali):
+    """Variazione logaritmica più ampia in valore assoluto tra anni consecutivi: (anno di partenza, differenza),
+    la prima in ordine di anno a parità; None senza coppie."""
+    diff = [(a, math.log(reali[a + 1]) - math.log(reali[a])) for a in sorted(reali) if a + 1 in reali]
+    return max(diff, key=lambda x: abs(x[1])) if diff else None
+
+
+def stima_volatilita(reali):
+    """Indicazione di sigma_h: volatilità osservata × radice della quota permanente, con intervallo p10-p90 da bootstrap
+    parametrico (seme fisso). Tutto None, tranne le coppie, se queste sono meno di MIN_COPPIE."""
+    osservata, coppie = volatilita_osservata(reali)
+    if coppie < MIN_COPPIE:
+        return {"osservata": None, "indicata": None, "p10": None, "p90": None, "coppie": coppie}
+    indicata = osservata * math.sqrt(QUOTA_PERMANENTE)
+    rng = random.Random(SEED)
+    sp = indicata                                              # shock permanente
+    se = osservata * math.sqrt((1 - QUOTA_PERMANENTE) / 2)     # shock transitorio
+    anni = range(min(reali), max(reali) + 1)                   # tutti gli anni di calendario tra il primo e l'ultimo valido
+    stime = []
+    for _ in range(N_SIM_STIMA):
+        livello, sim = 0.0, {}
+        for a in anni:
+            livello += rng.gauss(0, sp)
+            y = livello + rng.gauss(0, se)
+            if a in reali:
+                sim[a] = math.exp(y)
+        stime.append(volatilita_osservata(sim)[0] * math.sqrt(QUOTA_PERMANENTE))
+    q = statistics.quantiles(stime, n=10, method="inclusive")
+    return {"osservata": osservata, "indicata": indicata, "p10": q[0], "p90": q[8], "coppie": coppie}
 
 # Stima euristica della quota azionaria di un comparto dal suo nome (keyword → % azioni).
 # Prima corrispondenza vince: le keyword SPECIFICHE precedono le generiche
@@ -292,6 +442,13 @@ def main():
     if isinstance(anno_corrente, bool) or not isinstance(anno_corrente, int) \
             or not INIZIO_CONTRIBUTIVO <= anno_corrente <= 2100:
         errore(f"ANNO_CORRENTE = {ANNO_CORRENTE!r}: serve un anno, per esempio {oggi.year}")
+    if isinstance(QUOTA_PERMANENTE, bool) or not isinstance(QUOTA_PERMANENTE, (int, float)) \
+            or not 0 < QUOTA_PERMANENTE <= 1:
+        errore(f"QUOTA_PERMANENTE = {QUOTA_PERMANENTE!r}: serve una quota tra 0 e 1, per esempio 0.2")
+    if isinstance(MIN_COPPIE, bool) or not isinstance(MIN_COPPIE, int) or MIN_COPPIE < 2:
+        errore(f"MIN_COPPIE = {MIN_COPPIE!r}: serve un intero non minore di 2, per esempio 8")
+    if isinstance(N_SIM_STIMA, bool) or not isinstance(N_SIM_STIMA, int) or N_SIM_STIMA < 100:
+        errore(f"N_SIM_STIMA = {N_SIM_STIMA!r}: serve un intero non minore di 100, per esempio 2000")
 
     # ------------------------------ INPS ------------------------------
     anag, righe = leggi_estratto_inps(path_xml)
@@ -356,6 +513,46 @@ def main():
         print("    per la pensione usa \"La mia pensione futura\" sul portale INPS, non proiezione-inps.py")
     print("  ⚠ ricostruzione ±qualche %: il valore esatto è ne \"La mia pensione futura\" (portale INPS)")
 
+    # ------------------------ VOLATILITÀ DEL REDDITO ------------------------
+    disoccupazione = {r["al"].year for r in righe
+                      if any(parola in r["tipo"].lower() for parola in TIPI_DISOCCUPAZIONE)}
+    reali, scarti = anni_validi(retrib, sett, anno_corrente, bool(prima), disoccupazione)
+    stima = stima_volatilita(reali)
+    esclusi = [f"{len(scarti[k])} {uno if len(scarti[k]) == 1 else molti}" for k, uno, molti in (
+        ("parziali", "parziale", "parziali"), ("disoccupazione", "con disoccupazione", "con disoccupazione"),
+        ("ante_1996", "prima del 1996", "prima del 1996"),
+        ("senza_indice", "senza indice dei prezzi", "senza indice dei prezzi"),
+        ("al_massimale", "al massimale", "al massimale"), ("anomali", "anomalo", "anomali")) if scarti[k]]
+    fuori_tabella = scarti["senza_indice"]
+    print()
+    if stima["indicata"] is None:
+        print("VOLATILITÀ DEL REDDITO")
+        print(f"  Non stimabile: servono almeno {MIN_COPPIE} variazioni tra anni pieni consecutivi, "
+              f"l'estratto ne ha {stima['coppie']}.")
+    else:
+        print(f"VOLATILITÀ DEL REDDITO (indicazione, da {stima['coppie']} variazioni annue reali)")
+        print(f"  Variazioni annue osservate:   {pct(stima['osservata'])}")
+        print(f"  Indicazione per sigma_h:      {pct(stima['indicata'])}   tra {pct(stima['p10'])} e "
+              f"{pct(stima['p90'])} (P10-P90 della stima)")
+        anno_ampia, diff_ampia = variazione_piu_ampia(reali)
+        if abs(diff_ampia) > math.log(1 + SOGLIA_VARIAZIONE_ANOMALA):
+            print(f"  ⚠ variazione più ampia: {pct(math.exp(diff_ampia) - 1, 1, True)} tra il {anno_ampia} e il "
+                  f"{anno_ampia + 1}: se non è un cambiamento vero del reddito (riga doppia, arretrati), "
+                  "l'indicazione ne è gonfiata")
+    if esclusi:
+        print(f"  Anni esclusi: {', '.join(esclusi)}")
+    if fuori_tabella:
+        quali = (f"l'anno {fuori_tabella[0]} resta" if len(fuori_tabella) == 1
+                 else f"gli anni {fuori_tabella[0]}-{fuori_tabella[-1]} restano")
+        print(f"  ⚠ la tabella dei prezzi si ferma al {max(VARIAZIONE_PREZZI)}: {quali} fuori dalla stima "
+              "finché non si aggiorna VARIAZIONE_PREZZI")
+    if stima["indicata"] is not None:
+        print(f"  ⚠ L'indicazione è la parte delle variazioni che resta: si assume che sia il {pct(QUOTA_PERMANENTE, 0)} "
+              "della loro\n    varianza, la media misurata sulle famiglie (Carroll e Samwick 1997), non la tua. "
+              "L'intervallo\n    non conta questa ipotesi.")
+        print("  ⚠ La lente del capitale umano usa il valore del profilo. Per usare questa, scrivila in\n"
+              "    persona.override.sigma_h. Muove solo la fascia della proiezione.")
+
     # -------------------------- FONDO PENSIONE --------------------------
     fp_montante = None
     if path_csv:
@@ -407,6 +604,9 @@ def main():
         print(f"  ETA_ATTUALE      = {eta_stampata((oggi - anag['nascita']).days / 365.25, anonimo)}")
     print("per riscatto-laurea.py:")
     print(f"  ANZIANITA_ATTUALE = {anzianita}   # settimane utili / 52, al massimo 52 per anno")
+    if stima["indicata"] is not None:
+        print("per capitale-umano.py (indicazione, il default resta il profilo):")
+        print("  override.sigma_h = " + format(stima["indicata"], ".3f"))   # valore da incollare, col punto
     if fp_montante is not None:
         print("per montecarlo-pensione.py:")
         print(f"  FP_POT_ATTUALE      = {fp_montante:_.0f}")
@@ -418,6 +618,10 @@ def main():
     if args.json:   # mai nomi né date: solo i parametri (l'età come nei parametri pronti)
         dati = {"montante_attuale": round(montante, 2), "ral_attuale": round(ral_rif, 2),
                 "anzianita_contributiva": anzianita, "contributi_solo_dal_1996": bool(prima)}
+        for k in ("osservata", "indicata", "p10", "p90"):
+            dati[f"sigma_h_{k}"] = None if stima[k] is None else round(stima[k], 4)
+        dati["sigma_h_coppie"] = stima["coppie"]
+        dati["quota_permanente"] = QUOTA_PERMANENTE
         if "nascita" in anag:
             dati["eta_attuale"] = eta_stampata((oggi - anag["nascita"]).days / 365.25, anonimo)
         if fp_montante is not None:

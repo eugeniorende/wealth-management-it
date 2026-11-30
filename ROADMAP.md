@@ -199,7 +199,7 @@ Prese il 20/10/2026.
   - [x] Integrazione in `it-revisione` (contratto di input e template).
   - [x] Test con valori chiusi, invarianti e il caso di Ibbotson et al. 2007.
   - [x] Gli otto minori della revisione finale: proiezione a tre contenitori con TFR e contributi trasferiti, orizzonte dei pensionati, P50, sensibilità in punti, `stato_sorpasso`, chiavi non riconosciute, mediana del Monte Carlo spiegata.
-  - Sviluppi successivi, nel programma di completamento (ondate 2 e 4): secondo reddito del nucleo; volatilità personale del reddito dall'estratto INPS (`importa-previdenza.py`); aggiustamento dei target (il capitale umano che modifica l'allocazione); polizza vita (Ibbotson et al. cap. 3; Chen et al. 2006).
+  - Sviluppi successivi, nel programma di completamento (ondata 4): aggiustamento dei target (il capitale umano che modifica l'allocazione); polizza vita (Ibbotson et al. cap. 3; Chen et al. 2006).
 - [x] **T17 Cruscotto grafico e Artifact** (P2, M): spec `docs/sviluppo/specs/2026-10-25-cruscotto-grafico-design.md`, piano `docs/sviluppo/piani/2026-10-25-cruscotto-grafico.md`.
   - [x] `ribilanciamento-multibroker.py --json`.
   - [x] `genera-cruscotto.py`: firme dei JSON, bundle minimo, errori espliciti.
@@ -244,10 +244,12 @@ Il proprietario ha chiesto di completare le voci rimaste aperte: gli «sviluppi 
 - [x] **Ondata 1 — cruscotto e look-through** (0.13.0, entro metà dicembre 2026): piani `docs/sviluppo/piani/2026-11-14-ondata-1-look-through.md` e `docs/sviluppo/piani/2026-11-14-ondata-1-cruscotto.md`.
   - [x] Look-through: regioni come dimensione, ISIN dei titoli in `composizione.csv`, valuta di denominazione (fatto il 14/11/2026 sul branch di lavoro, da unire a `develop`).
   - [x] Cruscotto: archivio e confronto tra due revisioni, versione anonimizzata per la condivisione (fatto il 14/11/2026 sul branch di lavoro, da unire a `develop`).
-- [ ] **Ondata 2 — capitale umano, il modello** (0.14.0): volatilità personale del reddito dall'estratto INPS; secondo reddito del nucleo.
-- [ ] **Ondata 3 — calibrazione e parametri 2027** (0.14.0, da febbraio 2027, quando sono uscite le circolari INPS): `R_F`, `p_u` e `durata_anni`, NASpI, `sigma_h`, rendimenti azionari non USA, parametri 2027 del calendario.
+- [x] **Ondata 2 — capitale umano, il modello** (0.14.0, che esce con la sola ondata 2: decisione del proprietario, 30/11/2026), fatta il 30/11/2026 sul branch di lavoro, da unire a `develop`: spec `docs/sviluppo/specs/2026-11-30-ondata-2-capitale-umano-design.md`, piani `docs/sviluppo/piani/2026-11-30-ondata-2-volatilita.md` e `docs/sviluppo/piani/2026-11-30-ondata-2-nucleo.md`.
+  - [x] Volatilità personale del reddito dall'estratto INPS: sezione «VOLATILITÀ DEL REDDITO» in `importa-previdenza.py`, con l'indicazione per `sigma_h` (osservata moltiplicata per la radice del 20% di quota permanente) e il suo intervallo.
+  - [x] Secondo reddito del nucleo: `capitale-umano.py` accetta `persone` (una o due), con le cinque diagnosi sul nucleo, la correlazione tra i redditi e «il reddito si ferma»; cruscotto e `it-revisione` leggono il nucleo (fatto il 30/11/2026 sul branch di lavoro, da unire a `develop`).
+- [ ] **Ondata 3 — calibrazione e parametri 2027** (0.15.0, da febbraio 2027, quando sono uscite le circolari INPS): `R_F`, `p_u` e `durata_anni`, NASpI, `sigma_h`, rendimenti azionari non USA, parametri 2027 del calendario.
   - [ ] Igiene della suite, dalla revisione finale dell'ondata 0, da fare prima di luglio 2027: il test del filtro `--only`/`--skip` pretende che il test di freshness passi, e dalla scadenza dei marcatori di giugno 2026 fermerebbe la CI delle PR; `_json_esempio()` fissa `ANNI=25` e i test del cruscotto che usano quella fixture cadono quando la persona della fixture compie 38 anni arrotondati (metà settembre 2027).
-- [ ] **Ondata 4 — postura** (0.15.0, prima di giugno 2027 o dopo la riverifica dei marcatori): polizza vita; aggiustamento dei target, che aspetta dal proprietario la decisione sulla postura.
+- [ ] **Ondata 4 — postura** (0.16.0, prima di giugno 2027 o dopo la riverifica dei marcatori): polizza vita; aggiustamento dei target, che aspetta dal proprietario la decisione sulla postura.
 
 ### Linea di taglio e rilascio della 0.13.0
 

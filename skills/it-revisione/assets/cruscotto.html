@@ -610,6 +610,9 @@ footer .fonti { color: var(--muto); }
         voci.map(function (v) { return [v.etichetta, valoreVoce(v.formato, v.prima), valoreVoce(v.formato, v.ora), variazione(v)]; }),
         [false, true, true, true], true));
     });
+    if (c.nucleo_cambiato) {     // un confronto della 0.13.0 non ha il campo: falso
+      s.appendChild(el("p", { class: "nota", testo: "Capitale umano: non confrontato, perché tra le due revisioni è cambiato il numero dei redditi del nucleo." }));
+    }
     var presenti = c.obiettivi.filter(function (o) { return o.stato === "presente"; });
     if (presenti.length) {
       s.appendChild(el("h3", { testo: "Obiettivi" }));
@@ -889,6 +892,9 @@ footer .fonti { color: var(--muto); }
     if (!c) return null;
     var s = sezione("capitale_umano", "Capitale umano",
       "Il portafoglio dentro la ricchezza totale: redditi da lavoro futuri e pensione. È una lente, non un target: non cambia l'allocazione degli obiettivi.");
+    // un bundle della 0.13.0 non ha n_persone: una persona
+    var nucleo = c.n_persone === 2, perEta = nucleo ? "per età della persona 1" : "per età";
+    if (nucleo) s.appendChild(el("p", { class: "nota", testo: "Nucleo di due redditi: i valori sono la somma; l'asse dei grafici è l'età della persona 1." }));
     s.appendChild(el("div", { class: "indicatori" },
       el("div", { class: "tile" }, el("div", { class: "etichetta", testo: "Esposizione azionaria del patrimonio finanziario" }),
          el("div", { class: "valore", testo: pct(c.esposizione_finanziaria) })),
@@ -901,13 +907,13 @@ footer .fonti { color: var(--muto); }
     var indice = ok(c.eta_sorpasso) ? eta.indexOf(c.eta_sorpasso) : NaN;
     s.appendChild(el("h3", { testo: "Patrimonio finanziario e capitale umano nel tempo" + IND }));
     s.appendChild(el("p", { class: "nota", testo: frase }));
-    s.appendChild(linee({ x: eta, fmtX: function (e) { return anni(e); }, fmtY: euro, margineSx: 72, etichetta: "Patrimonio finanziario e capitale umano per età",
+    s.appendChild(linee({ x: eta, fmtX: function (e) { return anni(e); }, fmtY: euro, margineSx: 72, etichetta: "Patrimonio finanziario e capitale umano " + perEta,
       serie: [{ nome: "Patrimonio finanziario", valori: c.proiezione.map(function (r) { return r.F; }), colore: colore(0) },
               { nome: "Capitale umano", valori: c.proiezione.map(function (r) { return r.HC; }), colore: colore(1) }],
       marcatore: indice >= 0 ? { indice: indice, testo: "sorpasso a " + anni(c.eta_sorpasso) + " anni" } : null }));
     s.appendChild(el("h3", { testo: "Esposizione azionaria totale per età" }));
     s.appendChild(linee({ x: eta, fmtX: function (e) { return anni(e); }, fmtY: function (v) { return pct(v, 0); },
-      etichetta: "Esposizione azionaria della ricchezza totale per età",
+      etichetta: "Esposizione azionaria della ricchezza totale " + perEta,
       serie: [{ nome: "Esposizione attesa", valori: c.proiezione.map(function (r) { return r.esposizione; }), colore: colore(0) }],
       fascia: { nome: "Monte Carlo P10–P90", lo: c.proiezione.map(function (r) { return r.p10; }), hi: c.proiezione.map(function (r) { return r.p90; }) } }));
     if (c.settore) {

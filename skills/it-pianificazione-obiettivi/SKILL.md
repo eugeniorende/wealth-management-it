@@ -2,7 +2,7 @@
 name: it-pianificazione-obiettivi
 description: "Pianificazione finanziaria per obiettivi (goals-based) per investitori privati italiani: più obiettivi (fondo di emergenza, casa, università dei figli, pensione integrativa, obiettivi liberi), ciascuno con orizzonte, importo e priorità, profilo di allocazione e piano di accumulo. Usa questa skill quando l'utente parla di pianificare gli investimenti, da dove iniziare, quanto mettere da parte al mese, fondo di emergenza, risparmiare per la casa o per i figli, asset allocation per obiettivo, orizzonte e rischio, «ho X € e non so come allocarli», PAC, bucket strategy, probabilità di raggiungere un obiettivo, Monte Carlo del piano, glide path, capitale umano (reddito da lavoro nella ricchezza totale, «sono un'azione o un'obbligazione?»). È il passo a monte di `it-rebalance`: definisce l'allocazione target che quella mantiene. Postura educativa e metodologica: mostra allocazioni-tipo come esempi, NON raccomanda titoli specifici, NON sceglie l'allocazione al posto dell'utente e NON è consulenza di investimento."
 metadata:
-  version: "0.25"
+  version: "0.26"
 ---
 
 # it-pianificazione-obiettivi
@@ -235,7 +235,11 @@ Il JSON ha la forma di `assets/esempio-capitale-umano.json` (persona, pensione, 
 4. **sovrapposizione settoriale** tra il settore del proprio lavoro e il portafoglio, contro il peso del settore nel mercato mondiale;
 5. **sensibilità** ai parametri del profilo.
 
-È una **lente, non un target**: non modifica l'allocazione degli obiettivi né quella che `it-rebalance` mantiene, e la riga di equivalenza è un calcolo, non una raccomandazione. Profili, metodo, esempio svolto e limiti in `references/capitale-umano.md`.
+**Il nucleo di due redditi.** Chi vive in due ha un patrimonio solo e due capitali umani: con `persone` (una lista di una o due, ciascuna con la propria pensione, il fondo pensione e il TFR) le diagnosi valgono per il nucleo, con la correlazione tra i redditi facoltativa e una riga «il reddito si ferma» per ciascuna persona. Il file d'esempio è `assets/esempio-capitale-umano-nucleo.json`.
+
+**La volatilità personale.** `importa-previdenza.py` (skill `it-pianificazione`) dà dall'estratto INPS un'indicazione per `sigma_h`; chi vuole usarla la scrive in `override.sigma_h` della persona, e muove solo la fascia della proiezione.
+
+È una **lente, non un target**: non modifica l'allocazione degli obiettivi né quella che `it-rebalance` mantiene, e la riga di equivalenza è un calcolo, non una raccomandazione. Profili, metodo, nucleo, volatilità, esempio svolto e limiti in `references/capitale-umano.md`.
 
 **Look-through del portafoglio.** Con lo stesso `composizione.csv` si risponde a «cosa possiedo davvero, sommando gli ETF?»: settori, paesi (e le **regioni** che ne derivano, secondo l'ONU M49), **valute** e primi titoli aggregati su tutte le posizioni, pesati per controvalore.
 
@@ -390,6 +394,7 @@ Workflow tipico end-to-end: l'utente parte da qui per definire obiettivi e alloc
 - `assets/capitale-umano.py` — la lente del capitale umano: bilancio patrimoniale totale, esposizione azionaria del portafoglio contro quella della ricchezza totale (con la riga di equivalenza), proiezione con fascia Monte Carlo, sovrapposizione settoriale, sensibilità; non modifica i target (richiede numpy)
 - `assets/profili-capitale-umano.csv` — i sei profili di lavoro (quota azionaria del capitale umano, premio ν, correlazione e volatilità del reddito, probabilità di perdere il lavoro, NASpI), con la fonte e la natura di ogni valore
 - `assets/esempio-capitale-umano.json` — dati d'esempio di `capitale-umano.py` (sviluppatore di 35 anni nel privato), da copiare nella cartella di lavoro e compilare
+- `assets/esempio-capitale-umano-nucleo.json` — lo stesso per un nucleo di due redditi (`persone`), con persone di fantasia
 - `assets/esempio-composizione.csv` — composizione settoriale d'esempio (pesi illustrativi) per `capitale-umano.py --composizione`
 - `assets/importa-composizione-etf.py` — importatore della composizione degli ETF: dal file delle posizioni dell'emittente (iShares, Xtrackers, Vanguard, Amundi, SPDR; CSV o XLSX, in italiano, inglese, tedesco o francese) a `composizione.csv` per settore GICS, paese, valuta di negoziazione e primi titoli (con il loro ISIN, in una quinta colonna `isin`), con l'ISIN dello strumento come chiave (`--isin`); `--copertura CHIAVE=VALUTA` per le classi con copertura del cambio; richiede openpyxl per gli XLSX
 - `assets/look-through-portafoglio.py` — il look-through del portafoglio: settori, regioni (derivate dai paesi), paesi, valute (con la quota in euro) e primi titoli (uniti per ISIN o per nome) aggregati su tutte le posizioni (dal `--json` dell'importatore dei broker o dal `--dati` del capitale umano), pesati per controvalore, con la copertura e le posizioni senza composizione; `--json` per `it-revisione` e per il cruscotto

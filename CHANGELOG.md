@@ -4,6 +4,13 @@ Le versioni del plugin `wealth-management-it`, dalla più recente. Le modifiche 
 
 Ogni skill ha anche una versione propria (`metadata.version` nel frontmatter di `SKILL.md`): la sua storia è in fondo, in «Storia delle skill».
 
+## Non rilasciato
+
+Dopo il tag `v0.13.0`, destinato alla 0.14.0, che esce con la sola ondata 2 (decisione del proprietario, 30/11/2026; l'ondata 3 va nella 0.15.0): l'ondata 2 del programma di completamento, voci 2.1 e 2.2 (spec `docs/sviluppo/specs/2026-11-30-ondata-2-capitale-umano-design.md`, piano `docs/sviluppo/piani/2026-11-30-ondata-2-volatilita.md`).
+
+- **Volatilità personale del reddito dall'estratto INPS** (2.1, spec §5): `importa-previdenza.py` stampa la sezione «VOLATILITÀ DEL REDDITO» e dà un'indicazione per `sigma_h` della lente del capitale umano. Prende le retribuzioni degli anni interi (non parziali, non al massimale contributivo), le porta in termini reali con la tabella `VARIAZIONE_PREZZI` (variazione media annua del FOI senza tabacchi, ISTAT) e misura la deviazione standard delle variazioni reali tra anni consecutivi, con almeno 8 coppie (`MIN_COPPIE`); sotto, lo dice e non dà indicazioni. L'indicazione è quella volatilità moltiplicata per la radice della quota permanente (`QUOTA_PERMANENTE` = 20%, da Carroll e Samwick (1997), campione intero): la parte delle variazioni che resta e non rientra. La quota è un'ipotesi media sulle famiglie, non una misura personale, e l'intervallo P10-P90 (bootstrap con seme fisso) dice solo l'errore di campionamento. La lente (`it-pianificazione-obiettivi`) continua a usare il valore del profilo; chi vuole l'indicazione la scrive in `persona.override.sigma_h`, e muove solo la fascia P10-P90 della proiezione. Il massimale contributivo degli anni passati si ricava dalla stessa tabella dei prezzi, legato da un test a `MASSIMALE_CONTRIBUTIVO`. Escono dalla stima anche gli anni con una riga di disoccupazione indennizzata (NASpI, mobilità e simili, riconosciute dal testo del tipo di contribuzione: un'euristica, `TIPI_DISOCCUPAZIONE`), perché la perdita del lavoro è già nella probabilità `p_u`; gli anni prima del 1996 hanno la loro etichetta («prima del 1996») nella riga «Anni esclusi», che conta gli anni per motivo. Quando la variazione annua più ampia supera il 50% (`SOGLIA_VARIAZIONE_ANOMALA`) il report la segnala: una riga doppia o degli arretrati gonfiano l'indicazione. Il cruscotto (`it-revisione`) riconosce e salta il JSON dell'importatore anche senza il CSV del fondo (prima diceva «non è un output riconosciuto»). **Output cambiati**: nessuno; il report di `importa-previdenza.py` ha una sezione in più, i «parametri pronti» una riga (`override.sigma_h`, solo se la volatilità è stimabile) e il JSON le chiavi `sigma_h_osservata`, `sigma_h_indicata`, `sigma_h_p10`, `sigma_h_p90`, `sigma_h_coppie` e `quota_permanente` (`null` se non stimabile). Spec in `docs/sviluppo/specs/2026-11-30-ondata-2-capitale-umano-design.md`.
+- **Secondo reddito del nucleo** (2.2, spec §6): `capitale-umano.py` accetta `persone`, una lista di una o due persone, accanto a `persona`. Ogni persona ha il suo profilo e, dentro di sé, `pensione`, `fondo_pensione` e `tfr_maturato_azienda`; del nucleo restano `posizioni`, `liquidita`, `risparmio_annuo`, `esposizione_totale_desiderata` e `altri_attivi`. Le cinque diagnosi valgono per il nucleo: capitali umani e pensioni si sommano su un patrimonio solo; la proiezione ha come asse l'età di tutte e due («35/38») e il risparmio entra nel portafoglio in proporzione ai redditi ancora in corso; la sovrapposizione ha una riga per ogni settore distinto; la sensibilità varia i parametri una persona alla volta e aggiunge «il reddito si ferma» per ciascuna, con la pensione dichiarata ferma. `nucleo.correlazione_redditi`, facoltativa e solo con due persone, lega i due shock di reddito e muove solo la fascia P10-P90; il secondo generatore dei numeri casuali (`SEED + 1`) lascia invariate le estrazioni della persona 1. Con `persone`, `ETA_PENSIONE` e `PENSIONE_NETTA` da `--from` o da `--set` sono un errore (vanno scritti in ciascuna persona). Il cruscotto (`it-revisione`) porta nel bundle `capitale_umano.n_persone` e `confronto.nucleo_cambiato`: quando cambia il numero dei redditi le voci del capitale umano non entrano nel confronto, e la pagina lo scrive. File d'esempio: `esempio-capitale-umano-nucleo.json`. **Output cambiati**: nessuno per chi usa `persona`; il JSON di `capitale-umano.py` ha le chiavi in più `n_persone`, `persone`, `settori`, `eta_sorpasso_2`, `bilancio.n_persone`, `bilancio.persone`, `settore.persone`, `eta_2` nelle righe della proiezione e `persona` in quelle della sensibilità (con `persona`: `n_persone` 1 e liste di un elemento), il bundle del cruscotto i due campi `n_persone` e `nucleo_cambiato`. Piano `docs/sviluppo/piani/2026-11-30-ondata-2-nucleo.md`.
+
 ## v0.13.0 (30/11/2026)
 
 L'ondata 0 e l'ondata 1 del programma di completamento (spec `docs/sviluppo/specs/2026-11-14-completamento-roadmap-design.md`). L'ondata 0 porta i dati già pubblicati; l'ondata 1 porta il look-through, piano `docs/sviluppo/piani/2026-11-14-ondata-1-look-through.md`, e il cruscotto con il confronto tra revisioni e la versione anonimizzata, in cima, piano `docs/sviluppo/piani/2026-11-14-ondata-1-cruscotto.md`.
@@ -403,6 +410,10 @@ Le note di ogni iterazione, fino alla 0.10.0 tenute in fondo a ciascun `SKILL.md
 
 ### it-pianificazione-obiettivi
 
+#### v0.26 (plugin 0.14.0)
+- Capitale umano del nucleo: `capitale-umano.py` accetta `persone` (una o due, con pensione, fondo pensione e TFR dentro ciascuna) e `nucleo.correlazione_redditi`; bilancio, proiezione con l'età di tutte e due, sovrapposizione per settore e sensibilità con «il reddito si ferma» per ciascuna persona; chiavi nuove nel JSON (`n_persone`, `persone`, `settori`, `eta_sorpasso_2`, `bilancio.n_persone`, `bilancio.persone`, `settore.persone`); file d'esempio `esempio-capitale-umano-nucleo.json`.
+- Reference `capitale-umano.md`: sezioni «Due redditi: il nucleo» e «La volatilità personale dall'estratto INPS», limiti aggiornati (cade «un solo reddito»), Carroll e Samwick (1997) in bibliografia; Step 8 con due redditi e volatilità personale; comando `/capitale-umano` con due redditi.
+
 #### v0.25 (plugin 0.13.0)
 - `capitale-umano.py` scrive `dati_esempio` nel JSON; l'avviso sulla classe coperta propone la valuta della copertura (`--copertura CHIAVE=VALUTA`); `N_PAESI_REPORT` e `N_VALUTE_REPORT` validati.
 - Look-through: regioni (ONU M49), valute con `quota_euro`, ISIN dei titoli e regola di somma per ISIN o per nome; l'importatore legge la valuta, scrive `composizione.csv` a cinque colonne e accetta `--copertura` per le classi con copertura del cambio; reference `composizione-etf.md` con la sezione «Classi con copertura del cambio»; lo Step 8 chiede di controllare i nomi delle posizioni per «Hedged» prima di importare.
@@ -515,6 +526,9 @@ Da estendere in iterazioni successive:
 - Lista aggiornata delle principali azioni italiane > €500M cap (per auto-rilevare quando la Tobin tax si applica)
 
 ### it-pianificazione
+
+#### v0.15 (plugin 0.14.0)
+- `importa-previdenza.py`: la sezione «VOLATILITÀ DEL REDDITO» con l'indicazione per `sigma_h` della lente del capitale umano (volatilità osservata delle variazioni reali annue moltiplicata per la radice della quota permanente, 20%), la tabella `VARIAZIONE_PREZZI` e il massimale ricavato; le chiavi `sigma_h_*` e `quota_permanente` nel JSON. Nello Step 1 della skill, due frasi su come usarla.
 
 #### v0.14 (plugin 0.13.0)
 - Coefficienti di trasformazione 2027-2028 (decreto direttoriale del 16/10/2026) in `proiezione-inps.py`, `riscatto-laurea.py` e nel default di `ponte-pensione.py`, nel foglio Coefficienti di `proiezione-pensione.xlsx`, nella reference INPS e negli esempi della skill, tutti ricalcolati; cosa fare dei JSON e dei fogli compilati prima dell'aggiornamento.
@@ -637,6 +651,10 @@ Roadmap:
 - ✅ Modulazione della banda per la volatilità della classe: fatta in v0.5 (fattore clampato sulla 5/25, con la tensione teorica documentata onestamente), oltre l'allargamento cost-aware
 
 ### it-revisione
+
+#### v0.11 (plugin 0.14.0)
+- Contratto di input e passo 5: il capitale umano del nucleo (`n_persone` 2, valori sommati) e il confronto che lo lascia fuori quando cambia il numero dei redditi (`confronto.nucleo_cambiato`); nel cruscotto la nota sul nucleo e quella sotto il confronto.
+- `genera-cruscotto.py`: `capitale_umano.n_persone` (1 se il JSON non lo ha, quindi i JSON e gli archivi della 0.13.0 restano leggibili) e `confronto.nucleo_cambiato` (falso se manca), classificati nella versione anonimizzata; la versione del bundle resta 2.
 
 #### v0.10 (plugin 0.13.0)
 - Versione anonimizzata con i numeri alla precisione mostrata e senza il capitale umano d'esempio; contratto di input: `versamento` del confronto è quello con confidenza.
