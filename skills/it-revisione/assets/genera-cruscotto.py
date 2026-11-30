@@ -96,7 +96,7 @@ FIRME = [
 # bundle del cruscotto stesso (bundle.json e le foto in revisioni/ stanno nella cartella di lavoro: una revisione
 # precedente si passa con --precedente)
 IGNORATI = [
-    ("importa-previdenza", lambda d: _ha(d, "montante_attuale", "ral_attuale", "fp_versamento_annuo")),
+    ("importa-previdenza", lambda d: _ha(d, "montante_attuale", "ral_attuale", "anzianita_contributiva")),
     ("cruscotto", lambda d: _ha(d, "versione", "generato_il", "fonti")),
 ]
 ORDINE = [t for t, _ in FIRME]
@@ -313,7 +313,16 @@ def _capitale_umano(cu):
         "settore": settore,
         # un JSON di prima non ha dati_esempio: vale come dati dell'utente
         "dati_esempio": d.get("dati_esempio") is True,
+        "n_persone": _n_persone(d, f),
     }
+
+
+def _n_persone(d, f):
+    """Quante persone ha il nucleo del capitale umano: 1 o 2; un JSON della 0.13.0 non ha la chiave e vale 1."""
+    n = d.get("n_persone", 1)
+    if isinstance(n, bool) or n not in (1, 2):
+        raise ErroreDati(f"«{f}»: n_persone non è 1 né 2 ({n!r})")
+    return n
 
 
 def _fiscalita(br):
@@ -419,13 +428,14 @@ def componi_bundle(sorgenti, data, versione_plugin):
       eta_anticipata_senza_riscatto, eta_anticipata_con_riscatto} | None;
     - capitale_umano: voci [{nome, valore}], esposizione_finanziaria, esposizione_totale, proiezione
       [{eta, F (patrimonio finanziario), HC (capitale umano), esposizione, p10, p90}], eta_sorpasso, stato_sorpasso, settore {settore, quota_settore_fin,
-      peso_mondo, sovrappeso} | None, dati_esempio (il capitale umano gira sull'esempio dello script);
+      peso_mondo, sovrappeso} | None, dati_esempio (il capitale umano gira sull'esempio dello script), n_persone (1 o 2:
+      con 2 i valori sono la somma del nucleo, le voci portano «(persona N)» e l'asse delle età è quello della persona 1);
     - fiscalita: totali, per_broker, zainetto [{broker, anno, scade_il, stato, importo_26_equivalente}], avvisi
       (solo quelli di zainetto e broker), avvisi_omessi (quanti nominavano una posizione);
     - ribilanciamento: totale, totale_post, imposta, prelievo, drift {classe: {peso, target, drift, tight, wide,
       fuori_banda, esito, motivo}}, risultante, zainetto, ordini [{broker, operazione, classe,
       categoria_fiscale, importo_eur, imposta_eur, nota}], dati_esempio (il piano gira sull'esempio dello script).
-    - confronto: None, o con --precedente {data_precedente, plugin_precedente, versioni_diverse, voci [{sezione, id,
+    - confronto: None, o con --precedente {data_precedente, plugin_precedente, versioni_diverse, nucleo_cambiato, voci [{sezione, id,
       etichetta, formato, prima, ora, delta, delta_rel}], obiettivi [{nome, stato, probabilita, gia, versamento}]}
       (vedi confronta());
     - anonimo: None, o nella versione anonimizzata {base, obiettivi, broker}: l'etichetta della base dell'indice (None se la
@@ -587,13 +597,30 @@ def _confronta_obiettivi(prima, ora):
     return risultato
 
 
+def _nucleo_cambiato(prima, ora):
+    """Vero se tutti e due i bundle hanno il capitale umano e il numero dei redditi del nucleo è diverso (un bundle della
+    0.13.0 non ha n_persone: vale 1). Due nuclei diversi non sono grandezze confrontabili."""
+    cu_prima, cu_ora = prima.get("capitale_umano"), ora.get("capitale_umano")
+    if not (isinstance(cu_prima, dict) and isinstance(cu_ora, dict)):
+        return False
+    return cu_prima.get("n_persone", 1) != cu_ora.get("n_persone", 1)
+
+
+NUCLEO_NON_CONFRONTATO = ("Capitale umano: non confrontato, perché tra le due revisioni è cambiato il numero dei redditi "
+                          "del nucleo.")
+
+
 def confronta(prima, ora):
     """Il confronto tra due bundle (la revisione precedente e quella di oggi, di versione 1 o 2), con le sole
     grandezze che sono un numero in entrambi: una sezione assente, a None o di un tipo sbagliato (una lista che non è una
-    lista) in uno dei due lascia fuori le sue righe, senza errori. Ritorna {data_precedente, plugin_precedente, versioni_diverse, voci, obiettivi}; una voce è
+    lista) in uno dei due lascia fuori le sue righe, senza errori. Ritorna {data_precedente, plugin_precedente, versioni_diverse,
+    nucleo_cambiato, voci, obiettivi}; una voce è
     {sezione, id, etichetta, formato, prima, ora, delta, delta_rel}: gli importi hanno delta in euro e delta_rel la
-    variazione relativa (None se «prima» è zero), le quote hanno delta in frazione e delta_rel None."""
-    righe = [*_confronti_generati(prima, ora), *CONFRONTI]
+    variazione relativa (None se «prima» è zero), le quote hanno delta in frazione e delta_rel None. Con nucleo_cambiato
+    (il numero dei redditi del capitale umano è diverso, vedi _nucleo_cambiato()) le righe del capitale umano non entrano
+    in voci: così nemmeno la versione anonimizzata ne ricalcola la differenza."""
+    nucleo_cambiato = _nucleo_cambiato(prima, ora)
+    righe = [r for r in [*_confronti_generati(prima, ora), *CONFRONTI] if not (nucleo_cambiato and r[0] == "capitale_umano")]
     righe.sort(key=lambda r: ORDINE_SEZIONI_CONFRONTO.index(r[0]))      # stabile: dentro la sezione, l'ordine di generazione
     voci = []
     for sezione, id_, etichetta, formato, estrai_valore in righe:
@@ -605,7 +632,8 @@ def confronta(prima, ora):
                      "delta": delta, "delta_rel": delta / v_prima if formato == "euro" and v_prima != 0 else None})
     plugin_prima, plugin_ora = str(prima.get("plugin", "?")), str(ora.get("plugin", "?"))
     return {"data_precedente": str(prima["generato_il"]), "plugin_precedente": plugin_prima,
-            "versioni_diverse": plugin_prima != plugin_ora, "voci": voci, "obiettivi": _confronta_obiettivi(prima, ora)}
+            "versioni_diverse": plugin_prima != plugin_ora, "nucleo_cambiato": nucleo_cambiato, "voci": voci,
+            "obiettivi": _confronta_obiettivi(prima, ora)}
 
 
 def confronto_tutto_uguale(confronto):
@@ -687,6 +715,7 @@ CAMPI_NON_EURO = frozenset({
     "capitale_umano.esposizione_finanziaria", "capitale_umano.esposizione_totale", "capitale_umano.eta_sorpasso",
     "capitale_umano.proiezione[].eta", "capitale_umano.proiezione[].esposizione", "capitale_umano.proiezione[].p10",
     "capitale_umano.proiezione[].p90", "capitale_umano.settore.quota_settore_fin", "capitale_umano.settore.peso_mondo",
+    "capitale_umano.n_persone",
     "fiscalita.zainetto[].anno", "fiscalita.avvisi_omessi",
     "ribilanciamento.drift.{}.peso", "ribilanciamento.drift.{}.target", "ribilanciamento.drift.{}.drift",
     "ribilanciamento.drift.{}.tight", "ribilanciamento.drift.{}.wide", "ribilanciamento.risultante.{}",
@@ -901,8 +930,8 @@ def anonimizza(bundle):
       (_cifre_quota()); le variazioni del confronto si rifanno sui valori arrotondati (delta a due decimali per gli importi,
       a quattro per le quote; delta_rel = delta / prima a quattro, None come prima). A piena precisione ogni indice/100
       sarebbe la frazione esatta importo/base tra centesimi, e il denominatore comune restituirebbe la base.
-    Il resto (percentuali, probabilità, tassi di sostituzione netti, anni, età, date, conteggi, esiti, aggregati del
-    look-through, i nomi delle classi e le chiavi di CHIAVI_CLASSI come li ha scritti l'utente) resta, con le cifre che
+    Il resto (percentuali, probabilità, tassi di sostituzione netti, anni, età, date, conteggi, esiti, i booleani come
+    confronto.versioni_diverse e confronto.nucleo_cambiato, capitale_umano.n_persone, aggregati del look-through, i nomi delle classi e le chiavi di CHIAVI_CLASSI come li ha scritti l'utente) resta, con le cifre che
     la pagina mostra. Il bundle scritto con --json è lo stesso oggetto incorporato nella pagina.
     anonimo = {base, obiettivi, broker}: l'etichetta della base e quanti nomi sono stati sostituiti."""
     if _via(bundle, "ribilanciamento", "dati_esempio") is True:
@@ -1382,6 +1411,8 @@ def main(argv=None):
         if c["versioni_diverse"]:
             print(f"  ⚠️  La revisione precedente viene dalla versione {c['plugin_precedente']} del plugin, ora "
                   f"{bundle['plugin']}: parte delle differenze può venire da dati normativi e metodi aggiornati (vedi CHANGELOG).")
+        if c.get("nucleo_cambiato"):
+            print(f"  ⚠️  {NUCLEO_NON_CONFRONTATO}")
     if args.anonimo:
         a = bundle["anonimo"]
         indice = f"importi come indice (base 100 = {a['base']})" if a["base"] else "nessun importo in euro nella pagina, quindi nessun indice"

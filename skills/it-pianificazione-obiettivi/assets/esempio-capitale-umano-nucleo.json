@@ -1,0 +1,39 @@
+{
+  "_nota": "Dati d'esempio di capitale-umano.py per un nucleo di due redditi: due persone di fantasia (persona 1, sviluppatore nel privato di 35 anni; persona 2, dipendente pubblico di 38). Pensione, fondo pensione e TFR maturato stanno dentro ciascuna persona; portafoglio, liquidità e risparmio sono del nucleo. Copia il file nella cartella di lavoro e sostituisci i valori con i tuoi. Gli ISIN delle posizioni sono d'esempio (due ETF) e non sono una raccomandazione.",
+  "persone": [
+    {
+      "profilo": "privato_ciclico",
+      "settore": "Information Technology",
+      "eta": 35,
+      "eta_pensione": 67,
+      "netto_annuo": 32000,
+      "crescita_reale": 0.01,
+      "tfr_annuo": 3000,
+      "contributo_datore_fp": 0,
+      "quota_reddito_azioni_datore": 0,
+      "override": {"p_u": 0.08},
+      "pensione": {"netta_annua": 18000, "eta_fine": 90},
+      "fondo_pensione": {"valore": 15000, "quota_azionaria": 0.6},
+      "tfr_maturato_azienda": 8000
+    },
+    {
+      "profilo": "pubblico",
+      "eta": 38,
+      "eta_pensione": 67,
+      "netto_annuo": 24000,
+      "tfr_annuo": 2200,
+      "pensione": {"netta_annua": 17000},
+      "fondo_pensione": {"valore": 6000, "quota_azionaria": 0.3},
+      "tfr_maturato_azienda": 0
+    }
+  ],
+  "nucleo": {"correlazione_redditi": null},
+  "posizioni": [
+    {"asset_class": "azionario", "valore": 60000, "strumento": "ETF MSCI World", "isin": "IE00B4L5Y983"},
+    {"asset_class": "obbligazionario", "valore": 20000, "strumento": "ETF obbligazionario euro", "isin": "IE00B3F81R35"}
+  ],
+  "liquidita": 10000,
+  "risparmio_annuo": 12000,
+  "esposizione_totale_desiderata": null,
+  "altri_attivi": 0
+}
