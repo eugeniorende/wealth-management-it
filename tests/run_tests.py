@@ -5413,6 +5413,76 @@ def t_o2_nucleo_errori():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def _cu_calcola(d):
+    """bilancio/proiezione/sensibilità su un JSON `persone`, con profili e costanti come li prepara main()."""
+    m = _modulo_obiettivi("capitale-umano.py")
+    profili = [m.profilo_effettivo(p, m.carica_profili()) for p in d["persone"]]
+    c = {"R_F": 0.01, "NU_PENSIONE": 0.0075,
+         "persone": [{"ETA_PENSIONE": p["eta_pensione"], "PENSIONE_NETTA": p["pensione"]["netta_annua"],
+                      "ETA_FINE": p["pensione"].get("eta_fine", 90)} for p in d["persone"]]}
+    return m, profili, c
+
+
+@test("O2 nucleo: bilancio ed esposizione sono la somma, ricalcolata dalle funzioni chiuse; scambiare le persone non cambia nulla")
+def t_o2_nucleo_bilancio():
+    d = _cu_nucleo()
+    m, prof, c = _cu_calcola(d)
+    b = m.bilancio(d, prof, c)
+    HC, HC_az, PP, fondo, fondo_az, tfr = [], [], [], 0, 0, 0
+    for p, pr, cc in zip(d["persone"], prof, c["persone"]):
+        h0 = p.get("netto_annuo", 0) + p.get("tfr_annuo", 0) + p.get("contributo_datore_fp", 0)
+        fr = m.frazione_lavorata(pr["p_u"], pr["durata_anni"], pr["sostituzione_naspi"])
+        hc = m.valore_capitale_umano(h0, p.get("crescita_reale", 0.01), cc["ETA_PENSIONE"] - p["eta"], 0.01, pr["nu"], fr)
+        HC.append(hc); HC_az.append(hc * m.quota_azionaria_effettiva(pr["quota_azionaria_hc"], p.get("quota_reddito_azioni_datore", 0)))
+        PP.append(m.valore_pensione(cc["PENSIONE_NETTA"], cc["ETA_PENSIONE"] - p["eta"], cc["ETA_FINE"] - p["eta"], 0.01, 0.0075))
+        fondo += p["fondo_pensione"]["valore"]; fondo_az += p["fondo_pensione"]["valore"] * p["fondo_pensione"]["quota_azionaria"]
+        tfr += p["tfr_maturato_azienda"]
+    pos = sum(x["valore"] for x in d["posizioni"]); pos_az = sum(x["valore"] for x in d["posizioni"] if x["asset_class"] == "azionario")
+    F = pos + d["liquidita"] + fondo + tfr
+    W = F + sum(HC) + sum(PP)
+    assert abs(b["W"] - W) < 0.01 and abs(b["F"] - F) < 0.01 and abs(b["HC"] - sum(HC)) < 0.01 and abs(b["PP"] - sum(PP)) < 0.01
+    assert abs(b["esposizione_totale"] - (pos_az + fondo_az + sum(HC_az)) / W) < 1e-12
+    assert abs(b["s"] - sum(HC_az) / sum(HC)) < 1e-12 and b["n_persone"] == 2
+    assert [x["persona"] for x in b["persone"]] == [1, 2] and abs(b["persone"][1]["HC"] - HC[1]) < 0.01
+    nomi = [v["nome"] for v in b["voci"]]
+    assert nomi[:3] == ["Portafoglio", "Fondo pensione (persona 1)", "Fondo pensione (persona 2)"] and len(nomi) == 12
+    assert nomi[-1] == "Capitale pensionistico (INPS) (persona 2)" and abs(sum(v["valore"] for v in b["voci"]) - W) < 0.01
+    inv = copy.deepcopy(d); inv["persone"].reverse()
+    m2, prof2, c2 = _cu_calcola(inv)
+    b2 = m2.bilancio(inv, prof2, c2)
+    assert abs(b2["W"] - b["W"]) < 1e-6 and abs(b2["esposizione_totale"] - b["esposizione_totale"]) < 1e-12
+    eq = m.equivalenza(0.30, b)
+    fermo = sum(HC_az) + fondo_az
+    assert abs(eq["x"] - (0.30 * W - fermo) / (pos + d["liquidita"])) < 1e-9 or eq["limite"] in ("min", "max")
+    # una persona: le chiavi nuove ci sono, con i valori di oggi
+    uno = _cu_esempio()
+    pr1 = m.profilo_effettivo(uno["persona"], m.carica_profili())
+    b1 = m.bilancio(uno, pr1, {"R_F": 0.01, "NU_PENSIONE": 0.0075, "ETA_FINE": 90, "ETA_PENSIONE": 67, "PENSIONE_NETTA": 18000})
+    assert b1["n_persone"] == 1 and len(b1["persone"]) == 1 and len(b1["voci"]) == 7 and b1["s"] == pr1["quota_azionaria_hc"]
+
+
+@test("O2 nucleo: stampa_bilancio con due persone, voci per persona e quota azionaria aggregata")
+def t_o2_nucleo_stampa_bilancio():
+    import contextlib
+    d = _cu_nucleo()
+    m, prof, c = _cu_calcola(d)
+    b = m.bilancio(d, prof, c)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        m.stampa_bilancio(b, None)
+    righe = buf.getvalue().splitlines()
+    assert any("Fondo pensione (persona 2)" in r for r in righe) and any("Capitale umano, parte obbligazionaria (persona 1)" in r for r in righe)
+    colonne = {len(r) for r in righe if r.lstrip().startswith(("Portafoglio", "Liquidità", "Capitale pensionistico (INPS) (persona 2)"))}
+    assert len(colonne) == 1, "i valori non sono allineati"
+    assert f"sua quota azionaria: {m.pct(b['s'], 0)}." in buf.getvalue()
+    # capitale umano nullo: nessuna quota azionaria da mostrare, nessun crollo
+    b["s"] = None
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        m.stampa_bilancio(b, None)
+    assert "sua quota azionaria: n/d." in buf.getvalue()
+
+
 # ═══════════════════════════ T16: composizione degli ETF ═══════════════════════════
 
 CE = ("it-pianificazione-obiettivi", "importa-composizione-etf.py")

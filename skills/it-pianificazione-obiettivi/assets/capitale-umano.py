@@ -351,16 +351,33 @@ def vista_nucleo(dati, profilo, c):
 
 
 def bilancio(dati, profilo, c):
-    """Diagnosi 1 e 2: le voci della ricchezza totale e le due esposizioni azionarie.
-    `c`: le costanti risolte R_F, NU_PENSIONE, ETA_FINE, ETA_PENSIONE, PENSIONE_NETTA."""
-    persona = dati["persona"]
-    eta = persona["eta"]
-    anni_lavoro = max(int(c["ETA_PENSIONE"] - eta), 0)
-    reddito0 = persona.get("netto_annuo", 0) + persona.get("tfr_annuo", 0) + persona.get("contributo_datore_fp", 0)
-    frazione = frazione_lavorata(profilo["p_u"], profilo["durata_anni"], profilo["sostituzione_naspi"])
-    HC = valore_capitale_umano(reddito0, persona.get("crescita_reale", 0.01), anni_lavoro, c["R_F"], profilo["nu"], frazione)
-    s = quota_azionaria_effettiva(profilo["quota_azionaria_hc"], persona.get("quota_reddito_azioni_datore", 0))
-    PP = valore_pensione(c["PENSIONE_NETTA"], int(c["ETA_PENSIONE"] - eta), int(c["ETA_FINE"] - eta), c["R_F"], c["NU_PENSIONE"])
+    """Diagnosi 1 e 2: le voci della ricchezza totale e le due esposizioni azionarie, sul nucleo (una o due persone).
+    `c`: le costanti risolte, come le vuole `vista_nucleo`. Capitale umano, quota azionaria del capitale umano e
+    capitale pensionistico sono somme delle persone; `s` è la quota azionaria aggregata del capitale umano
+    (HC_az / HC con due persone, None se HC è zero; il valore della persona con una sola)."""
+    v = vista_nucleo(dati, profilo, c)
+    R_F = v["R_F"]
+    per_persona = []
+    for p in v["persone"]:
+        pers, prof = p["persona"], p["profilo"]
+        eta = pers["eta"]
+        anni_lavoro = max(int(p["eta_pensione"] - eta), 0)
+        reddito0 = pers.get("netto_annuo", 0) + pers.get("tfr_annuo", 0) + pers.get("contributo_datore_fp", 0)
+        frazione = frazione_lavorata(prof["p_u"], prof["durata_anni"], prof["sostituzione_naspi"])
+        HC_i = valore_capitale_umano(reddito0, pers.get("crescita_reale", 0.01), anni_lavoro, R_F, prof["nu"], frazione)
+        s_i = quota_azionaria_effettiva(prof["quota_azionaria_hc"], pers.get("quota_reddito_azioni_datore", 0))
+        PP_i = valore_pensione(p["pensione_netta"], int(p["eta_pensione"] - eta), int(p["eta_fine"] - eta),
+                               R_F, v["NU_PENSIONE"])
+        per_persona.append({"persona": p["n"], "HC": HC_i, "HC_az": s_i * HC_i, "s": s_i, "PP": PP_i,
+                            "fondo": p["fondo"]["valore"], "tfr": p["tfr"]})
+    n = len(per_persona)
+    HC = sum(x["HC"] for x in per_persona)
+    HC_az = sum(x["HC_az"] for x in per_persona)
+    PP = sum(x["PP"] for x in per_persona)
+    if n == 1:
+        s = per_persona[0]["s"]
+    else:
+        s = HC_az / HC if HC else None
 
     avvisi = []
     posizioni = dati.get("posizioni") or []
@@ -370,34 +387,38 @@ def bilancio(dati, profilo, c):
     if ignote:
         avvisi.append(f"asset_class fuori da {', '.join(CLASSI_NOTE)} contate come non azionarie: {', '.join(ignote)}")
     liquidita = dati.get("liquidita", 0)
-    fp = dati.get("fondo_pensione") or {}
-    fp_valore, fp_az = fp.get("valore", 0), fp.get("valore", 0) * fp.get("quota_azionaria", 0)
-    tfr = dati.get("tfr_maturato_azienda", 0)
+    fp_valore = sum(p["fondo"]["valore"] for p in v["persone"])
+    fp_az = sum(p["fondo"]["valore"] * p["fondo"]["quota_azionaria"] for p in v["persone"])
+    tfr = sum(p["tfr"] for p in v["persone"])
 
     F_portafoglio = pos_tot + liquidita
     F = F_portafoglio + fp_valore + tfr
     F_az = pos_az + fp_az
-    HC_az = s * HC
     W = F + HC + PP
     if W <= 0:
         errore("ricchezza totale nulla: nessun patrimonio, reddito o pensione da valutare")
-    voci = [
-        ("Portafoglio", pos_tot, pos_az / pos_tot if pos_tot else 0),
-        ("Fondo pensione", fp_valore, fp.get("quota_azionaria", 0)),
-        ("TFR maturato in azienda", tfr, 0),
-        ("Liquidità", liquidita, 0),
-        ("Capitale umano, parte azionaria", HC_az, 1),
-        ("Capitale umano, parte obbligazionaria", HC - HC_az, 0),
-        ("Capitale pensionistico (INPS)", PP, 0),
-    ]
+
+    def per_ciascuna(nome, valori):
+        """Una voce per persona, con «(persona n)» solo se sono due."""
+        return [(f"{nome} (persona {i})" if n == 2 else nome, val, q) for i, (val, q) in enumerate(valori, start=1)]
+
+    voci = [("Portafoglio", pos_tot, pos_az / pos_tot if pos_tot else 0)]
+    voci += per_ciascuna("Fondo pensione", [(p["fondo"]["valore"], p["fondo"]["quota_azionaria"]) for p in v["persone"]])
+    voci += per_ciascuna("TFR maturato in azienda", [(p["tfr"], 0) for p in v["persone"]])
+    voci.append(("Liquidità", liquidita, 0))
+    voci += per_ciascuna("Capitale umano, parte azionaria", [(x["HC_az"], 1) for x in per_persona])
+    voci += per_ciascuna("Capitale umano, parte obbligazionaria", [(x["HC"] - x["HC_az"], 0) for x in per_persona])
+    voci += per_ciascuna("Capitale pensionistico (INPS)", [(x["PP"], 0) for x in per_persona])
     return {
-        "voci": [{"nome": n, "valore": v, "peso": v / W, "quota_azionaria": q} for n, v, q in voci],
+        "voci": [{"nome": nome, "valore": val, "peso": val / W, "quota_azionaria": q} for nome, val, q in voci],
         "F": F, "F_az": F_az, "F_portafoglio": F_portafoglio, "F_az_fondo": fp_az,
         "HC": HC, "HC_az": HC_az, "s": s, "PP": PP, "W": W,
         "esposizione_finanziaria": F_az / F if F > 0 else None,
         "esposizione_totale": (F_az + HC_az) / W,
         "altri_attivi": dati.get("altri_attivi", 0),
         "avvisi": avvisi,
+        "n_persone": n,
+        "persone": per_persona,
     }
 
 
@@ -790,10 +811,11 @@ def risolvi_costanti(dati, nomi_set, note):
 
 def stampa_bilancio(b, eq):
     print("\n1. BILANCIO PATRIMONIALE TOTALE (euro di oggi)")
-    print(f"   {'Voce':<40}{'Valore':>14}{'Peso':>9}{'Azioni':>9}")
+    larghezza = max(40, max(len(v["nome"]) for v in b["voci"]) + 2)
+    print(f"   {'Voce':<{larghezza}}{'Valore':>14}{'Peso':>9}{'Azioni':>9}")
     for v in b["voci"]:
-        print(f"   {v['nome']:<40}{euro(v['valore']):>14}{pct(v['peso']):>9}{pct(v['quota_azionaria'], 0):>9}")
-    print(f"   {'Ricchezza totale':<40}{euro(b['W']):>14}{pct(1, 0):>9}")
+        print(f"   {v['nome']:<{larghezza}}{euro(v['valore']):>14}{pct(v['peso']):>9}{pct(v['quota_azionaria'], 0):>9}")
+    print(f"   {'Ricchezza totale':<{larghezza}}{euro(b['W']):>14}{pct(1, 0):>9}")
     if b["altri_attivi"]:
         print(f"   Altri attivi (casa e simili, fuori dall'esposizione): {euro(b['altri_attivi'])}")
     for a in b["avvisi"]:
@@ -806,7 +828,7 @@ def stampa_bilancio(b, eq):
     peso_hc = b["HC"] / b["W"]
     blocchi = {"il capitale umano": b["HC"], "il capitale pensionistico": b["PP"], "il patrimonio finanziario": b["F"]}
     maggiore = max(blocchi, key=blocchi.get)
-    print(f"   Peso del capitale umano sulla ricchezza totale: {pct(peso_hc)}; sua quota azionaria: {pct(b['s'], 0)}.")
+    print(f"   Peso del capitale umano sulla ricchezza totale: {pct(peso_hc)}; sua quota azionaria: {pct(b['s'], 0) if b['s'] is not None else 'n/d'}.")
     if maggiore == "il patrimonio finanziario":
         print(f"   Il blocco più grande è il patrimonio finanziario ({pct(b['F'] / b['W'])}): "
               "l'esposizione totale gli somiglia.")
