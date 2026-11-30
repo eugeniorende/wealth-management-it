@@ -88,25 +88,32 @@ Lo script ha già, per anno, la retribuzione imponibile e le settimane utili. Un
 1. ha almeno 52 settimane utili (lo stesso criterio di `anni_completi`) e una retribuzione positiva;
 2. è precedente all'anno corrente (`ANNO_CORRENTE`);
 3. ha il suo indice dei prezzi nella tabella (§5.2);
-4. la retribuzione non è al massimale contributivo dell'anno (§5.3).
+4. la retribuzione non è al massimale contributivo dell'anno (§5.3);
+5. la retribuzione reale non è sotto il 20% della mediana degli anni che passano i primi quattro controlli. Carroll e Samwick tolgono allo stesso modo i redditi sotto il 20% della media, perché poche osservazioni estreme decidono da sole la stima; qui la mediana, che un anno anomalo non sposta.
 
-Gli anni scartati si contano e si stampano per motivo (parziali, senza indice, al massimale). Un anno con un periodo senza lavoro è parziale e resta fuori: è coerente con il modello, dove la perdita del lavoro è un parametro a parte (`p_u`) e non deve entrare due volte.
+Gli anni scartati si contano e si stampano per motivo (parziali, senza indice, al massimale, anomali). Un anno con un periodo senza lavoro è parziale e resta fuori: è coerente con il modello, dove la perdita del lavoro è un parametro a parte (`p_u`) e non deve entrare due volte.
 
 ### 5.2 Serie dei prezzi
 
-Le retribuzioni si portano in termini reali con l'indice dei prezzi al consumo ISTAT, media annua. La tabella `INDICE_PREZZI` sta nello script, con fonte, data di lettura e marcatore `Verificato:`, come `TASSI_CAPITALIZZAZIONE`. Copre dal 1996 (`INIZIO_CONTRIBUTIVO`): gli anni precedenti restano fuori dalla stima e lo script lo dice.
+Le retribuzioni si portano in termini reali con l'indice **FOI senza tabacchi** (prezzi al consumo per le famiglie di operai e impiegati): è l'indice delle rivalutazioni di legge e quello con cui si rivaluta il massimale (§5.3).
 
-*Quale indice, la pagina ISTAT da cui si legge e quando esce la media dell'anno: da completare con le fonti lette (in corso).*
+La tabella `VARIAZIONE_PREZZI` sta nello script: la variazione percentuale della media annua, un valore per anno dal 1996 (`INIZIO_CONTRIBUTIVO`), con fonte, data di lettura e marcatore `Verificato:`, come `TASSI_CAPITALIZZAZIONE`. I valori letti il 30/11/2026 sono nell'appendice A. Gli anni prima del 1996 restano fuori dalla stima e lo script lo dice.
 
-La media dell'anno X esce a gennaio di X+1: finché la tabella non è aggiornata l'ultimo anno resta fuori dalla stima, con un avviso sul modello di quello dei tassi di capitalizzazione. Una riga nuova nel calendario del README.
+- **Perché le variazioni e non i coefficienti di rivalutazione.** I coefficienti ISTAT cambiano tutti ogni gennaio, quando cambia l'anno di riferimento; le variazioni non si rivedono e se ne aggiunge una l'anno. Sono arrotondate a un decimale: su una differenza a dieci anni l'errore accumulato sta sotto lo 0,2%, contro variazioni reali di parecchi punti.
+- **Quando esce.** La media dell'anno X esce a metà gennaio di X+1, con il dato definitivo di dicembre (per il 2025: comunicato del 16/01/2026, +1,4%). Finché la tabella non è aggiornata l'ultimo anno resta fuori dalla stima, con un avviso sul modello di quello dei tassi di capitalizzazione. Una riga nuova nel calendario del README.
 
 ### 5.3 Massimale
 
 Per chi non ha contributi prima del 1996 l'imponibile si ferma al massimale (L. 335/1995 art. 2 c. 18): in quegli anni la variazione vera non si vede. Un anno con retribuzione pari o superiore al 99,5% del massimale di quell'anno non è valido. Chi ha contributi prima del 1996 non ha massimale e non perde anni per questo motivo.
 
-Serve la tabella `MASSIMALE_PER_ANNO` 1996-2026, dalle circolari INPS, con marcatore. I due script che hanno già il valore dell'anno (`proiezione-inps.py`, `netto-pensione.py`) non cambiano; un test lega l'ultimo valore della tabella alla loro costante.
+**Non serve una seconda tabella.** La legge fissa il massimale del 1996 in 132 milioni di lire (68.172,31 euro) e lo rivaluta ogni anno con lo stesso indice FOI; negli anni dopo una variazione negativa resta fermo. Lo script lo ricava:
 
-*Valori e fonte di ogni anno: da completare con le fonti lette (in corso).*
+```
+massimale(1996) = 132.000.000 / 1936,27
+massimale(X)    = massimale(X−1) × (1 + max(variazione_prezzi(X−1), 0))
+```
+
+Controllato il 30/11/2026 su tutti i trent'anni contro i valori delle circolari INPS (appendice B): lo scarto massimo è lo 0,0013%, e il 2026 ricavato è 122.294,42 contro 122.295,40. La soglia del 99,5% assorbe lo scarto. I due script che hanno già il valore dell'anno (`proiezione-inps.py`, `netto-pensione.py`) non cambiano; un test lega il valore ricavato alla loro costante e ad alcuni valori delle circolari (§7).
 
 ### 5.4 La stima
 
@@ -127,7 +134,13 @@ Var(y_{t+d} − y_t) = d·σ_p² + 2·σ_e²
 3. minimi quadrati non negativi di `r²` su `d` e sulla costante 2, senza intercetta: i due coefficienti sono `σ_p²` e `σ_e²`;
 4. `sigma_h_permanente = √σ_p²`, limitata in alto dalla volatilità osservata.
 
-`D_MIN = 3`: sotto, la parte transitoria di un anno si trascina sul successivo e sporca la stima. `D_MAX = max(5, min(10, n/2))` con `n` anni validi. Servono almeno 10 anni validi (`MIN_ANNI_PERMANENTE`).
+`D_MIN = 3`, come nell'articolo: se lo shock transitorio si trascina fino a due anni, la relazione vale solo per distanze maggiori. `D_MAX = max(5, min(10, n/2))` con `n` anni validi. Servono almeno 10 anni validi (`MIN_ANNI_PERMANENTE`).
+
+Tre differenze dall'articolo, da dichiarare nella reference:
+
+- Carroll e Samwick stimano su 1.325 famiglie e usano le medie di gruppo, perché la stima di una sola famiglia (sette osservazioni) ha un errore «enorme». Qui la persona è una: per questo servono almeno dieci anni, la stima esce con il suo intervallo e resta un'indicazione.
+- Nell'articolo nulla impedisce varianze negative. Qui i minimi quadrati sono non negativi, e una parte permanente nulla si dichiara non stimabile.
+- L'articolo toglie la crescita attesa con una regressione su età, professione e istruzione di tutto il campione. Con una persona resta solo la sua tendenza lineare.
 
 Se `σ_p²` esce zero o gli anni non bastano, la parte permanente **non è stimabile**: lo script lo dice e non dà indicazioni.
 
@@ -272,7 +285,8 @@ Prima del codice, nel runner unico (`tests/run_tests.py`), con il conteggio del 
 - Recupero: su una serie lunga generata con `σ_p` e `σ_e` note, la stima cade vicino al vero (tolleranza dichiarata).
 - Anni scartati: parziale, al massimale (e non scartato per chi ha contributi prima del 1996), senza indice, anno corrente.
 - Non stimabile: meno di 10 anni validi; serie con sole variazioni transitorie. JSON con i `null`, nessuna riga tra i parametri pronti.
-- Tabelle: l'ultimo massimale uguale alla costante di `proiezione-inps.py` e `netto-pensione.py`; indice dei prezzi senza buchi dal 1996.
+- Anno anomalo (sotto il 20% della mediana) scartato e contato.
+- Tabella dei prezzi senza buchi dal 1996. Massimale ricavato: uguale, entro 2 euro, alla costante `MASSIMALE_CONTRIBUTIVO` di `proiezione-inps.py` e `netto-pensione.py` per l'anno dopo l'ultimo della tabella, e ai valori delle circolari di tre anni (2010, 2017 dopo due variazioni negative, 2023). Le due costanti e la tabella si aggiornano insieme a inizio anno: se una resta indietro il test lo dice.
 - I due file di estratto esistenti danno il report di oggi più la sezione nuova «non stimabile».
 
 **2.2**
@@ -288,13 +302,13 @@ Prima del codice, nel runner unico (`tests/run_tests.py`), con il conteggio del 
 - Errori del §6.1, uno per uno. Il test di oggi che pretende il rifiuto di `persone` cambia di conseguenza.
 - Cruscotto: `n_persone` nel bundle e classificato; JSON senza `n_persone` letto come 1; confronto con `n_persone` diverso; pagina con due persone nel browser (Playwright), normale e anonimizzata.
 
-Mutazioni minime da provare: il secondo generatore tolto, la proporzione del risparmio, `D_MIN`, il segno della crescita attesa, la soglia del massimale, il limite al tetto dell'osservata.
+Mutazioni minime da provare: il secondo generatore tolto, la proporzione del risparmio, `D_MIN`, il segno della crescita attesa, la soglia del massimale, il `max(…, 0)` nella rivalutazione del massimale, il limite al tetto dell'osservata.
 
 ## 8. Documentazione e file trasversali
 
 - `references/capitale-umano.md`: lo schema con `persone`, un paragrafo sul nucleo, la correlazione tra i redditi, la sezione sulla volatilità personale (cos'è, quando usarla, che muove solo la fascia), i limiti aggiornati (cade «un solo reddito»), la bibliografia con Carroll e Samwick.
 - `it-pianificazione-obiettivi/SKILL.md` Step 8 e l'elenco dei file; `commands/capitale-umano.md`; `it-pianificazione/SKILL.md` e la reference previdenziale dove parlano dell'importatore; `it-revisione/SKILL.md` (§6.8).
-- README: tabella strumenti ↔ test, conteggio, tabella della freshness rigenerata, calendario (media annua dei prezzi a gennaio; `importa-previdenza.py` nella riga delle circolari INPS sul massimale).
+- README: tabella strumenti ↔ test, conteggio, tabella della freshness rigenerata, calendario (variazione media annua del FOI a metà gennaio, in `importa-previdenza.py`).
 - `CHANGELOG.md` «Non rilasciato», con gli output cambiati: nessuno per `persona`; la sezione nuova nel report dell'importatore; le chiavi aggiunte ai due JSON.
 - `ROADMAP.md` (ondata 2 spuntata, i due sviluppi di T15 chiusi) e `HANDOFF.md`.
 - Versioni delle skill: it-pianificazione 0.15, it-pianificazione-obiettivi 0.26, it-revisione 0.11.
@@ -332,10 +346,11 @@ Il proprietario ha deciso: la somma con la riga «il reddito si ferma» (non una
 | # | Scelta | Dove |
 |---|---|---|
 | 1 | L'indicazione si usa scrivendola in `override.sigma_h`: nessun meccanismo nuovo nella lente, nessun `--from` | §5 |
-| 2 | Anni validi: 52 settimane, prima dell'anno corrente, con indice, non al massimale; i periodi senza lavoro restano fuori perché sono già in `p_u` | §5.1 |
+| 2 | Anni validi: 52 settimane, prima dell'anno corrente, con indice, non al massimale, non sotto il 20% della mediana; i periodi senza lavoro restano fuori perché sono già in `p_u` | §5.1 |
+| 2b | Prezzi: FOI senza tabacchi, come variazioni annue arrotondate e non come coefficienti | §5.2 |
 | 3 | Soglie della stima: `D_MIN` 3, `D_MAX` tra 5 e 10, almeno 10 anni validi, almeno 5 coppie per l'osservata | §5.4 |
-| 4 | Intervallo con bootstrap parametrico a seme fisso; parte permanente limitata dall'osservata | §5.4 |
-| 5 | Tabella storica del massimale nello script, legata da un test alle costanti degli altri due | §5.3 |
+| 4 | Minimi quadrati non negativi e crescita attesa lineare (non sono nell'articolo); intervallo con bootstrap parametrico a seme fisso; parte permanente limitata dall'osservata | §5.4 |
+| 5 | Massimale ricavato dal valore di legge del 1996 e dalle variazioni dei prezzi, senza una tabella sua; legato da un test alle costanti degli altri due script | §5.3 |
 | 6 | Con `persone`, pensione, fondo e TFR dentro ciascuna persona; `--from` e `--set` di età di pensione e pensione netta rifiutati | §6.1 |
 | 7 | Risparmio del nucleo in proporzione ai redditi da lavoro ancora in corso | §6.3 |
 | 8 | Correlazione tra i redditi: di default solo attraverso la borsa; il parametro è la correlazione complessiva | §6.4 |
@@ -344,3 +359,49 @@ Il proprietario ha deciso: la somma con la riga «il reddito si ferma» (non una
 | 11 | «Il reddito si ferma» solo con due persone, con la pensione ferma | §6.6 |
 | 12 | Chiavi nuove nel JSON anche con `persona` (`n_persone`, `persone`, `settori`) | §6.7 |
 | 13 | Confronto «n/d» sulle voci del capitale umano quando cambia il numero di persone | §6.8 |
+
+## Appendice A. Variazione media annua del FOI senza tabacchi
+
+Letta il 30/11/2026 dalla tavola ISTAT «FOI(nt) 3.3» del servizio Rivaluta (`rivaluta.istat.it`, tavole, media annua). In percento.
+
+| Anno | % | Anno | % | Anno | % |
+|---|---|---|---|---|---|
+| 1996 | 3,9 | 2006 | 2,0 | 2016 | −0,1 |
+| 1997 | 1,7 | 2007 | 1,7 | 2017 | 1,1 |
+| 1998 | 1,8 | 2008 | 3,2 | 2018 | 1,1 |
+| 1999 | 1,6 | 2009 | 0,7 | 2019 | 0,5 |
+| 2000 | 2,6 | 2010 | 1,6 | 2020 | −0,3 |
+| 2001 | 2,7 | 2011 | 2,7 | 2021 | 1,9 |
+| 2002 | 2,4 | 2012 | 3,0 | 2022 | 8,1 |
+| 2003 | 2,5 | 2013 | 1,1 | 2023 | 5,4 |
+| 2004 | 2,0 | 2014 | 0,2 | 2024 | 0,8 |
+| 2005 | 1,7 | 2015 | −0,1 | 2025 | 1,4 |
+
+Chi implementa rilegge la tavola prima di scrivere il marcatore `Verificato:`.
+
+## Appendice B. Massimale contributivo, valori delle circolari INPS
+
+Servono solo ai test (§7) e al controllo del §5.3; lo script non li contiene. Dal 1997 vengono dalla tabella della circolare annuale INPS sui contributi volontari (circ. 12/2017 per il 1997-2017, letta sul sito INPS; circ. 27/2026 per il 1997-2026 e circ. 6/2026 per il 2026, lette in copia). Il 1996 è il valore della L. 335/1995 art. 2 c. 18. Dal 2002 in euro; prima, lire convertite a 1936,27.
+
+| Anno | Euro | Anno | Euro | Anno | Euro |
+|---|---|---|---|---|---|
+| 1996 | 68.172,31 | 2007 | 87.187 | 2018 | 101.427 |
+| 1997 | 70.831,03 | 2008 | 88.669 | 2019 | 102.543 |
+| 1998 | 72.035,41 | 2009 | 91.507 | 2020 | 103.055 |
+| 1999 | 73.332,23 | 2010 | 92.147 | 2021 | 103.055 |
+| 2000 | 74.505,62 | 2011 | 93.622 | 2022 | 105.014 |
+| 2001 | 76.442,85 | 2012 | 96.149 | 2023 | 113.520 |
+| 2002 | 78.507 | 2013 | 99.034 | 2024 | 119.650 |
+| 2003 | 80.391 | 2014 | 100.123 | 2025 | 120.607 |
+| 2004 | 82.401 | 2015 | 100.324 | 2026 | 122.295 |
+| 2005 | 84.049 | 2016 | 100.324 | | |
+| 2006 | 85.478 | 2017 | 100.324 | | |
+
+I valori del 2021-2025 sono stati letti solo in copia: i tre che entrano nei test (2010, 2017, 2023) si rileggono sul sito INPS, e se il 2023 non si trova lì si sostituisce con un anno che c'è.
+
+## Appendice C. Fonti lette il 30/11/2026
+
+- Carroll e Samwick, «The nature of precautionary wealth», Journal of Monetary Economics 40 (1997), copia dell'autore (`econ2.jhu.edu/people/ccarroll/nature.pdf`): modello ed equazioni della sezione III, stimatore e scelta di `d` nell'appendice 2, tabella 1 (varianza permanente 0,0217 e transitoria 0,0440 sul campione intero). Il working paper NBER è il 5193.
+- ISTAT: nota sui coefficienti e le variazioni 2026 e pagina dell'archivio sugli indici per le rivalutazioni (il FOI senza tabacchi è l'indice dell'art. 81 della L. 392/1978); comunicato stampa sui prezzi di dicembre 2025, del 16/01/2026; tavola FOI(nt) 3.3 di Rivaluta.
+- L. 335/1995 art. 2 c. 18 (massimale di 132 milioni di lire, rivalutato con l'indice FOI); circolari INPS dell'appendice B.
+- Per l'ordine di grandezza in Italia, da riprendere nell'ondata 3 (voce 3.4) e da rileggere alla fonte prima di citarli: Hoffmann e Malacrino, Journal of Public Economics 169 (2019), su dati INPS (retribuzione settimanale: parte permanente intorno al 7%, transitoria intorno al 10%); Cappellari, Journal of Human Resources (2004), su dati INPS; Jappelli e Pistaferri, JEEA (2006), sui redditi familiari dell'indagine della Banca d'Italia.
