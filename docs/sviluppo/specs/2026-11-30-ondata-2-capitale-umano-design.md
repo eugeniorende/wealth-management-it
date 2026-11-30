@@ -226,7 +226,7 @@ L'intestazione del report con due persone dice profilo, età, età di pensione e
 ### 6.3 Proiezione (diagnosi 3)
 
 - **Asse.** Anni da oggi. Ogni riga porta `eta` (della persona 1, come oggi) e, con due persone, `eta_2`.
-- **Orizzonte.** Fino a cinque anni dopo la pensione più lontana, senza che nessuno superi la sua età finale meno uno: `t_max = min( max_i(max(ep_i, eta_i) + 5 − eta_i), min_i(eta_fine_i − 1 − eta_i) )`. Con una persona è la formula di oggi.
+- **Orizzonte.** Fino a cinque anni dopo la pensione più lontana, e non oltre l'età finale meno uno dell'ultima persona che ci arriva: `t_max = min( max_i(max(ep_i, eta_i) + 5 − eta_i), max_i(eta_fine_i − 1 − eta_i) )`. Chi ha già passato la sua età finale resta nel nucleo con capitale umano e pensione a zero. Con una persona è la formula di oggi.
 - **Contenitori.** Il portafoglio è uno; fondo pensione e TFR sono uno per persona, ciascuno con la sua quota e i suoi flussi finché quella persona lavora. Le righe riportano le somme negli stessi campi di oggi (`fondo`, `tfr`, `az_fondo`, `HC`, `PP`).
 - **Risparmio.** `risparmio_annuo` è del nucleo ed entra nel portafoglio in proporzione ai redditi da lavoro ancora in corso: `risparmio × Σ_{chi lavora} h_i(t) / Σ_i h_i(0)`. Quando uno dei due va in pensione il risparmio scende della sua parte. Con una persona è il calcolo di oggi.
 - **Sorpasso.** Quando `F` supera `Σ HC_i`; `eta_sorpasso` resta l'età della persona 1, e il report scrive anche quella della persona 2.
