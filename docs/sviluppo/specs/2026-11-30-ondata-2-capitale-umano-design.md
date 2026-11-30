@@ -244,10 +244,12 @@ Lo shock di reddito di ciascuno è quello di oggi: `z_i = ρ_i·z_S + √(1−ρ
 Una riga per ogni **settore distinto** del nucleo. Per il settore `X`:
 
 ```
-esposizione_comb(X) = (F_az × quota_X + Σ_{i nel settore X} HC_az_i) / (F_az + Σ_i HC_az_i)
+esposizione_comb(X) = (A × quota_X + Σ_{i nel settore X} HC_az_i) / (A + Σ_i HC_az_i)
 ```
 
-Due persone nello stesso settore sommano il loro capitale umano azionario sulla stessa riga. Chi non ha un settore (né `settore` né quello di default del profilo) resta fuori dalla diagnosi, con una nota; se nessuno ne ha uno, con `--composizione`, è l'errore di oggi.
+`A` è la grandezza che la diagnosi usa già oggi: il valore delle posizioni azionarie che hanno una composizione, senza il fondo pensione (non è l'`F_az` del §6.2). Con una persona la formula dà il numero di oggi.
+
+Due persone nello stesso settore sommano il loro capitale umano azionario sulla stessa riga. Chi non ha un settore (né `settore` né quello di default del profilo) non ha una riga, e una nota lo dice; il suo capitale umano azionario resta nel denominatore, perché è ricchezza del nucleo che sta fuori da quel settore. Se nessuno ha un settore, con `--composizione`, è l'errore di oggi.
 
 ### 6.6 Sensibilità (diagnosi 5)
 
@@ -269,9 +271,9 @@ Per compatibilità: `profilo_usato` al primo livello è quello della persona 1; 
 
 ### 6.8 Cruscotto e `it-revisione`
 
-- `genera-cruscotto.py` porta nel bundle `capitale_umano.n_persone` (1 se il JSON non lo ha: i JSON e gli archivi della 0.13.0 restano leggibili), classificato tra i campi non in euro. Nient'altro di nuovo nel bundle; la versione resta 2.
+- `genera-cruscotto.py` porta nel bundle `capitale_umano.n_persone` (1 se il JSON non lo ha: i JSON e gli archivi della 0.13.0 restano leggibili), classificato tra i campi non in euro. Con `confronto.nucleo_cambiato` qui sotto sono i soli due campi nuovi; la versione del bundle resta 2.
 - **Pagina.** Con due persone: una nota sotto il titolo della sezione («Nucleo di due redditi; l'asse è l'età della persona 1») e le etichette dei due grafici per età che lo dicono. Il bilancio ha più barre, senza altre modifiche. La versione anonimizzata non cambia: le etichette delle voci sono vocabolario del plugin.
-- **Confronto.** Se `n_persone` è diverso tra la revisione precedente e quella di oggi, le quattro voci del capitale umano entrano con `delta` e `delta_rel` a `null` (la pagina le legge già «n/d») e una riga sotto la tabella dice che il nucleo è cambiato. Un test lega questa regola a tutte le voci della sezione, anche a quelle aggiunte in futuro.
+- **Confronto.** Se `n_persone` è diverso tra la revisione precedente e quella di oggi, le voci della sezione capitale umano **non entrano** in `confronto.voci`, e `confronto` porta un campo nuovo, `nucleo_cambiato` (vero o falso), sul modello di `versioni_diverse`: la pagina, normale e anonimizzata, scrive sotto la tabella che il capitale umano non si confronta perché è cambiato il numero dei redditi. È la regola che il confronto ha già («solo le grandezze confrontabili»), e non tocca il ricalcolo delle differenze nella versione anonimizzata, che da `prima` e `ora` rifarebbe un numero. Un test lega la regola a tutte le voci della sezione, anche a quelle aggiunte in futuro. Con un archivio della 0.13.0 il campo manca e vale falso.
 - **`it-revisione`**: la riga del capitale umano nella tabella del contratto e il passo che la usa dicono che i valori sono del nucleo quando `n_persone` è 2.
 - `look-through-portafoglio.py` legge le `posizioni` dal `--dati` del capitale umano: restano al primo livello, e un test lo fissa con il file del nucleo.
 
@@ -358,7 +360,8 @@ Il proprietario ha deciso: la somma con la riga «il reddito si ferma» (non una
 | 10 | Sovrapposizione per settore distinto; nel JSON `settore` è quello più sovrappesato | §6.5, §6.7 |
 | 11 | «Il reddito si ferma» solo con due persone, con la pensione ferma | §6.6 |
 | 12 | Chiavi nuove nel JSON anche con `persona` (`n_persone`, `persone`, `settori`) | §6.7 |
-| 13 | Confronto «n/d» sulle voci del capitale umano quando cambia il numero di persone | §6.8 |
+| 13 | Quando cambia il numero di persone le voci del capitale umano escono dal confronto e la pagina lo dice (`nucleo_cambiato`), invece di restare con «n/d» | §6.8 |
+| 14 | Sovrapposizione: stessa base di oggi (posizioni azionarie con composizione); chi non ha settore resta nel denominatore | §6.5 |
 
 ## Appendice A. Variazione media annua del FOI senza tabacchi
 
