@@ -2,7 +2,7 @@
 name: it-pianificazione
 description: "Pianificazione pensionistica integrata per lavoratori dipendenti italiani: previdenza obbligatoria (INPS contributivo), complementare (fondi pensione, PIP, TFR) e proiezione del tenore di vita dopo la pensione. Usa questa skill quando l'utente parla di pensione futura, quando e quanto prenderò di pensione, conferimento del TFR, scelta del fondo pensione (negoziale, aperto, PIP), deduzione €5.300, anzianità contributiva, coefficiente di trasformazione, tasso di sostituzione, gap pensionistico, anticipata vs vecchiaia, riscatto della laurea, anticipazioni del fondo, capitale vs rendita, RITA, uscita anticipata con capitale-ponte, o chiede «ce la farò a mantenere lo stile di vita?». Legge l'estratto conto INPS e lo storico del fondo con gli script della skill. Per autonomi, partite IVA e forfettari usa `it-pianificazione-autonomi`. NON copre dipendenti pubblici, ricongiunzione e totalizzazione (rinvia a INPS o a un consulente). NON sostituisce un consulente previdenziale abilitato."
 metadata:
-  version: "0.14"
+  version: "0.15"
 ---
 
 # it-pianificazione
@@ -142,6 +142,8 @@ python "$A/ponte-pensione.py"      --from inps.json --from mc-uscita.json --set 
 python "$A/riscatto-laurea.py"     --from dati.json --from inps.json --set ANNI_RISCATTO=5 --json riscatto.json
 python "$A/proiezione-inps.py"     --from riscatto.json --json inps-riscatto.json
 ```
+
+Il report ha anche la sezione «VOLATILITÀ DEL REDDITO»: dalle retribuzioni degli anni interi, in termini reali, ricava la volatilità delle variazioni annue e ne dà un'indicazione per `sigma_h`, cioè quella volatilità per la radice della quota permanente (20%, la media misurata sulle famiglie da Carroll e Samwick 1997: un'ipotesi, non una misura personale). La lente del capitale umano (`it-pianificazione-obiettivi`) continua a usare il valore del profilo: chi vuole l'indicazione la scrive in `persona.override.sigma_h`, e muove solo la fascia P10-P90 della proiezione.
 
 Ogni `--from` applica solo le chiavi che riconosce e le stampa (`[from] inps.json: PENSIONE_INPS_ANNUA=…`); `--set` prevale su `--from`; `--help` di ogni script elenca le chiavi lette. Il ponte vuole il montante del fondo **all'uscita**, non alla vecchiaia: se riceve il `mc.json` della vecchiaia si ferma e indica il valore di `ANNI` con cui rigenerarlo. Lo stesso fa il riscatto se un `--set` di età contraddice il JSON della proiezione; il JSON del riscatto porta l'età di uscita, mentre gli altri `--set` di scenario della prima proiezione vanno ripetuti nella seconda. Dopo un aggiornamento del plugin rilancia la catena dall'inizio: i JSON salvati portano i numeri della versione che li ha scritti (dalla 0.13.0 i coefficienti sono quelli del 2027-2028).
 
@@ -404,7 +406,7 @@ Il template usa convenzioni industry-standard (blu = input, nero = formule, verd
 - `references/montecarlo-pensione.md` — la dimensione **stocastica** della proiezione: perché i due pilastri hanno rischi opposti (il pubblico INPS è rivalutato al PIL, non al mercato → àncora deterministica; il fondo pensione è esposto al mercato → Monte Carlo), e la lettura onesta che ne segue (tutta la dispersione del tasso di sostituzione viene dal complementare)
 - `references/integrazione-fiscale-joint.md` — pattern fiscali joint con `it-tax-optimization`: allocazione risparmio extra, realizzo plus + deduzione fondo, sterilizzazione redditi alti
 - `assets/proiezione-pensione.xlsx` — template Excel editabile con 5 fogli (Input, Coefficienti, Pubblica, Complementare, Scenari), in euro di oggi, deterministico, con coefficiente proiettato all'anno di pensionamento e cella dedicata per il **montante INPS reale da estratto conto** (con stima di ripiego migliorata se assente)
-- `assets/importa-previdenza.py` — legge l'estratto conto INPS (XML) e lo storico del fondo pensione (CSV): anzianità, retribuzioni, montante ricostruito, mix del fondo; `--anonimo` per non stampare i dati personali, `--json` per la catena dello Step 1
+- `assets/importa-previdenza.py` — legge l'estratto conto INPS (XML) e lo storico del fondo pensione (CSV): anzianità, retribuzioni, montante ricostruito, mix del fondo, indicazione per `sigma_h` dalla volatilità delle retribuzioni; `--anonimo` per non stampare i dati personali, `--json` per la catena dello Step 1
 - `assets/proiezione-inps.py` — proiezione parametrica della pensione INPS in euro di oggi, con il coefficiente proiettato all'età di pensionamento e la sensibilità a PIL reale e coefficienti; avvisa se la posizione è mista (retribuzioni prima del 1996)
 - `assets/netto-pensione.py` — dal lordo al netto: IRPEF da pensionato, detrazioni e addizionali sulla pensione INPS, tassazione agevolata della rendita del fondo; il tasso di sostituzione **netto** è quello che misura il tenore di vita
 - `assets/riscatto-laurea.py` — riscatto della laurea, agevolato e ordinario a confronto: onere, costo netto dopo la deduzione, rata, pensione lorda in più, anni per rientrare e anticipo sull'anticipata ordinaria; legge con `--from` il JSON di `importa-previdenza.py` e di `proiezione-inps.py`, e con `--json` passa il montante con il riscatto a `proiezione-inps.py --from` (Pattern P7)

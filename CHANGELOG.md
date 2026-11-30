@@ -4,6 +4,12 @@ Le versioni del plugin `wealth-management-it`, dalla più recente. Le modifiche 
 
 Ogni skill ha anche una versione propria (`metadata.version` nel frontmatter di `SKILL.md`): la sua storia è in fondo, in «Storia delle skill».
 
+## Non rilasciato
+
+Dopo il tag `v0.13.0`, destinato alla 0.14.0: l'ondata 2 del programma di completamento, voce 2.1 (spec `docs/sviluppo/specs/2026-11-30-ondata-2-capitale-umano-design.md`, piano `docs/sviluppo/piani/2026-11-30-ondata-2-volatilita.md`).
+
+- **Volatilità personale del reddito dall'estratto INPS** (2.1, spec §5): `importa-previdenza.py` stampa la sezione «VOLATILITÀ DEL REDDITO» e dà un'indicazione per `sigma_h` della lente del capitale umano. Prende le retribuzioni degli anni interi (non parziali, non al massimale contributivo), le porta in termini reali con la tabella `VARIAZIONE_PREZZI` (variazione media annua del FOI senza tabacchi, ISTAT) e misura la deviazione standard delle variazioni reali tra anni consecutivi, con almeno 8 coppie (`MIN_COPPIE`); sotto, lo dice e non dà indicazioni. L'indicazione è quella volatilità per la radice della quota permanente (`QUOTA_PERMANENTE` = 20%, da Carroll e Samwick 1997): la parte delle variazioni che resta e non rientra. La quota è un'ipotesi media sulle famiglie, non una misura personale, e l'intervallo P10-P90 (bootstrap con seme fisso) dice solo l'errore di campionamento. La lente (`it-pianificazione-obiettivi`) continua a usare il valore del profilo; chi vuole l'indicazione la scrive in `persona.override.sigma_h`, e muove solo la fascia P10-P90 della proiezione. Il massimale contributivo degli anni passati si ricava dalla stessa tabella dei prezzi, legato da un test a `MASSIMALE_CONTRIBUTIVO`. **Output cambiati**: nessuno; il report di `importa-previdenza.py` ha una sezione in più, i «parametri pronti» una riga (`override.sigma_h`, solo se la volatilità è stimabile) e il JSON le chiavi `sigma_h_osservata`, `sigma_h_indicata`, `sigma_h_p10`, `sigma_h_p90`, `sigma_h_coppie` e `quota_permanente` (`null` se non stimabile). Spec in `docs/sviluppo/specs/2026-11-30-ondata-2-capitale-umano-design.md`.
+
 ## v0.13.0 (30/11/2026)
 
 L'ondata 0 e l'ondata 1 del programma di completamento (spec `docs/sviluppo/specs/2026-11-14-completamento-roadmap-design.md`). L'ondata 0 porta i dati già pubblicati; l'ondata 1 porta il look-through, piano `docs/sviluppo/piani/2026-11-14-ondata-1-look-through.md`, e il cruscotto con il confronto tra revisioni e la versione anonimizzata, in cima, piano `docs/sviluppo/piani/2026-11-14-ondata-1-cruscotto.md`.
@@ -515,6 +521,9 @@ Da estendere in iterazioni successive:
 - Lista aggiornata delle principali azioni italiane > €500M cap (per auto-rilevare quando la Tobin tax si applica)
 
 ### it-pianificazione
+
+#### v0.15 (plugin 0.14.0)
+- `importa-previdenza.py`: la sezione «VOLATILITÀ DEL REDDITO» con l'indicazione per `sigma_h` della lente del capitale umano (volatilità osservata delle variazioni reali annue per la radice della quota permanente, 20%), la tabella `VARIAZIONE_PREZZI` e il massimale ricavato; le chiavi `sigma_h_*` e `quota_permanente` nel JSON. Nello Step 1 della skill, due frasi su come usarla.
 
 #### v0.14 (plugin 0.13.0)
 - Coefficienti di trasformazione 2027-2028 (decreto direttoriale del 16/10/2026) in `proiezione-inps.py`, `riscatto-laurea.py` e nel default di `ponte-pensione.py`, nel foglio Coefficienti di `proiezione-pensione.xlsx`, nella reference INPS e negli esempi della skill, tutti ricalcolati; cosa fare dei JSON e dei fogli compilati prima dell'aggiornamento.
