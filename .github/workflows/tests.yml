@@ -21,7 +21,10 @@ concurrency:
 
 jobs:
   suite:
-    runs-on: ubuntu-latest
+    # Fissato a ubuntu-24.04: ubuntu-latest è ora la 26.04, che Playwright 1.55.0 non supporta («Playwright does not
+    # support chromium on ubuntu26.04-x64»). Si torna a ubuntu-latest quando la versione fissata di Playwright qui
+    # sotto viene aggiornata a una che supporta la 26.04.
+    runs-on: ubuntu-24.04
     # Il minimo dichiarato nel README e la versione più recente: t_compila compila
     # tutti gli script con l'interprete del job, quindi una sintassi solo-3.12 emerge qui.
     strategy:
