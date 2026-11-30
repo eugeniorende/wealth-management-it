@@ -5688,6 +5688,22 @@ def t_o2_nucleo_report():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+@test("O2 nucleo: il look-through legge le posizioni dal file del nucleo; reference, skill e comando parlano di due redditi")
+def t_o2_nucleo_documenti():
+    LT = asset("it-pianificazione-obiettivi", "look-through-portafoglio.py")
+    N = asset("it-pianificazione-obiettivi", "esempio-capitale-umano-nucleo.json")
+    rc, out = run_script(LT, "--composizione", os.path.join(FIXTURES, "composizione-look-through.csv"), "--posizioni", N)
+    assert rc == 0, out[-400:]
+    ref = open(os.path.join(SKILLS, "it-pianificazione-obiettivi", "references", "capitale-umano.md"), encoding="utf-8").read()
+    for testo in ("persone", "correlazione_redditi", "il reddito si ferma", "override.sigma_h", "Carroll",
+                  "esempio-capitale-umano-nucleo.json"):
+        assert testo in ref, testo
+    assert "Un solo reddito" not in ref
+    skill = open(os.path.join(SKILLS, "it-pianificazione-obiettivi", "SKILL.md"), encoding="utf-8").read()
+    assert "esempio-capitale-umano-nucleo.json" in skill and "nucleo" in skill
+    assert "due redditi" in open(os.path.join(ROOT, "commands", "capitale-umano.md"), encoding="utf-8").read()
+
+
 # ═══════════════════════════ T16: composizione degli ETF ═══════════════════════════
 
 CE = ("it-pianificazione-obiettivi", "importa-composizione-etf.py")
@@ -6050,7 +6066,7 @@ def t_ce_documentazione():
     step8 = skill.split("Step 8")[1]
     assert "${CLAUDE_SKILL_DIR}/assets/importa-composizione-etf.py" in step8 and "--strumento" in step8
     assert step8.index("importa-composizione-etf.py") < step8.index("capitale-umano.py\" --dati"), step8[:600]
-    assert "references/composizione-etf.md" in skill and 'version: "0.25"' in skill
+    assert "references/composizione-etf.md" in skill and 'version: "0.26"' in skill
     ref = open(os.path.join(ob, "references", "composizione-etf.md"), encoding="utf-8").read()
     for parola in ("iShares", "Xtrackers", "Vanguard", "Amundi", "SPDR", "ICB", "da confermare", "non si ridistribuisc",
                    "${CLAUDE_SKILL_DIR}/assets/importa-composizione-etf.py"):
@@ -8894,7 +8910,7 @@ def t_lt_documentazione():
     skill = open(os.path.join(ob, "SKILL.md"), encoding="utf-8").read()
     step8 = skill.split("Step 8")[1]
     assert "${CLAUDE_SKILL_DIR}/assets/look-through-portafoglio.py" in step8 and "--posizioni" in step8 and "--isin" in step8
-    assert 'version: "0.25"' in skill and "look-through-portafoglio.py" in skill.split("## Riferimenti")[1]
+    assert 'version: "0.26"' in skill and "look-through-portafoglio.py" in skill.split("## Riferimenti")[1]
     ref = open(os.path.join(ob, "references", "composizione-etf.md"), encoding="utf-8").read()
     for parola in ("look-through", "titolo", "ISIN", "a mano", "copertura", "minimo"):
         assert parola in ref, parola

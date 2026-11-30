@@ -11,6 +11,8 @@ Il portafoglio di chi lavora non è tutta la sua ricchezza: il bene più grande,
 - La NASpI nel modello
 - Le cinque diagnosi
 - Esempio svolto
+- Due redditi: il nucleo
+- La volatilità personale dall'estratto INPS
 - I dati e come lanciarlo
 - Limiti
 - Bibliografia
@@ -44,6 +46,7 @@ F  = posizioni + fondo pensione + TFR maturato in azienda + liquidità
 - `r_f` è il tasso reale privo di rischio (default 1%, `--set R_F=...`). Il premio `ν` del profilo sconta illiquidità e rischio specifico del lavoro: Huggett e Kaplan (2016) mostrano che scontare i redditi al solo `r_f` sopravvaluta molto il capitale umano. Ibbotson et al. usano un 4% complessivo, che per un 45enne con 20 anni di stipendio vale circa il 25% di sconto.
 - `p_u × durata` è la frazione d'anno attesa senza lavoro; la NASpI ne copre una parte (vedi sotto).
 - La pensione INPS è un blocco a sé, valutato con un piccolo premio per il rischio normativo (`NU_PENSIONE`, default 0,75%). Il montante contributivo si rivaluta con il PIL nominale, quindi la pensione non è del tutto slegata dall'economia, ma qui si tratta come una rendita indicizzata, cioè un'obbligazione.
+- Con due redditi il modello è lo stesso per ciascuna persona e il nucleo somma: `W = F + HC_1 + HC_2 + PP_1 + PP_2`, con un solo patrimonio finanziario `F` (portafoglio, liquidità e, di ciascuna persona, fondo pensione e TFR maturato). Vedi «Due redditi: il nucleo».
 
 ## Azione o obbligazione: la quota azionaria del capitale umano
 
@@ -108,19 +111,69 @@ Il file `assets/esempio-capitale-umano.json`: sviluppatore di 35 anni, dipendent
 - Proiezione: con la stessa allocazione l'esposizione totale sale al 39,2% a 67 anni (40,8% la mediana del Monte Carlo); con risparmio, TFR e fondo pensione il patrimonio finanziario supera il capitale umano a 54 anni.
 - Sensibilità: domina la quota azionaria del capitale umano (±7 punti di esposizione), poi il tasso privo di rischio.
 
+## Due redditi: il nucleo
+
+Chi vive in due con due redditi ha un patrimonio solo e due capitali umani. Con `persone` al posto di `persona` le cinque diagnosi valgono per il nucleo. La forma `persona` resta com'è e dà gli stessi numeri di prima.
+
+**Lo schema.** `persone` è una lista di una o due persone. Ognuna ha le chiavi di `persona` e, dentro di sé, `pensione`, `fondo_pensione` e `tfr_maturato_azienda`: sono dati personali. Del nucleo restano `posizioni`, `liquidita`, `risparmio_annuo`, `esposizione_totale_desiderata` e `altri_attivi`, più `nucleo.correlazione_redditi` (vedi sotto). Il file `assets/esempio-capitale-umano-nucleo.json` ha due persone di fantasia (persona 1, sviluppatore nel privato; persona 2, dipendente pubblico). Lo script rifiuta `persona` e `persone` insieme, una lista vuota o con più di due persone, e `pensione`, `fondo_pensione` o `tfr_maturato_azienda` al primo livello. Gli errori su età, quote e valori negativi dicono di quale persona si tratta (`persone[1].eta`).
+
+**Come si somma.**
+
+```
+F    = posizioni + liquidità + Σ fondo_i + Σ tfr_i
+F_az = posizioni azionarie + Σ fondo_i × quota_i
+W    = F + Σ HC_i + Σ PP_i
+esposizione totale = (F_az + Σ s_i × HC_i) / W
+```
+
+Ogni persona ha il suo profilo, quindi la sua quota azionaria `s_i`, il suo premio `ν` e la sua probabilità di perdere il lavoro. Nel bilancio le voci personali si ripetono una dopo l'altra, con l'etichetta «(persona 1)» o «(persona 2)»; con una persona i nomi sono quelli di sempre.
+
+**La proiezione.** L'asse è l'età: la colonna dice «35/38», cioè l'età della persona 1 e della persona 2. Arriva fino a cinque anni dopo la pensione più lontana, e non oltre l'età finale dell'ultima persona che ci arriva; chi ha già passato la sua età finale resta nel nucleo con capitale umano e pensione a zero. Il portafoglio è uno; fondo pensione e TFR sono uno per persona, con la sua quota e i suoi flussi finché quella persona lavora. `risparmio_annuo` è del nucleo ed entra nel portafoglio in proporzione ai redditi da lavoro ancora in corso: quando una persona va in pensione, il risparmio scende della sua parte. Il sorpasso è quando il patrimonio finanziario supera la somma dei due capitali umani; il report scrive l'età di tutte e due.
+
+**La correlazione tra i redditi.** Nel Monte Carlo ogni reddito è legato alla borsa dalla `rho` del suo profilo. Di default le parti che non dipendono dalla borsa sono indipendenti: i due redditi si muovono insieme solo attraverso la borsa. Con `nucleo.correlazione_redditi`, un numero tra -1 e 1, si dice invece quanto si muovono insieme in tutto. Lo script ricava la correlazione tra le parti proprie e, se esce dall'intervallo possibile per quei due profili, dà un errore che indica l'intervallo ammesso. Come scegliere il valore è un giudizio, e va fatto da chi conosce la propria situazione: per due redditi che dipendono dallo stesso datore o dalla stessa impresa di famiglia conviene un valore alto. Muove solo la fascia P10-P90 della proiezione: bilancio, esposizione e sensibilità non cambiano. È ammessa solo con due persone.
+
+**Sovrapposizione per settore.** Una riga per ogni settore distinto del nucleo. Due persone nello stesso settore sommano il loro capitale umano azionario sulla stessa riga. Chi non ha un settore (né `settore` né quello di default del profilo) non ha una riga, e una nota lo dice: il suo capitale umano azionario resta nel denominatore, perché è ricchezza del nucleo che sta fuori da quel settore.
+
+**«Il reddito si ferma».** Con due persone la sensibilità ha una riga «il reddito si ferma» per ciascuna: netto, TFR e contributo del datore di quella persona vanno a zero da oggi, quindi il suo capitale umano è zero e il resto resta fermo. La riga mostra capitale umano ed esposizione totale del nucleo e la differenza dal caso base. Il limite: la pensione di chi si ferma resta quella dichiarata, mentre nella realtà sarebbe più bassa, e la NASpI non è contata. Gli altri parametri (quota azionaria, `ν`, crescita, `p_u`) si variano una persona alla volta; il tasso privo di rischio è comune.
+
+**Da riga di comando.** Con `persone`, `ETA_PENSIONE` e `PENSIONE_NETTA` non si possono dare con `--from` né con `--set`: da fuori non si capisce di chi sono, e vanno scritti in ciascuna persona. `--set ETA_FINE` vale per tutti. `--from` del glide path resta valido, perché il portafoglio è del nucleo.
+
+## La volatilità personale dall'estratto INPS
+
+`sigma_h` è la volatilità della parte permanente del reddito, e di default viene dal profilo, cioè da una categoria. `importa-previdenza.py` (skill `it-pianificazione`) legge le retribuzioni dell'estratto conto INPS e stampa la sezione «VOLATILITÀ DEL REDDITO»: una indicazione per `sigma_h` ricavata dalla persona.
+
+**Cosa stampa.** La volatilità osservata delle variazioni reali annue, l'indicazione per `sigma_h` con l'intervallo P10-P90 della stima, e gli anni esclusi. Conta solo gli anni interi (almeno 52 settimane utili), precedenti all'anno corrente e non al massimale contributivo, con la retribuzione portata in termini reali con l'indice FOI senza tabacchi. Servono almeno 8 variazioni tra anni pieni consecutivi; sotto, il report dice «non stimabile» e non dà indicazioni.
+
+**L'ipotesi del 20%.** Le variazioni annue contengono una parte che resta (un aumento, un cambio di ruolo) e una che rientra (premi, straordinari). Il modello accumula ogni anno lo shock di `sigma_h`, quindi gli serve la sola parte che resta. Dall'estratto di una persona questa parte non si ricava in modo affidabile: con trent'anni di dati la stima è indistinguibile da zero. Lo script prende allora dall'estratto la scala delle variazioni e dalla letteratura la quota che resta: la volatilità osservata moltiplicata per la radice di 0,20. Il 20% è la quota permanente della varianza misurata da Carroll e Samwick (1997) sul campione intero. È una media sulle famiglie, non la misura della persona: l'intervallo P10-P90 dice solo l'errore di campionamento dell'osservata, non l'incertezza su questa ipotesi.
+
+**Come usarla.** La lente non la legge da sola. Chi vuole usarla scrive il valore nella persona, `persona.override.sigma_h` (o `persone[i].override.sigma_h`); lo script la stampa tra i «parametri pronti» solo quando è stimabile. Muove solo la fascia P10-P90 della proiezione: bilancio, esposizione, sovrapposizione e sensibilità non leggono `sigma_h`.
+
+**Cosa la stima non vede** (limiti dichiarati nella docstring dello script):
+
+- La ripartizione è quella media: chi ha un reddito con pochi premi e scatti che restano ha una parte permanente più alta dell'indicazione, chi ha molti premi più bassa.
+- Le retribuzioni dell'estratto sono lorde, la lente lavora sul netto: con l'imposta progressiva il netto varia un po' meno del lordo, quindi l'indicazione è leggermente per eccesso.
+- Il passaggio a part-time con 52 settimane utili è una variazione vera del reddito ed entra nella stima.
+- Due datori nello stesso anno si sommano. Un cambio con un periodo scoperto rende l'anno parziale: esce dalla stima insieme alle due variazioni che lo toccano.
+- La contribuzione figurativa (malattia, maternità, cassa integrazione) entra con la retribuzione che l'estratto riporta, salvo un anno anomalo molto basso, che esce.
+- È il passato: chi ha cambiato lavoro o settore ha una storia che non descrive il reddito che lo aspetta.
+
 ## I dati e come lanciarlo
 
 ```
 python "${CLAUDE_SKILL_DIR}/assets/capitale-umano.py" --dati capitale-umano.json --json capitale-umano-out.json
 python "${CLAUDE_SKILL_DIR}/assets/capitale-umano.py" --dati capitale-umano.json --composizione composizione.csv
 python "${CLAUDE_SKILL_DIR}/assets/capitale-umano.py" --dati capitale-umano.json --from inps.json --from netto.json
+python "${CLAUDE_SKILL_DIR}/assets/capitale-umano.py" --dati esempio-capitale-umano-nucleo.json
 ```
 
+L'ultimo comando è il nucleo di due redditi (`assets/esempio-capitale-umano-nucleo.json`): copiato nella cartella di lavoro e compilato con `persone`, vedi «Due redditi: il nucleo».
+
 - Il JSON di `--dati` ha la forma dell'esempio. `posizioni` usa lo schema di `it-rebalance` (`asset_class`: `azionario`, `obbligazionario`, `monetario`; altre classi contano come non azionarie, con un avviso) e si copia da lì; `strumento` e `isin` servono alla diagnosi 4: la composizione si cerca prima con l'`isin` e poi con lo `strumento`.
-- `--from` legge l'età di pensione dal JSON di `proiezione-inps.py` (`eta_pensionamento`), la pensione netta da quello di `netto-pensione.py` (`netto_pensione_inps`) e la quota azionaria per anno da quello di `glidepath-obiettivi.py` (`portafoglio`). Precedenza: `--set` > `--dati` > `--from` > costanti. La crescita reale del reddito non è nel JSON della proiezione INPS: va scritta in `persona.crescita_reale`, con lo stesso valore usato lì.
+- `--from` legge l'età di pensione dal JSON di `proiezione-inps.py` (`eta_pensionamento`), la pensione netta da quello di `netto-pensione.py` (`netto_pensione_inps`) e la quota azionaria per anno da quello di `glidepath-obiettivi.py` (`portafoglio`). Precedenza: `--set` > `--dati` > `--from` > costanti. La crescita reale del reddito non è nel JSON della proiezione INPS: va scritta in `persona.crescita_reale`, con lo stesso valore usato lì. Con `persone`, `ETA_PENSIONE` e `PENSIONE_NETTA` da `--from` o da `--set` sono un errore: si scrivono in ciascuna persona.
 - `--composizione` è il CSV scritto da `importa-composizione-etf.py` dal file delle posizioni di ogni ETF (cinque colonne, `strumento;dimensione;voce;peso;isin`, settori GICS, paesi, valute e titoli; i file a tre e a quattro colonne si leggono ancora; vedi `composizione-etf.md`), con `--strumento` uguale al campo `strumento` delle posizioni, o `--isin` uguale al loro `isin`; le righe `paese`, `valuta` e `titolo` del CSV servono al look-through del portafoglio e qui si saltano. In alternativa si compila a mano un CSV `strumento;settore;peso` (pesi in percento o in frazione, virgola o punto) dalla scheda dell'ETF, sezione dei pesi per settore: esempio in `assets/esempio-composizione.csv`.
 - `risparmio_annuo` è quello che si risparmia dal netto e si versa ogni anno nel portafoglio (o nel fondo pensione come contributo volontario), in euro di oggi: cresce con il reddito. **Non** include il TFR né il contributo del datore, che la proiezione trasferisce da sé; con `persona.tfr_nel_fondo: true` il TFR va nel fondo pensione invece che nel contenitore TFR. Lo script avvisa delle chiavi che non riconosce (un refuso varrebbe zero); quelle che iniziano con `_` sono note libere.
-- Il JSON di `--json` porta `bilancio`, `esposizione_finanziaria`, `esposizione_totale`, `equivalenza`, `proiezione` (per anno anche i tre contenitori), `eta_sorpasso` e `stato_sorpasso` (`gia_superato`, `entro_la_proiezione` o `non_prima_della_fine`), `settore`, `sensibilita` e `profilo_usato`; `it-revisione` ne legge le esposizioni, la sovrapposizione e il sorpasso.
+- Il JSON di `--json` porta `bilancio`, `esposizione_finanziaria`, `esposizione_totale`, `equivalenza`, `proiezione` (per anno anche i tre contenitori), `eta_sorpasso` e `stato_sorpasso` (`gia_superato`, `entro_la_proiezione` o `non_prima_della_fine`), `settore`, `sensibilita` e `profilo_usato`; `it-revisione` ne legge le esposizioni, la sovrapposizione e il sorpasso. Con `persone` il JSON ha in più `n_persone`, `persone` (una voce per persona con `HC`, `HC_az`, `s`, `PP`, `fondo`, `tfr` e `profilo_usato`), `settori` (la lista della diagnosi 4), `eta_2` nelle righe della proiezione e `persona` nelle righe della sensibilità; con `persona` le chiavi nuove ci sono (`n_persone` vale 1) e le altre hanno i valori di sempre. Per compatibilità `profilo_usato` è quello della persona 1, `bilancio.s` la media pesata e `settore` la riga più sovrappesata.
+- Il look-through del portafoglio (`look-through-portafoglio.py --posizioni`) legge le `posizioni` dal file del nucleo come da quello di una persona.
 
 ## Limiti
 
@@ -128,8 +181,13 @@ python "${CLAUDE_SKILL_DIR}/assets/capitale-umano.py" --dati capitale-umano.json
 - Il capitale umano non si vende né si fraziona: l'esposizione totale è una lente per ragionare, non un portafoglio da replicare. Per questo lo script non tocca i target.
 - La correlazione di lungo periodo (cointegrazione) entra solo attraverso la scelta della quota, non è modellata.
 - La pensione INPS è trattata come una rendita certa al netto di `NU_PENSIONE`: il rischio normativo vero non è quantificabile.
-- La sovrapposizione settoriale assume tutto il capitale umano azionario nel settore del proprio lavoro, ed esclude il fondo pensione.
-- Nessuna fiscalità esplicita su TFR e rendimenti: costi e imposte sono nei rendimenti reali netti, come nel resto della skill. Il TFR in azienda rende il rendimento obbligazionario reale, un'approssimazione della rivalutazione di legge (1,5% più il 75% dell'inflazione). Un solo reddito: il secondo reddito del nucleo è uno sviluppo futuro (ROADMAP, T15).
+- La sovrapposizione settoriale assume tutto il capitale umano azionario di ciascuna persona nel suo settore, ed esclude il fondo pensione.
+- Il nucleo è un patrimonio solo: la lente non guarda il regime patrimoniale dei coniugi né di chi sono le posizioni. Due redditi al massimo.
+- La correlazione tra i due redditi è un giudizio di chi usa la lente e muove solo la fascia.
+- «Il reddito si ferma» lascia ferma la pensione di chi si ferma e non conta la NASpI.
+- Morte e invalidità non ci sono, e nemmeno la pensione ai superstiti: sono sviluppi futuri (ROADMAP, T15).
+- La volatilità indicata dall'estratto INPS prende dalla persona la scala delle variazioni e dalla letteratura la parte che resta: non è una misura personale della parte permanente e descrive il passato.
+- Nessuna fiscalità esplicita su TFR e rendimenti: costi e imposte sono nei rendimenti reali netti, come nel resto della skill. Il TFR in azienda rende il rendimento obbligazionario reale, un'approssimazione della rivalutazione di legge (1,5% più il 75% dell'inflazione).
 
 ## Bibliografia
 
@@ -153,4 +211,5 @@ Verificata il 25/10/2026 (testo letto per Merton 1971 e Ibbotson et al. 2007; pe
 - Bagliano, Fugazza e Nicodano (2014), «Optimal Life-Cycle Portfolios for Heterogeneous Workers», *Review of Finance* 18(6):2283-2323.
 - Gomes (2020), «Portfolio Choice Over the Life Cycle: A Survey», *Annual Review of Financial Economics* 12:277-304.
 - Duarte, Fonseca, Goodman e Parker (2021), «Simple Allocation Rules and Optimal Portfolio Choice Over the Lifecycle», NBER WP 29559: https://www.nber.org/papers/w29559
+- Carroll e Samwick (1997), «The Nature of Precautionary Wealth», *Journal of Monetary Economics* 40(1):41-71 (tabella 1, campione intero: la quota permanente della varianza delle variazioni annue del reddito).
 - Catherine (2022), «Countercyclical Labor Income Risk and Portfolio Choices over the Life Cycle», *Review of Financial Studies*.
