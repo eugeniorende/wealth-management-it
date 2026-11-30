@@ -5483,6 +5483,85 @@ def t_o2_nucleo_stampa_bilancio():
     assert "sua quota azionaria: n/d." in buf.getvalue()
 
 
+@test("O2 nucleo: proiezione con due pensioni in anni diversi, risparmio in proporzione ai redditi in corso, seconda persona vuota uguale alla persona sola")
+def t_o2_nucleo_proiezione():
+    d = _cu_nucleo()
+    m, prof, c = _cu_calcola(d)
+    p = m.proiezione(d, prof, c, None, 300, 7)
+    righe = p["anni"]
+    e1, e2 = d["persone"][0]["eta"], d["persone"][1]["eta"]
+    assert righe[0]["eta"] == e1 and righe[0]["eta_2"] == e2
+    assert righe[-1]["eta"] - e1 == max(67 + 5 - e1, 67 + 5 - e2)              # cinque anni dopo la pensione più lontana
+    b = m.bilancio(d, prof, c)
+    assert abs(righe[0]["esposizione"] - b["esposizione_totale"]) < 1e-12 and abs(righe[0]["HC"] - b["HC"]) < 0.01
+    assert p == m.proiezione(d, prof, c, None, 300, 7)
+    # il risparmio scende quando la persona 2 (più vecchia di 3 anni) va in pensione: la crescita del portafoglio
+    # al netto dei rendimenti passa da risparmio × (h1+h2)/(h1(0)+h2(0)) a risparmio × h1/(h1(0)+h2(0))
+    def versato(t):
+        q = righe[t]["az_portafoglio"] / righe[t]["portafoglio"]
+        return righe[t + 1]["portafoglio"] - righe[t]["portafoglio"] * (1 + q * m.REND_AZ_REALE + (1 - q) * m.REND_OBB_REALE)
+    h0 = [x.get("netto_annuo", 0) + x.get("tfr_annuo", 0) + x.get("contributo_datore_fp", 0) for x in d["persone"]]
+    g = [x.get("crescita_reale", 0.01) for x in d["persone"]]
+    t_prima, t_dopo = 67 - e2 - 1, 67 - e2
+    atteso = lambda t, chi: d["risparmio_annuo"] * sum(h0[i] * (1 + g[i]) ** t for i in chi) / sum(h0)   # noqa: E731
+    assert abs(versato(t_prima) - atteso(t_prima, (0, 1))) < 0.01 and abs(versato(t_dopo) - atteso(t_dopo, (0,))) < 0.01
+    # seconda persona senza reddito, pensione, fondo e TFR, con le stesse età: gli stessi numeri della persona sola, fascia compresa
+    solo = _cu_come_persone(_cu_esempio())
+    vuota = {"profilo": "pubblico", "eta": solo["persone"][0]["eta"], "eta_pensione": solo["persone"][0]["eta_pensione"],
+             "netto_annuo": 0, "pensione": {"netta_annua": 0}, "fondo_pensione": {"valore": 0, "quota_azionaria": 0},
+             "tfr_maturato_azienda": 0}
+    due = copy.deepcopy(solo); due["persone"].append(vuota)
+    ma, pa, ca = _cu_calcola(solo); mb, pb, cb = _cu_calcola(due)
+    ra, rb = ma.proiezione(solo, pa, ca, None, 300, 7)["anni"], mb.proiezione(due, pb, cb, None, 300, 7)["anni"]
+    assert len(ra) == len(rb)
+    for x, y in zip(ra, rb):
+        assert all(abs(x[k] - y[k]) < 1e-9 for k in ("F", "HC", "PP", "esposizione", "p10", "p50", "p90")), (x, y)
+    # nessuno dei due lavora: nessuna divisione per zero, risparmio a zero
+    fermi = copy.deepcopy(d)
+    for x in fermi["persone"]:
+        x.update(netto_annuo=0, tfr_annuo=0, contributo_datore_fp=0, eta=70, eta_pensione=67)
+    mf, pf, cf = _cu_calcola(fermi)
+    rf = mf.proiezione(fermi, pf, cf, None, 50, 1)["anni"]
+    assert len(rf) >= 1 and all(r["HC"] == 0 for r in rf)
+    # una è già in pensione: orizzonte guidato dall'altra
+    mista = copy.deepcopy(d); mista["persone"][1].update(netto_annuo=0, tfr_annuo=0, eta=70, eta_pensione=67)
+    mm, pm, cm = _cu_calcola(mista)
+    rm = mm.proiezione(mista, pm, cm, None, 50, 1)["anni"]
+    assert rm[-1]["eta"] == 67 + 5 and rm[-1]["eta_2"] == 70 + (67 + 5 - e1)   # oltre l'età finale della persona 2: resta con pensione a zero
+    solo1 = copy.deepcopy(mista); solo1["persone"][1]["pensione"]["netta_annua"] = 0
+    ms, ps, cs = _cu_calcola(solo1)
+    assert abs(rm[-1]["PP"] - ms.proiezione(solo1, ps, cs, None, 50, 1)["anni"][-1]["PP"]) < 1e-9
+
+
+@test("O2 nucleo: correlazione tra i redditi, default attraverso la borsa, fascia più larga con due redditi uguali e correlazione 1, intervallo ammesso")
+def t_o2_nucleo_correlazione():
+    m = _modulo_obiettivi("capitale-umano.py")
+    assert m.correlazione_propria(None, 0.3, 0.5) == 0
+    assert abs(m.correlazione_propria(0.15, 0.3, 0.5)) < 1e-12                  # 0,3 × 0,5: solo la borsa
+    assert abs(m.correlazione_propria(1.0, 0.3, 0.3) - 1) < 1e-12
+    assert m.correlazione_propria(1.0, 1.0, 1.0) == 0                           # rho = 1: nessuna divisione per zero
+    d = _cu_nucleo()
+    d["persone"][0]["override"] = {"p_u": 0.08, "sigma_h": 0.30}                # reddito molto volatile: lo shock proprio pesa sulla fascia
+    d["persone"][1] = copy.deepcopy(d["persone"][0])                            # due redditi uguali
+    larghezze = {}
+    for corr in (None, 1.0):
+        d["nucleo"] = {"correlazione_redditi": corr}
+        mm, prof, c = _cu_calcola(d)
+        r = mm.proiezione(d, prof, c, None, 2000, 42)["anni"][20]
+        larghezze[corr] = r["p90"] - r["p10"]
+    assert larghezze[1.0] > larghezze[None] * 1.02, larghezze
+    tmp = tempfile.mkdtemp()
+    try:
+        d = _cu_nucleo(); d["nucleo"] = {"correlazione_redditi": -0.99}
+        rc, so, se = _cu("--dati", _scrivi_json(os.path.join(tmp, "c.json"), d), cwd=tmp)
+        assert rc == 1 and "con questi due profili sta tra" in se and so == "", se
+        d = _cu_nucleo(); d["persone"][0]["override"]["rho"] = 1; d["nucleo"] = {"correlazione_redditi": 0.5}
+        rc, so, se = _cu("--dati", _scrivi_json(os.path.join(tmp, "r.json"), d), cwd=tmp)
+        assert rc == 1 and "ZeroDivisionError" not in se and "con questi due profili sta tra" in se
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 # ═══════════════════════════ T16: composizione degli ETF ═══════════════════════════
 
 CE = ("it-pianificazione-obiettivi", "importa-composizione-etf.py")

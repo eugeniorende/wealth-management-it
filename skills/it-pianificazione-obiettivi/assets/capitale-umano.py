@@ -445,32 +445,67 @@ def equivalenza(T, b):
                          f"{ETICHETTA_EQUIVALENZA}"}
 
 
+def correlazione_propria(corr, rho_1, rho_2):
+    """La correlazione `c` tra le parti proprie degli shock di reddito delle due persone, ricavata dalla
+    correlazione complessiva `corr` (nucleo.correlazione_redditi) e dalle due correlazioni con la borsa:
+    c = (corr − ρ_1ρ_2) / √((1−ρ_1²)(1−ρ_2²)). Con `corr` None c = 0: i redditi si muovono insieme solo
+    attraverso la borsa. Se c esce da [−1, 1] (o, con un ρ = ±1, corr non è ρ_1ρ_2) è un errore che dice
+    l'intervallo ammesso con quei due profili."""
+    if corr is None:
+        return 0.0
+    prodotto = rho_1 * rho_2
+    radice = math.sqrt(max((1 - rho_1 ** 2) * (1 - rho_2 ** 2), 0.0))
+    if radice == 0:
+        c = 0.0 if abs(corr - prodotto) <= 1e-9 else None
+    else:
+        c = (corr - prodotto) / radice
+    if c is None or abs(c) > 1 + 1e-9:
+        errore(f"correlazione_redditi = {numero(corr, 2)}: con questi due profili sta tra "
+               f"{numero(prodotto - radice, 2)} e {numero(prodotto + radice, 2)}")
+    return max(-1.0, min(1.0, c))
+
+
 def proiezione(dati, profilo, c, quote_glide, n_sim, seed):
-    """Diagnosi 3: anno per anno fino a 5 anni dopo la pensione (o dopo l'età attuale, se è più alta), senza
-    superare l'età finale. Percorso atteso (rendimenti e crescita ai valori centrali) e fascia P10-P50-P90
-    dell'esposizione totale da un Monte Carlo con shock di borsa e di reddito correlati (Ibbotson et al.
-    2007, eq. A.6-A.9).
-    Il patrimonio è in tre contenitori: portafoglio (posizioni e liquidità, con la quota azionaria di oggi o
-    quella del glide path dall'anno 1), fondo pensione (con la sua quota) e TFR in azienda (obbligazionario).
-    Ogni anno di lavoro il risparmio entra nel portafoglio, il contributo del datore nel fondo pensione e il
-    TFR nel contenitore TFR, o nel fondo con persona.tfr_nel_fondo: quello che esce dal capitale umano entra
-    nel patrimonio. L'anno 0 è la fotografia di oggi e coincide con la diagnosi 2."""
-    persona = dati["persona"]
-    eta0, ep = persona["eta"], c["ETA_PENSIONE"]
-    g = persona.get("crescita_reale", 0.01)
-    tfr_annuo, contributo = persona.get("tfr_annuo", 0), persona.get("contributo_datore_fp", 0)
-    nel_fondo = bool(persona.get("tfr_nel_fondo", False))
-    reddito0 = persona.get("netto_annuo", 0) + tfr_annuo + contributo
-    frazione = frazione_lavorata(profilo["p_u"], profilo["durata_anni"], profilo["sostituzione_naspi"])
-    s = quota_azionaria_effettiva(profilo["quota_azionaria_hc"], persona.get("quota_reddito_azioni_datore", 0))
+    """Diagnosi 3: anno per anno fino a 5 anni dopo la pensione più lontana (o dopo l'età attuale, se è più
+    alta), senza superare l'età finale meno uno dell'ultima persona che ci arriva. Percorso atteso (rendimenti
+    e crescita ai valori centrali) e fascia P10-P50-P90 dell'esposizione totale da un Monte Carlo con shock di
+    borsa e di reddito correlati (Ibbotson et al. 2007, eq. A.6-A.9).
+    Il patrimonio è in contenitori: il portafoglio del nucleo (posizioni e liquidità, con la quota azionaria di
+    oggi o quella del glide path dall'anno 1), e per ciascuna persona il fondo pensione (con la sua quota) e il
+    TFR in azienda (obbligazionario). Ogni anno di lavoro di una persona il risparmio del nucleo entra nel
+    portafoglio in proporzione ai redditi ancora in corso, il suo contributo del datore nel suo fondo e il suo
+    TFR nel suo contenitore TFR, o nel fondo con tfr_nel_fondo: quello che esce dal capitale umano entra nel
+    patrimonio. L'anno 0 è la fotografia di oggi e coincide con la diagnosi 2. Le righe hanno l'età della
+    persona 1 (`eta`) e, con due persone, quella della persona 2 (`eta_2`).
+    Monte Carlo: la persona 1 usa il generatore del seme; la parte propria dello shock della persona 2 viene
+    da un secondo generatore (seme + 1), con correlazione `correlazione_propria` con quella della persona 1."""
+    v = vista_nucleo(dati, profilo, c)
+    R_F, NU_P = v["R_F"], v["NU_PENSIONE"]
+    persone = []
+    for x in v["persone"]:
+        pers, prof = x["persona"], x["profilo"]
+        tfr_annuo, contributo = pers.get("tfr_annuo", 0), pers.get("contributo_datore_fp", 0)
+        persone.append({
+            "eta0": pers["eta"], "ep": x["eta_pensione"], "ef": x["eta_fine"], "pensione": x["pensione_netta"],
+            "g": pers.get("crescita_reale", 0.01), "tfr_annuo": tfr_annuo, "contributo": contributo,
+            "nel_fondo": bool(pers.get("tfr_nel_fondo", False)),
+            "reddito0": pers.get("netto_annuo", 0) + tfr_annuo + contributo,
+            "frazione": frazione_lavorata(prof["p_u"], prof["durata_anni"], prof["sostituzione_naspi"]),
+            "s": quota_azionaria_effettiva(prof["quota_azionaria_hc"], pers.get("quota_reddito_azioni_datore", 0)),
+            "nu": prof["nu"], "rho": prof["rho"], "sigma_h": prof["sigma_h"],
+            "q_fondo": x["fondo"]["quota_azionaria"], "FP0": x["fondo"]["valore"], "TFR0": x["tfr"]})
+    due = len(persone) == 2
+    corr_propria = correlazione_propria(v["correlazione"], persone[0]["rho"], persone[1]["rho"]) if due else 0.0
     b0 = bilancio(dati, profilo, c)
-    fp = dati.get("fondo_pensione") or {}
-    q_fondo = fp.get("quota_azionaria", 0)
-    P0, FP0, TFR0 = b0["F_portafoglio"], fp.get("valore", 0), dati.get("tfr_maturato_azienda", 0)
+    P0 = b0["F_portafoglio"]
     q0 = (b0["F_az"] - b0["F_az_fondo"]) / P0 if P0 > 0 else 0.0
     risparmio = dati.get("risparmio_annuo", 0)
-    ultimo = max(min(max(int(ep), eta0) + 5, int(c["ETA_FINE"]) - 1), eta0)
-    anni = ultimo - eta0 + 1
+    H0 = sum(x["reddito0"] for x in persone)
+    # parte del risparmio legata al reddito di ciascuno (1 con una persona: il calcolo di oggi)
+    peso = [x["reddito0"] / H0 if H0 else 0.0 for x in persone]
+    t_max = max(min(max(max(int(x["ep"]), x["eta0"]) + 5 - x["eta0"] for x in persone),
+                    max(int(x["ef"]) - 1 - x["eta0"] for x in persone)), 0)
+    anni = t_max + 1
     avvisi = []
     if quote_glide is not None and len(quote_glide) < anni:
         avvisi.append(f"glide path più corto della proiezione ({len(quote_glide)} anni su {anni}): "
@@ -482,75 +517,109 @@ def proiezione(dati, profilo, c, quote_glide, n_sim, seed):
         return quote_glide[min(t, len(quote_glide) - 1)]
 
     rng = np.random.default_rng(seed)
-    rho, sigma_h = profilo["rho"], profilo["sigma_h"]
-    P, FP, TFR = float(P0), float(FP0), float(TFR0)
-    h_sim = np.full(n_sim, float(reddito0))
-    P_sim, FP_sim, TFR_sim = np.full(n_sim, P), np.full(n_sim, FP), np.full(n_sim, TFR)
-    righe, sorpasso, sopra_prima = [], None, None
+    rng2 = np.random.default_rng(seed + 1) if due else None
+    P = float(P0)
+    FP = [float(x["FP0"]) for x in persone]
+    TFR = [float(x["TFR0"]) for x in persone]
+    h_sim = [np.full(n_sim, float(x["reddito0"])) for x in persone]
+    P_sim = np.full(n_sim, P)
+    FP_sim = [np.full(n_sim, f) for f in FP]
+    TFR_sim = [np.full(n_sim, f) for f in TFR]
+    righe, sorpasso, sorpasso_2, sopra_prima = [], None, None, None
     for t in range(anni):
-        eta = eta0 + t
-        anni_lavoro = max(int(ep - eta), 0)
-        fattore_hc = valore_capitale_umano(1.0, g, anni_lavoro, c["R_F"], profilo["nu"], frazione)
-        HC = reddito0 * (1 + g) ** t * fattore_hc if anni_lavoro > 0 else 0.0
-        PP = valore_pensione(c["PENSIONE_NETTA"], int(ep - eta), int(c["ETA_FINE"] - eta), c["R_F"], c["NU_PENSIONE"])
+        eta = [x["eta0"] + t for x in persone]
+        HC_i, HC_sim_i, PP = [], [], 0.0
+        for x, e, hs in zip(persone, eta, h_sim):
+            anni_lavoro = max(int(x["ep"] - e), 0)
+            fattore_hc = valore_capitale_umano(1.0, x["g"], anni_lavoro, R_F, x["nu"], x["frazione"])
+            HC_i.append(x["reddito0"] * (1 + x["g"]) ** t * fattore_hc if anni_lavoro > 0 else 0.0)
+            HC_sim_i.append(hs * fattore_hc if anni_lavoro > 0 else np.zeros(n_sim))
+            PP += valore_pensione(x["pensione"], int(x["ep"] - e), int(x["ef"] - e), R_F, NU_P)
+        HC = sum(HC_i)
         q = quota(t)
-        F = P + FP + TFR
+        F = P + sum(FP) + sum(TFR)
         W = F + HC + PP
-        esposizione = (q * P + q_fondo * FP + s * HC) / W
-        HC_sim = h_sim * fattore_hc if anni_lavoro > 0 else np.zeros(n_sim)
-        esp_sim = (q * P_sim + q_fondo * FP_sim + s * HC_sim) / (P_sim + FP_sim + TFR_sim + HC_sim + PP)
-        righe.append({"eta": eta, "F": F, "portafoglio": P, "fondo": FP, "tfr": TFR,
-                      "az_portafoglio": q * P, "az_fondo": q_fondo * FP, "HC": float(HC), "PP": float(PP),
-                      "quota_hc": float(HC / W), "esposizione": float(esposizione),
-                      "p10": float(np.percentile(esp_sim, 10)), "p50": float(np.percentile(esp_sim, 50)),
-                      "p90": float(np.percentile(esp_sim, 90))})
+        az_fondo = sum(x["q_fondo"] * f for x, f in zip(persone, FP))
+        esposizione = (q * P + az_fondo + sum(x["s"] * h for x, h in zip(persone, HC_i))) / W
+        esp_sim = ((q * P_sim + sum(x["q_fondo"] * f for x, f in zip(persone, FP_sim))
+                    + sum(x["s"] * h for x, h in zip(persone, HC_sim_i)))
+                   / (P_sim + sum(FP_sim) + sum(TFR_sim) + sum(HC_sim_i) + PP))
+        riga = {"eta": eta[0]}
+        if due:
+            riga["eta_2"] = eta[1]
+        riga.update({"F": F, "portafoglio": P, "fondo": sum(FP), "tfr": sum(TFR),
+                     "az_portafoglio": q * P, "az_fondo": az_fondo, "HC": float(HC), "PP": float(PP),
+                     "quota_hc": float(HC / W), "esposizione": float(esposizione),
+                     "p10": float(np.percentile(esp_sim, 10)), "p50": float(np.percentile(esp_sim, 50)),
+                     "p90": float(np.percentile(esp_sim, 90))})
+        righe.append(riga)
         sopra = F > HC
         if sopra_prima is False and sopra and sorpasso is None:
-            sorpasso = eta
+            sorpasso = eta[0]
+            sorpasso_2 = eta[1] if due else None
         sopra_prima = sopra
         # anno successivo: rendimenti, poi i flussi di chi lavora ancora
-        lavora = eta < ep and reddito0 > 0
-        crescita = (1 + g) ** t
+        lavora = [e < x["ep"] and x["reddito0"] > 0 for x, e in zip(persone, eta)]
+        crescita = [(1 + x["g"]) ** t for x in persone]
         P = P * (1 + q * REND_AZ_REALE + (1 - q) * REND_OBB_REALE)
-        FP = FP * (1 + q_fondo * REND_AZ_REALE + (1 - q_fondo) * REND_OBB_REALE)
-        TFR = TFR * (1 + REND_OBB_REALE)
-        if lavora:
-            P += risparmio * crescita
-            FP += (contributo + (tfr_annuo if nel_fondo else 0)) * crescita
-            TFR += (0 if nel_fondo else tfr_annuo) * crescita
-        z_s, z = rng.standard_normal(n_sim), rng.standard_normal(n_sim)
-        z_h = rho * z_s + math.sqrt(1 - rho ** 2) * z
+        for i, x in enumerate(persone):
+            FP[i] = FP[i] * (1 + x["q_fondo"] * REND_AZ_REALE + (1 - x["q_fondo"]) * REND_OBB_REALE)
+            TFR[i] = TFR[i] * (1 + REND_OBB_REALE)
+        if any(lavora):
+            P += risparmio * sum(peso[i] * crescita[i] for i in range(len(persone)) if lavora[i])
+        for i, x in enumerate(persone):
+            if lavora[i]:
+                FP[i] += (x["contributo"] + (x["tfr_annuo"] if x["nel_fondo"] else 0)) * crescita[i]
+                TFR[i] += (0 if x["nel_fondo"] else x["tfr_annuo"]) * crescita[i]
+        z_s, e_1 = rng.standard_normal(n_sim), rng.standard_normal(n_sim)
+        parti_proprie = [e_1]
+        if due:
+            w = rng2.standard_normal(n_sim)
+            parti_proprie.append(corr_propria * e_1 + math.sqrt(1 - corr_propria ** 2) * w)
         r_az = np.exp(math.log(1 + REND_AZ_REALE) + SIGMA_AZ * z_s) - 1
         P_sim = P_sim * (1 + q * r_az + (1 - q) * REND_OBB_REALE)
-        FP_sim = FP_sim * (1 + q_fondo * r_az + (1 - q_fondo) * REND_OBB_REALE)
-        TFR_sim = TFR_sim * (1 + REND_OBB_REALE)
-        if lavora:
-            k = h_sim / reddito0
-            P_sim = P_sim + risparmio * k
-            FP_sim = FP_sim + (contributo + (tfr_annuo if nel_fondo else 0)) * k
-            TFR_sim = TFR_sim + (0 if nel_fondo else tfr_annuo) * k
-        h_sim = h_sim * np.exp(math.log(1 + g) + sigma_h * z_h)
+        for i, x in enumerate(persone):
+            FP_sim[i] = FP_sim[i] * (1 + x["q_fondo"] * r_az + (1 - x["q_fondo"]) * REND_OBB_REALE)
+            TFR_sim[i] = TFR_sim[i] * (1 + REND_OBB_REALE)
+        k = [h_sim[i] / x["reddito0"] if lavora[i] else None for i, x in enumerate(persone)]
+        if any(lavora):
+            P_sim = P_sim + risparmio * sum(peso[i] * k[i] for i in range(len(persone)) if lavora[i])
+        for i, x in enumerate(persone):
+            if lavora[i]:
+                FP_sim[i] = FP_sim[i] + (x["contributo"] + (x["tfr_annuo"] if x["nel_fondo"] else 0)) * k[i]
+                TFR_sim[i] = TFR_sim[i] + (0 if x["nel_fondo"] else x["tfr_annuo"]) * k[i]
+        for i, x in enumerate(persone):
+            z_h = x["rho"] * z_s + math.sqrt(1 - x["rho"] ** 2) * parti_proprie[i]
+            h_sim[i] = h_sim[i] * np.exp(math.log(1 + x["g"]) + x["sigma_h"] * z_h)
     if righe and righe[0]["F"] > righe[0]["HC"]:
         stato = "gia_superato"
     elif sorpasso is not None:
         stato = "entro_la_proiezione"
     else:
         stato = "non_prima_della_fine"
-    return {"anni": righe, "eta_sorpasso": sorpasso, "stato_sorpasso": stato, "avvisi": avvisi}
+    return {"anni": righe, "eta_sorpasso": sorpasso, "eta_sorpasso_2": sorpasso_2, "stato_sorpasso": stato,
+            "avvisi": avvisi}
 
 
 def stampa_proiezione(p):
-    print("\n3. PROIEZIONE (euro di oggi; esposizione totale attesa e percentili del Monte Carlo)")
-    print(f"   {'Età':>4}{'Finanziario':>14}{'Cap. umano':>14}{'Pensione':>13}{'Peso c.u.':>11}{'Esposizione':>13}"
-          f"{'P10 · P50 · P90':>24}")
     anni = p["anni"]
+    due = bool(anni) and "eta_2" in anni[0]
+    larghezza = 7 if due else 4     # «35/38» con due persone
+    print("\n3. PROIEZIONE (euro di oggi; esposizione totale attesa e percentili del Monte Carlo)")
+    print(f"   {'Età':>{larghezza}}{'Finanziario':>14}{'Cap. umano':>14}{'Pensione':>13}{'Peso c.u.':>11}{'Esposizione':>13}"
+          f"{'P10 · P50 · P90':>24}")
     for i, r in enumerate(anni):
         if i % 5 and i != len(anni) - 1:
             continue
-        print(f"   {r['eta']:>4}{euro(r['F']):>14}{euro(r['HC']):>14}{euro(r['PP']):>13}{pct(r['quota_hc']):>11}"
+        eta = f"{r['eta']}/{r['eta_2']}" if due else r["eta"]
+        print(f"   {eta:>{larghezza}}{euro(r['F']):>14}{euro(r['HC']):>14}{euro(r['PP']):>13}{pct(r['quota_hc']):>11}"
               f"{pct(r['esposizione']):>13}{pct(r['p10']) + ' · ' + pct(r['p50']) + ' · ' + pct(r['p90']):>24}")
     if p["stato_sorpasso"] == "entro_la_proiezione":
-        print(f"   Il patrimonio finanziario supera il capitale umano a {p['eta_sorpasso']} anni.")
+        if due:
+            print(f"   Il patrimonio finanziario supera il capitale umano a {p['eta_sorpasso']} anni della persona 1 "
+                  f"({p['eta_sorpasso_2']} della persona 2).")
+        else:
+            print(f"   Il patrimonio finanziario supera il capitale umano a {p['eta_sorpasso']} anni.")
     elif p["stato_sorpasso"] == "gia_superato":
         print("   Il patrimonio finanziario supera già il capitale umano.")
     else:
@@ -869,6 +938,8 @@ def main():
         if not isinstance(QUOTE_GLIDE, list) or not all(isinstance(x, (int, float)) and 0 <= x <= 1 for x in QUOTE_GLIDE):
             errore("QUOTE_GLIDE: serve una lista di quote tra 0 e 1 (il campo «portafoglio» del JSON del glide path)")
     if len(persone) == 2:
+        # la correlazione tra i redditi si controlla prima di stampare (la proiezione la rilegge)
+        correlazione_propria((dati.get("nucleo") or {}).get("correlazione_redditi"), profili[0]["rho"], profili[1]["rho"])
         errore("due redditi: il calcolo del nucleo arriva con il resto dell'ondata 2")
     if forma_persone:
         # una persona nella forma `persone`: i calcoli di oggi, con la persona riportata nella forma `persona`
