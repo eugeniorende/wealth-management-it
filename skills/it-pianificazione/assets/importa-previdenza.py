@@ -39,6 +39,9 @@ ONESTÀ METODOLOGICA
 
 import csv
 import datetime
+import math
+import random
+import statistics
 import xml.etree.ElementTree as ET
 from collections import defaultdict
 
@@ -83,6 +86,14 @@ TASSO_CAP_DEFAULT = 1.000
 # e non entrano nel montante.
 INIZIO_CONTRIBUTIVO = 1996
 
+# Stima della volatilità personale del reddito (sigma_h) dalle retribuzioni dell'estratto conto.
+QUOTA_PERMANENTE = 0.20   # quota della varianza delle variazioni annue dovuta a shock permanenti (letteratura sui redditi da lavoro)
+MIN_COPPIE = 8            # sotto questo numero di coppie di anni consecutivi non si indica nulla
+SOGLIA_MASSIMALE = 0.995  # una retribuzione ≥ 99,5% del massimale è troncata: l'anno non misura la variabilità
+SOGLIA_ANOMALO = 0.20     # una retribuzione reale < 20% della mediana è un'anomalia (anno di avvio, malattia lunga)
+N_SIM_STIMA = 2000        # simulazioni del bootstrap per l'intervallo
+SEED = 42                 # seme fisso: stesso estratto, stesso intervallo
+
 # Variazione percentuale della media annua dell'indice FOI senza tabacchi (prezzi al consumo per le
 # famiglie di operai e impiegati), 3,9 = +3,9%. È l'indice delle rivalutazioni di legge e quello con
 # cui si rivaluta il massimale. Servono le variazioni e non i coefficienti di rivalutazione ISTAT:
@@ -124,6 +135,67 @@ def massimale(anno):
     for a in range(INIZIO_CONTRIBUTIVO, anno):
         valore *= 1 + max(VARIAZIONE_PREZZI[a], 0) / 100
     return valore
+
+
+def anni_validi(retrib, sett, anno_corrente, ante_1996):
+    """Anni utilizzabili per stimare la volatilità, in retribuzione reale (a prezzi costanti), e anni scartati per motivo.
+    Scarta, in ordine: meno di 52 settimane o retribuzione nulla (parziali); anno fuori dalla tabella dei prezzi
+    (senza_indice); retribuzione al massimale, solo senza contributi ante 1996 (al_massimale); retribuzione reale
+    sotto il 20% della mediana (anomali). Gli anni dall'anno corrente in poi sono saltati senza essere contati."""
+    livello = livello_prezzi()
+    scarti = {"parziali": [], "senza_indice": [], "al_massimale": [], "anomali": []}
+    reali = {}
+    for anno in sorted(retrib):
+        if anno >= anno_corrente:
+            continue
+        if sett.get(anno, 0) < 52 or retrib[anno] <= 0:
+            scarti["parziali"].append(anno)
+        elif anno not in livello:
+            scarti["senza_indice"].append(anno)
+        elif not ante_1996 and retrib[anno] >= SOGLIA_MASSIMALE * massimale(anno):
+            scarti["al_massimale"].append(anno)
+        else:
+            reali[anno] = retrib[anno] / livello[anno]
+    if reali:
+        mediana = statistics.median(reali.values())
+        for anno in sorted(reali):
+            if reali[anno] < SOGLIA_ANOMALO * mediana:
+                scarti["anomali"].append(anno)
+                del reali[anno]
+    return reali, scarti
+
+
+def volatilita_osservata(reali):
+    """Deviazione standard campionaria delle variazioni logaritmiche tra anni consecutivi, e numero di coppie;
+    None con meno di 2 coppie."""
+    diff = [math.log(reali[a + 1]) - math.log(reali[a]) for a in sorted(reali) if a + 1 in reali]
+    if len(diff) < 2:
+        return None, len(diff)
+    return statistics.stdev(diff), len(diff)
+
+
+def stima_volatilita(reali):
+    """Indicazione di sigma_h: volatilità osservata × radice della quota permanente, con intervallo p10-p90 da bootstrap
+    parametrico (seme fisso). Tutto None, tranne le coppie, se queste sono meno di MIN_COPPIE."""
+    osservata, coppie = volatilita_osservata(reali)
+    if coppie < MIN_COPPIE:
+        return {"osservata": None, "indicata": None, "p10": None, "p90": None, "coppie": coppie}
+    indicata = osservata * math.sqrt(QUOTA_PERMANENTE)
+    rng = random.Random(SEED)
+    sp = indicata                                              # shock permanente
+    se = osservata * math.sqrt((1 - QUOTA_PERMANENTE) / 2)     # shock transitorio
+    anni = range(min(reali), max(reali) + 1)                   # tutti gli anni di calendario tra il primo e l'ultimo valido
+    stime = []
+    for _ in range(N_SIM_STIMA):
+        livello, sim = 0.0, {}
+        for a in anni:
+            livello += rng.gauss(0, sp)
+            y = livello + rng.gauss(0, se)
+            if a in reali:
+                sim[a] = math.exp(y)
+        stime.append(volatilita_osservata(sim)[0] * math.sqrt(QUOTA_PERMANENTE))
+    q = statistics.quantiles(stime, n=10, method="inclusive")
+    return {"osservata": osservata, "indicata": indicata, "p10": q[0], "p90": q[8], "coppie": coppie}
 
 # Stima euristica della quota azionaria di un comparto dal suo nome (keyword → % azioni).
 # Prima corrispondenza vince: le keyword SPECIFICHE precedono le generiche

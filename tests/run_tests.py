@@ -17,7 +17,9 @@ import glob
 import importlib.util
 import io
 import json
+import math
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -851,6 +853,81 @@ def t_o2_massimale():
     for script in ("proiezione-inps.py", "netto-pensione.py"):
         costante = _modulo_previdenza(script).MASSIMALE_CONTRIBUTIVO
         assert abs(m.massimale(ultimo) - costante) < 2, (script, ultimo, m.massimale(ultimo), costante)
+
+
+@test("O2 volatilità: anni validi (parziali, senza indice, al massimale, anomali) e retribuzioni reali")
+def t_o2_anni_validi():
+    m = carica_modulo(asset("it-pianificazione", "importa-previdenza.py"))
+    liv = m.livello_prezzi()
+    retrib = {a: 30000.0 for a in range(2010, 2021)}
+    sett = {a: 52 for a in retrib}
+    sett[2012] = 30                                   # parziale
+    retrib[2014] = 0.0                                # 52 settimane a zero: parziale, nessun log(0)
+    retrib[2016] = 4000.0                             # sotto il 20% della mediana: anomalo
+    retrib[2018] = m.massimale(2018)                  # al massimale
+    retrib[1994], sett[1994] = 20000.0, 52            # prima della tabella
+    retrib[2020], sett[2020] = 31000.0, 104           # due datori: valido una volta
+    reali, scarti = m.anni_validi(retrib, sett, 2020, False)
+    assert scarti == {"parziali": [2012, 2014], "senza_indice": [1994], "al_massimale": [2018], "anomali": [2016]}
+    assert sorted(reali) == [2010, 2011, 2013, 2015, 2017, 2019]            # il 2020 è l'anno corrente: saltato, non contato
+    assert abs(reali[2010] - 30000 / liv[2010]) < 1e-9
+    assert 2020 in m.anni_validi(retrib, sett, 2021, False)[0]
+    assert m.anni_validi(retrib, sett, 2020, True)[1]["al_massimale"] == []  # con contributi prima del 1996 non c'è massimale
+    soglia = {a: 30000.0 for a in range(2005, 2013)}                        # 0,995 × massimale: già al massimale; poco sotto, no
+    soglia[2010] = 0.995 * m.massimale(2010)
+    assert m.anni_validi(soglia, {a: 52 for a in soglia}, 2020, False)[1]["al_massimale"] == [2010]
+    soglia[2010] = 0.99 * m.massimale(2010)
+    assert m.anni_validi(soglia, {a: 52 for a in soglia}, 2020, False)[1]["al_massimale"] == []
+    code = {a: 30000.0 for a in range(2005, 2013)}                          # soglia sulla mediana, non sulla media
+    for a in (2005, 2006, 2007):
+        code[a] = 80000.0                                                   # pochi redditi alti alzano la media
+    code[2011] = 7000.0                                                     # 23% della mediana, ma sotto il 20% della media
+    reali_code, scarti_code = m.anni_validi(code, {a: 52 for a in code}, 2020, True)
+    assert scarti_code["anomali"] == [] and 2011 in reali_code
+    oltre = dict(retrib)
+    oltre[max(liv) + 1] = 30000.0
+    sett[max(liv) + 1] = 52
+    assert max(liv) + 1 in m.anni_validi(oltre, sett, max(liv) + 2, False)[1]["senza_indice"]
+
+
+@test("O2 volatilità: osservata sulle sole coppie consecutive, indicazione = osservata × radice della quota, intervallo riproducibile")
+def t_o2_stima():
+    m = carica_modulo(asset("it-pianificazione", "importa-previdenza.py"))
+    reali = {2000 + i: 30000 * math.exp(x) for i, x in enumerate(
+        [0.00, 0.03, 0.01, 0.06, 0.04, 0.09, 0.05, 0.11, 0.10, 0.08, 0.14, 0.13, 0.18, 0.15])}
+    del reali[2006]                                                            # un buco toglie due coppie
+    diff = [math.log(reali[a + 1] / reali[a]) for a in sorted(reali) if a + 1 in reali]
+    assert len(diff) == 11
+    media = sum(diff) / len(diff)
+    atteso = math.sqrt(sum((d - media) ** 2 for d in diff) / (len(diff) - 1))
+    oss, coppie = m.volatilita_osservata(reali)
+    assert coppie == 11 and abs(oss - atteso) < 1e-12
+    s = m.stima_volatilita(reali)
+    assert s["coppie"] == 11 and abs(s["osservata"] - atteso) < 1e-12
+    assert abs(s["indicata"] - atteso * math.sqrt(0.20)) < 1e-12
+    assert 0 < s["p10"] < s["indicata"] < s["p90"] and s == m.stima_volatilita(reali)   # seme fisso
+    corta = {a: reali[a] for a in sorted(reali)[:6]}
+    assert m.stima_volatilita(corta) == {"osservata": None, "indicata": None, "p10": None, "p90": None, "coppie": 5}
+    assert m.volatilita_osservata({2001: 1.0, 2003: 2.0, 2005: 3.0}) == (None, 0)
+    m.QUOTA_PERMANENTE = 0.5
+    assert abs(m.stima_volatilita(reali)["indicata"] - atteso * math.sqrt(0.5)) < 1e-12
+
+
+@test("O2 volatilità: su una serie lunga con quota del 20% l'indicazione ritrova la parte permanente; con un'altra quota no (limite dichiarato)")
+def t_o2_recupero():
+    m = carica_modulo(asset("it-pianificazione", "importa-previdenza.py"))
+    m.N_SIM_STIMA = 50                                   # qui conta il punto, non l'intervallo
+    def serie(sp, se, n=3000, seme=7):
+        rng, livello, out = random.Random(seme), 0.0, {}
+        for i in range(n):
+            livello += rng.gauss(0.01, sp)
+            out[1000 + i] = math.exp(livello + rng.gauss(0, se))
+        return out
+    sp = 0.03
+    se = sp * math.sqrt((1 - 0.20) / (2 * 0.20))         # quota permanente del 20%
+    assert abs(m.stima_volatilita(serie(sp, se))["indicata"] - sp) < 0.002
+    s = m.stima_volatilita(serie(0.05, 0.03))            # quota vera del 58%
+    assert abs(s["indicata"] - s["osservata"] * math.sqrt(0.20)) < 1e-12 and s["indicata"] < 0.04
 
 
 @test("importa-previdenza: con --anonimo non stampa intestatario né data di nascita")
