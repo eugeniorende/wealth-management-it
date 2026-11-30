@@ -1,0 +1,346 @@
+# Ondata 2 — capitale umano, il modello: volatilità personale e secondo reddito (design)
+
+Stato: spec da approvare, 30/11/2026. È la spec dell'ondata 2 del programma di completamento (`2026-11-14-completamento-roadmap-design.md`, §5 e §8), che ne fissa l'impianto e lascia a questa ciò che resta da chiudere. Le due voci entrano nella 0.14.0, insieme all'ondata 3.
+
+> ⚠️ Come il resto del plugin: strumento di pianificazione personale, non consulenza finanziaria, fiscale o previdenziale.
+
+## 1. Intento
+
+Il proprietario vuole chiuse le voci aperte della ROADMAP. L'ondata 2 ne chiude due, tutte e due della lente del capitale umano (T15):
+
+- **2.1 Volatilità personale del reddito.** Oggi `sigma_h` viene dal profilo di lavoro, cioè da una categoria. L'estratto conto INPS ha le retribuzioni di ogni anno della persona: `importa-previdenza.py` ne ricava un'indicazione personale.
+- **2.2 Secondo reddito del nucleo.** Oggi la lente vale per una persona e rifiuta `persone`. Chi vive in due con due redditi ha un patrimonio solo e due capitali umani: la lente deve leggerli insieme.
+
+Due fatti trovati nel codice orientano il lavoro:
+
+- `sigma_h` entra **solo** nella fascia P10-P90 della proiezione (diagnosi 3). Bilancio, esposizione e sensibilità non la leggono. Lo stesso vale per la correlazione tra due redditi: con la quota azionaria esplicita per profilo (decisione D7 di T15) due capitali umani si sommano, e la correlazione muove soltanto la fascia.
+- Il modello applica `sigma_h` come uno shock che si accumula ogni anno (`h_sim *= exp(ln(1+g) + sigma_h·z)`): è la volatilità della parte **permanente** delle variazioni. Le variazioni annue di un estratto contengono anche la parte che rientra (premi, straordinari). Messa grezza nel modello, la volatilità osservata allarga troppo la fascia.
+
+## 2. Obiettivi, non obiettivi, anti-obiettivi
+
+**Obiettivi**
+
+1. `importa-previdenza.py` stampa e scrive nel JSON la volatilità osservata e la sua parte permanente, con l'intervallo della stima, o dice che non si può stimare.
+2. `capitale-umano.py` accetta `persone` (una o due) e produce le cinque diagnosi sul nucleo, con una riga di sensibilità «il reddito si ferma» per ciascuna persona.
+3. Il cruscotto e `it-revisione` leggono il JSON del nucleo senza cambiare la forma del bundle.
+4. Ogni numero nuovo è fissato da un test, e i test cadono sotto mutazione.
+
+**Non obiettivi**
+
+- Nessuna diagnosi nuova sulla relazione tra i due redditi (stesso datore, dipendenza reciproca): deciso dal proprietario il 30/11/2026. Resta la somma, più la riga «il reddito si ferma».
+- Niente ricalibrazione dei profili: `sigma_h`, `p_u` e gli altri valori del CSV sono dell'ondata 3.
+- Niente polizza vita né pensione ai superstiti (ondata 4.1), niente aggiustamento dei target (4.2).
+- Più di due redditi.
+- Riquadri per persona nel cruscotto (deciso dal proprietario: forma del bundle invariata).
+
+**Anti-obiettivi**
+
+- Cambiare un numero a chi usa `persona`: report e JSON di oggi restano identici, salvo le chiavi aggiunte al JSON (§6.7).
+- Usare la stima al posto del profilo senza che l'utente lo chieda.
+- Dare alla stima un'aria di precisione che non ha: mai il numero senza il suo intervallo.
+- Nomi propri nei file, negli output e nei test. Le persone sono «persona 1» e «persona 2».
+- Rete negli script. Dati reali nelle fixture (il repository è pubblico).
+- La lente che diventa un target.
+
+## 3. Vincoli
+
+- Regole di lavoro dell'HANDOFF §4: TDD, test che vincolano i numeri, validazione per mutazione, fonti primarie con marcatore `Verificato: AAAA-MM`, propagazione in tutte le copie, messaggi di commit in italiano.
+- L'interfaccia comune degli script (`motore_bootstrap.cli`, `--set`, `--json`, `--from`, codici d'uscita 0/1/2, formati italiani) non cambia.
+- `importa-previdenza.py` oggi usa solo la libreria standard oltre a `motore_bootstrap`: resta così.
+- Il generatore del cruscotto classifica ogni campo del bundle per la versione anonimizzata: un campo nuovo non classificato viene scartato dalla guardia. La versione del bundle resta 2.
+- La CI gira su Windows: niente dipendenza da locale o da percorsi.
+
+## 4. Approcci considerati
+
+### 4.1 Volatilità personale (2.1)
+
+| | Cosa fa | Pro | Contro |
+|---|---|---|---|
+| A | Deviazione standard delle variazioni reali annue | Semplice, si spiega in una riga | Conta anche la parte che rientra: nel modello, che accumula lo shock, un 6% osservato su 30 anni dà circa ±33% |
+| B | Solo la parte permanente, dalle variazioni a più anni di distanza (Carroll e Samwick 1997) | È la grandezza che il modello usa | Con 10-15 anni l'errore è largo; un numero solo sembra più preciso di quanto è |
+| **C** | Tutte e due: l'osservata come tetto, la permanente come indicazione con il suo intervallo; se la permanente non si stima, nessuna indicazione | Dice ciò che si sa e quanto poco | Un po' più di codice e di testo di B |
+
+**Scelto: C** (proprietario, 30/11/2026, su consiglio del progettista).
+
+### 4.2 Secondo reddito (2.2)
+
+| | Cosa fa | Esito |
+|---|---|---|
+| **A** | `capitale-umano.py` lavora su una lista di una o due persone; `persona` è una lista di uno | **Scelto**: un solo percorso di calcolo, e i test di oggi fissano che con una persona non cambia nulla |
+| B | Due giri della lente, uno per persona, poi la somma | Scartato: la proiezione ha bisogno dello stesso shock di borsa e dello stesso portafoglio per entrambi, non si ricompone da due giri |
+| C | Uno script a parte per il nucleo | Scartato: raddoppia 700 righe che poi vanno corrette in due posti |
+
+### 4.3 Cruscotto
+
+| | Cosa fa | Esito |
+|---|---|---|
+| **A** | Forma del bundle invariata: più righe nel bilancio, stessi campi nella proiezione; entra solo il numero di persone | **Scelto** (proprietario, 30/11/2026): non riapre la versione anonimizzata appena rilasciata |
+| B | Riquadri per persona | Scartato per ora: riapre bundle, confronto e classificazione dei campi anonimi |
+
+## 5. Voce 2.1: volatilità personale dall'estratto INPS
+
+Tutto in `skills/it-pianificazione/assets/importa-previdenza.py`. La lente non cambia: l'utente che vuole usare l'indicazione la scrive in `persona.override.sigma_h` (o nella persona giusta di `persone`).
+
+### 5.1 Gli anni che contano
+
+Lo script ha già, per anno, la retribuzione imponibile e le settimane utili. Un anno è **valido** per la stima se:
+
+1. ha almeno 52 settimane utili (lo stesso criterio di `anni_completi`) e una retribuzione positiva;
+2. è precedente all'anno corrente (`ANNO_CORRENTE`);
+3. ha il suo indice dei prezzi nella tabella (§5.2);
+4. la retribuzione non è al massimale contributivo dell'anno (§5.3).
+
+Gli anni scartati si contano e si stampano per motivo (parziali, senza indice, al massimale). Un anno con un periodo senza lavoro è parziale e resta fuori: è coerente con il modello, dove la perdita del lavoro è un parametro a parte (`p_u`) e non deve entrare due volte.
+
+### 5.2 Serie dei prezzi
+
+Le retribuzioni si portano in termini reali con l'indice dei prezzi al consumo ISTAT, media annua. La tabella `INDICE_PREZZI` sta nello script, con fonte, data di lettura e marcatore `Verificato:`, come `TASSI_CAPITALIZZAZIONE`. Copre dal 1996 (`INIZIO_CONTRIBUTIVO`): gli anni precedenti restano fuori dalla stima e lo script lo dice.
+
+*Quale indice, la pagina ISTAT da cui si legge e quando esce la media dell'anno: da completare con le fonti lette (in corso).*
+
+La media dell'anno X esce a gennaio di X+1: finché la tabella non è aggiornata l'ultimo anno resta fuori dalla stima, con un avviso sul modello di quello dei tassi di capitalizzazione. Una riga nuova nel calendario del README.
+
+### 5.3 Massimale
+
+Per chi non ha contributi prima del 1996 l'imponibile si ferma al massimale (L. 335/1995 art. 2 c. 18): in quegli anni la variazione vera non si vede. Un anno con retribuzione pari o superiore al 99,5% del massimale di quell'anno non è valido. Chi ha contributi prima del 1996 non ha massimale e non perde anni per questo motivo.
+
+Serve la tabella `MASSIMALE_PER_ANNO` 1996-2026, dalle circolari INPS, con marcatore. I due script che hanno già il valore dell'anno (`proiezione-inps.py`, `netto-pensione.py`) non cambiano; un test lega l'ultimo valore della tabella alla loro costante.
+
+*Valori e fonte di ogni anno: da completare con le fonti lette (in corso).*
+
+### 5.4 La stima
+
+Sia `y_t = ln(retribuzione_t / indice_t)` per gli anni validi.
+
+**Volatilità osservata.** Deviazione standard campionaria delle differenze `y_{t+1} − y_t` sulle coppie di anni validi consecutivi. Serve un minimo di 5 coppie (`MIN_COPPIE_OSSERVATA`).
+
+**Parte permanente e parte transitoria.** Con uno shock permanente di varianza `σ_p²` e uno transitorio di varianza `σ_e²`, la differenza a `d` anni, tolta la crescita attesa, ha varianza
+
+```
+Var(y_{t+d} − y_t) = d·σ_p² + 2·σ_e²
+```
+
+(Carroll e Samwick 1997). Passi:
+
+1. crescita attesa `ḡ`: pendenza della retta dei minimi quadrati di `y_t` sugli anni validi;
+2. per ogni coppia di anni validi a distanza `d`, con `D_MIN ≤ d ≤ D_MAX`: `r = y_{t+d} − y_t − d·ḡ`;
+3. minimi quadrati non negativi di `r²` su `d` e sulla costante 2, senza intercetta: i due coefficienti sono `σ_p²` e `σ_e²`;
+4. `sigma_h_permanente = √σ_p²`, limitata in alto dalla volatilità osservata.
+
+`D_MIN = 3`: sotto, la parte transitoria di un anno si trascina sul successivo e sporca la stima. `D_MAX = max(5, min(10, n/2))` con `n` anni validi. Servono almeno 10 anni validi (`MIN_ANNI_PERMANENTE`).
+
+Se `σ_p²` esce zero o gli anni non bastano, la parte permanente **non è stimabile**: lo script lo dice e non dà indicazioni.
+
+**Intervallo della stima.** Bootstrap parametrico: `N_SIM_STIMA = 2000` serie simulate con le `σ_p` e `σ_e` stimate, shock normali, gli stessi anni validi della persona, seme fisso (`SEED = 42`, generatore della libreria standard); su ognuna si ripete la stima. Si riportano il 10° e il 90° percentile di `sigma_h_permanente` e la quota di simulazioni in cui non era stimabile (contate a zero).
+
+### 5.5 Output
+
+Una sezione nuova nel report, dopo il montante:
+
+```
+VOLATILITÀ DEL REDDITO (indicazione, dalle retribuzioni reali di 14 anni pieni)
+  Variazioni annue osservate:        6,2%   (tetto: contiene premi e oscillazioni che rientrano)
+  Parte permanente:                  3,1%   tra 1,4% e 4,6% (P10-P90 della stima)
+  Parte transitoria:                 4,2%
+  Anni esclusi: 2 parziali, 1 al massimale
+  ⚠ È un'indicazione: la lente del capitale umano usa il valore del profilo. Per usare questa,
+    scrivi la parte permanente in persona.override.sigma_h. Muove solo la fascia della proiezione.
+```
+
+Tra i «parametri pronti», solo se la parte permanente è stimabile: `per capitale-umano.py: override.sigma_h = 0.031`.
+
+Nel JSON, sempre presenti (a `null` se non stimabili): `sigma_h_osservata`, `sigma_h_permanente`, `sigma_h_p10`, `sigma_h_p90`, `sigma_h_transitoria`, `sigma_h_anni`. Nessuno script a valle le legge da solo. Il cruscotto continua a riconoscere e saltare questo JSON.
+
+Con `--anonimo` la sezione si stampa come le altre: non porta nomi né date.
+
+### 5.6 Cosa la stima non vede
+
+Da scrivere nella docstring («onestà metodologica») e nella reference:
+
+- **Lordo, non netto.** L'estratto dà l'imponibile lordo; la lente lavora sul netto. Con l'imposta progressiva il netto varia un po' meno del lordo: l'indicazione è leggermente per eccesso.
+- **Part-time.** Il passaggio a part-time con 52 settimane utili è una variazione vera del reddito ed entra nella stima.
+- **Cambi di lavoro.** Due datori nello stesso anno si sommano. Un cambio con un periodo scoperto rende l'anno parziale: esce dalla stima, e le differenze lo scavalcano.
+- **Contribuzione figurativa** (malattia, maternità, cassa integrazione): entra con la retribuzione che l'estratto riporta.
+- **Profilo d'età.** Si toglie una crescita lineare: la curvatura della carriera finisce in parte nella stima.
+- **Passato, non futuro.** Chi ha cambiato lavoro o settore ha una storia che non descrive il reddito che lo aspetta.
+
+## 6. Voce 2.2: secondo reddito del nucleo
+
+### 6.1 Input
+
+`persona` resta com'è. In alternativa `persone`, lista di una o due:
+
+```json
+{
+  "persone": [
+    {"profilo": "privato_ciclico", "settore": "Information Technology", "eta": 35, "eta_pensione": 67,
+     "netto_annuo": 32000, "crescita_reale": 0.01, "tfr_annuo": 3000, "contributo_datore_fp": 0,
+     "pensione": {"netta_annua": 18000, "eta_fine": 90},
+     "fondo_pensione": {"valore": 15000, "quota_azionaria": 0.6},
+     "tfr_maturato_azienda": 8000},
+    {"profilo": "pubblico", "eta": 38, "eta_pensione": 67, "netto_annuo": 24000, "tfr_annuo": 2200,
+     "pensione": {"netta_annua": 17000},
+     "fondo_pensione": {"valore": 6000, "quota_azionaria": 0.3},
+     "tfr_maturato_azienda": 0}
+  ],
+  "nucleo": {"correlazione_redditi": null},
+  "posizioni": [], "liquidita": 10000, "risparmio_annuo": 12000,
+  "esposizione_totale_desiderata": null, "altri_attivi": 0
+}
+```
+
+- Ogni persona ha le chiavi di `persona` di oggi e in più, **dentro di sé**, `pensione`, `fondo_pensione` e `tfr_maturato_azienda`. Del nucleo restano `posizioni`, `liquidita`, `risparmio_annuo`, `esposizione_totale_desiderata`, `altri_attivi`.
+- Errori (rc 1): `persona` e `persone` insieme; `persone` vuota o con più di due elementi; con `persone`, le chiavi `pensione`, `fondo_pensione` o `tfr_maturato_azienda` al primo livello; con `persone`, `ETA_PENSIONE` o `PENSIONE_NETTA` arrivati da `--from` o da `--set` (il messaggio dice di scriverli in ciascuna persona: da fuori non si capisce di chi sono). `--set ETA_FINE` vale per tutti; `--from` del glide path resta, perché il portafoglio è del nucleo.
+- `nucleo.correlazione_redditi`: §6.4. Ammessa solo con due persone.
+- I controlli di oggi (età, quote, negativi, chiavi sconosciute) valgono per ciascuna persona, con il messaggio che dice quale («persone[1].eta»).
+- Un file d'esempio nuovo, `esempio-capitale-umano-nucleo.json`, con due persone di fantasia. Senza `--dati` lo script gira ancora sull'esempio di una persona.
+
+### 6.2 Bilancio ed esposizione (diagnosi 1 e 2)
+
+Per ogni persona `i`, con il suo profilo: `HC_i`, `s_i`, `PP_i` come oggi. Poi:
+
+```
+F     = posizioni + liquidità + Σ fondo_i + Σ tfr_i
+F_az  = posizioni azionarie + Σ fondo_i × quota_i
+W     = F + Σ HC_i + Σ PP_i
+esposizione_totale = (F_az + Σ s_i × HC_i) / W
+```
+
+Con due persone la tabella ha le righe di oggi, con quelle personali ripetute una dopo l'altra e l'etichetta tra parentesi: «Fondo pensione (persona 1)», «Capitale umano, parte azionaria (persona 2)». Con una persona, nomi e ordine di oggi. La riga di equivalenza usa gli aggregati del nucleo, senza altre modifiche.
+
+L'intestazione del report con due persone dice profilo, età, età di pensione e netto di ciascuna.
+
+### 6.3 Proiezione (diagnosi 3)
+
+- **Asse.** Anni da oggi. Ogni riga porta `eta` (della persona 1, come oggi) e, con due persone, `eta_2`.
+- **Orizzonte.** Fino a cinque anni dopo la pensione più lontana, senza che nessuno superi la sua età finale meno uno: `t_max = min( max_i(max(ep_i, eta_i) + 5 − eta_i), min_i(eta_fine_i − 1 − eta_i) )`. Con una persona è la formula di oggi.
+- **Contenitori.** Il portafoglio è uno; fondo pensione e TFR sono uno per persona, ciascuno con la sua quota e i suoi flussi finché quella persona lavora. Le righe riportano le somme negli stessi campi di oggi (`fondo`, `tfr`, `az_fondo`, `HC`, `PP`).
+- **Risparmio.** `risparmio_annuo` è del nucleo ed entra nel portafoglio in proporzione ai redditi da lavoro ancora in corso: `risparmio × Σ_{chi lavora} h_i(t) / Σ_i h_i(0)`. Quando uno dei due va in pensione il risparmio scende della sua parte. Con una persona è il calcolo di oggi.
+- **Sorpasso.** Quando `F` supera `Σ HC_i`; `eta_sorpasso` resta l'età della persona 1, e il report scrive anche quella della persona 2.
+
+### 6.4 Monte Carlo e correlazione tra i redditi
+
+Lo shock di reddito di ciascuno è quello di oggi: `z_i = ρ_i·z_S + √(1−ρ_i²)·e_i`. Le due parti proprie `e_1`, `e_2` hanno correlazione `c`.
+
+- **Default** (`correlazione_redditi` assente o `null`): `c = 0`. I due redditi si muovono insieme solo attraverso la borsa, con correlazione `ρ_1·ρ_2`.
+- **Con il parametro**: `correlazione_redditi` è la correlazione complessiva tra i due shock, tra −1 e 1. Lo script ricava `c = (corr − ρ_1ρ_2) / √((1−ρ_1²)(1−ρ_2²))`; se esce da [−1, 1] è un errore che dice l'intervallo ammesso con quei due profili. La reference dà l'indicazione d'uso: stesso datore o stessa impresa di famiglia, un valore alto; è un giudizio, e muove solo la fascia.
+- **Numeri casuali.** La persona 1 usa il generatore e l'ordine di estrazione di oggi. La parte propria della persona 2 viene da un secondo generatore (`SEED + 1`): così aggiungere una persona non sposta le estrazioni della prima, e un nucleo la cui seconda persona non ha reddito, pensione né fondo dà gli stessi numeri della persona sola, fascia compresa.
+
+### 6.5 Sovrapposizione settoriale (diagnosi 4)
+
+Una riga per ogni **settore distinto** del nucleo. Per il settore `X`:
+
+```
+esposizione_comb(X) = (F_az × quota_X + Σ_{i nel settore X} HC_az_i) / (F_az + Σ_i HC_az_i)
+```
+
+Due persone nello stesso settore sommano il loro capitale umano azionario sulla stessa riga. Chi non ha un settore (né `settore` né quello di default del profilo) resta fuori dalla diagnosi, con una nota; se nessuno ne ha uno, con `--composizione`, è l'errore di oggi.
+
+### 6.6 Sensibilità (diagnosi 5)
+
+- I parametri personali (`s`, `ν`, `g`, `p_u`) si variano una persona alla volta; `r_f` è comune. Ogni riga porta `persona` (1, 2 o `null`).
+- **«Il reddito si ferma»**, solo con due persone, una riga per ciascuna: netto, TFR e contributo del datore di quella persona a zero da oggi, quindi il suo capitale umano a zero; il resto fermo. La riga mostra capitale umano ed esposizione totale del nucleo e la differenza dal caso base. La pensione di chi si ferma resta quella dichiarata: nella realtà sarebbe più bassa, e il report lo scrive.
+- Con una persona le nove righe di oggi, identiche.
+- Ordinamento di oggi, per ampiezza dell'effetto, con le varianti dello stesso parametro e della stessa persona vicine.
+
+### 6.7 JSON di uscita
+
+Le chiavi di oggi restano, con i valori del nucleo. In più:
+
+- `n_persone`;
+- `persone`: una voce per persona con `persona` (1 o 2), `HC`, `HC_az`, `s`, `PP`, `fondo`, `tfr`, `profilo_usato`;
+- `settori`: la lista della diagnosi 4 (vuota senza `--composizione`);
+- nelle righe di `proiezione`, `eta_2` con due persone; in `sensibilita`, `persona`.
+
+Per compatibilità: `profilo_usato` al primo livello è quello della persona 1; `bilancio.s` è la media pesata (`HC_az / HC`), o quella della persona con una sola; `settore` è la riga di `settori` con il rapporto più alto rispetto al mercato mondiale, quella che decide l'avviso. Con `persona` le chiavi nuove ci sono (`n_persone: 1`, liste di un elemento) e tutte le altre hanno i valori di oggi.
+
+### 6.8 Cruscotto e `it-revisione`
+
+- `genera-cruscotto.py` porta nel bundle `capitale_umano.n_persone` (1 se il JSON non lo ha: i JSON e gli archivi della 0.13.0 restano leggibili), classificato tra i campi non in euro. Nient'altro di nuovo nel bundle; la versione resta 2.
+- **Pagina.** Con due persone: una nota sotto il titolo della sezione («Nucleo di due redditi; l'asse è l'età della persona 1») e le etichette dei due grafici per età che lo dicono. Il bilancio ha più barre, senza altre modifiche. La versione anonimizzata non cambia: le etichette delle voci sono vocabolario del plugin.
+- **Confronto.** Se `n_persone` è diverso tra la revisione precedente e quella di oggi, le quattro voci del capitale umano entrano con `delta` e `delta_rel` a `null` (la pagina le legge già «n/d») e una riga sotto la tabella dice che il nucleo è cambiato. Un test lega questa regola a tutte le voci della sezione, anche a quelle aggiunte in futuro.
+- **`it-revisione`**: la riga del capitale umano nella tabella del contratto e il passo che la usa dicono che i valori sono del nucleo quando `n_persone` è 2.
+- `look-through-portafoglio.py` legge le `posizioni` dal `--dati` del capitale umano: restano al primo livello, e un test lo fissa con il file del nucleo.
+
+## 7. Test
+
+Prima del codice, nel runner unico (`tests/run_tests.py`), con il conteggio del README aggiornato.
+
+**2.1**
+
+- Una fixture sintetica nuova (estratto INPS con una ventina di anni, costruita a mano) con i quattro numeri della stima fissati.
+- Recupero: su una serie lunga generata con `σ_p` e `σ_e` note, la stima cade vicino al vero (tolleranza dichiarata).
+- Anni scartati: parziale, al massimale (e non scartato per chi ha contributi prima del 1996), senza indice, anno corrente.
+- Non stimabile: meno di 10 anni validi; serie con sole variazioni transitorie. JSON con i `null`, nessuna riga tra i parametri pronti.
+- Tabelle: l'ultimo massimale uguale alla costante di `proiezione-inps.py` e `netto-pensione.py`; indice dei prezzi senza buchi dal 1996.
+- I due file di estratto esistenti danno il report di oggi più la sezione nuova «non stimabile».
+
+**2.2**
+
+- `persone` con una persona dà lo stesso JSON di `persona` con gli stessi dati.
+- Seconda persona senza reddito, pensione, fondo e TFR: stessi numeri della persona sola, fascia P10-P90 compresa.
+- Scambiare le due persone non cambia bilancio ed esposizione.
+- Un nucleo d'esempio con i numeri del bilancio, dell'esposizione e di due righe della proiezione ricalcolati a mano e fissati.
+- Orizzonte e risparmio quando le due pensioni sono in anni diversi.
+- Correlazione: fascia più larga con due redditi uguali e correlazione 1 che con il default; valore fuori dall'intervallo ammesso; parametro con una sola persona.
+- Sovrapposizione: stesso settore (una riga, capitali sommati), settori diversi (due righe), una persona senza settore.
+- Sensibilità: righe per persona; «il reddito si ferma» uguale al bilancio ricalcolato con quel reddito a zero; assente con una persona.
+- Errori del §6.1, uno per uno. Il test di oggi che pretende il rifiuto di `persone` cambia di conseguenza.
+- Cruscotto: `n_persone` nel bundle e classificato; JSON senza `n_persone` letto come 1; confronto con `n_persone` diverso; pagina con due persone nel browser (Playwright), normale e anonimizzata.
+
+Mutazioni minime da provare: il secondo generatore tolto, la proporzione del risparmio, `D_MIN`, il segno della crescita attesa, la soglia del massimale, il limite al tetto dell'osservata.
+
+## 8. Documentazione e file trasversali
+
+- `references/capitale-umano.md`: lo schema con `persone`, un paragrafo sul nucleo, la correlazione tra i redditi, la sezione sulla volatilità personale (cos'è, quando usarla, che muove solo la fascia), i limiti aggiornati (cade «un solo reddito»), la bibliografia con Carroll e Samwick.
+- `it-pianificazione-obiettivi/SKILL.md` Step 8 e l'elenco dei file; `commands/capitale-umano.md`; `it-pianificazione/SKILL.md` e la reference previdenziale dove parlano dell'importatore; `it-revisione/SKILL.md` (§6.8).
+- README: tabella strumenti ↔ test, conteggio, tabella della freshness rigenerata, calendario (media annua dei prezzi a gennaio; `importa-previdenza.py` nella riga delle circolari INPS sul massimale).
+- `CHANGELOG.md` «Non rilasciato», con gli output cambiati: nessuno per `persona`; la sezione nuova nel report dell'importatore; le chiavi aggiunte ai due JSON.
+- `ROADMAP.md` (ondata 2 spuntata, i due sviluppi di T15 chiusi) e `HANDOFF.md`.
+- Versioni delle skill: it-pianificazione 0.15, it-pianificazione-obiettivi 0.26, it-revisione 0.11.
+
+## 9. Processo
+
+- Due piani in `docs/sviluppo/piani/`: prima la volatilità (2.1), poi il nucleo (2.2: lente, poi cruscotto e `it-revisione`, poi documentazione). Sono indipendenti; l'ordine mette prima il più piccolo.
+- Implementazione in TDD sul branch di sessione, revisione avversariale per tema con l'esito in `docs/sviluppo/revisioni/`, pull request su `develop` quando il proprietario la chiede.
+- Rilascio con l'ondata 3, nella 0.14.0.
+
+## 10. Cosa resta al proprietario
+
+- Approvare questa spec e controllare le scelte del §13.
+- Provare la 2.1 sul proprio estratto: nel repository non entrano dati reali, quindi la prova su un file vero è solo sua.
+- La pull request, quando la vuole.
+
+## 11. Cosa resta al costruttore
+
+Nomi delle funzioni interne e testo esatto dei messaggi; l'impaginazione della sezione nuova del report e delle righe per persona; i valori del file d'esempio del nucleo e della fixture sintetica; i test oltre il minimo del §7; la divisione in commit. Ogni scelta che cambia un'interfaccia descritta qui si annota nel piano.
+
+## 12. Limiti dichiarati
+
+- La stima della volatilità ha un errore largo anche con vent'anni di estratto, e descrive il passato (§5.6).
+- Il nucleo è un patrimonio solo: la lente non guarda il regime patrimoniale dei coniugi né di chi sono le posizioni.
+- La correlazione tra i due redditi è un giudizio dell'utente e muove solo la fascia.
+- «Il reddito si ferma» lascia ferma la pensione di chi si ferma e non conta la NASpI.
+- Morte e invalidità non ci sono: sono dell'ondata 4.1.
+- Nel cruscotto l'asse è l'età della persona 1 e la sovrapposizione mostra un solo settore, quello più sovrappesato; il report dello script li ha tutti.
+- Due redditi al massimo.
+
+## 13. Scelte del progettista, da controllare
+
+Il proprietario ha deciso: la somma con la riga «il reddito si ferma» (non una sesta diagnosi), l'approccio C per la volatilità, la forma del bundle invariata. Il resto è del progettista.
+
+| # | Scelta | Dove |
+|---|---|---|
+| 1 | L'indicazione si usa scrivendola in `override.sigma_h`: nessun meccanismo nuovo nella lente, nessun `--from` | §5 |
+| 2 | Anni validi: 52 settimane, prima dell'anno corrente, con indice, non al massimale; i periodi senza lavoro restano fuori perché sono già in `p_u` | §5.1 |
+| 3 | Soglie della stima: `D_MIN` 3, `D_MAX` tra 5 e 10, almeno 10 anni validi, almeno 5 coppie per l'osservata | §5.4 |
+| 4 | Intervallo con bootstrap parametrico a seme fisso; parte permanente limitata dall'osservata | §5.4 |
+| 5 | Tabella storica del massimale nello script, legata da un test alle costanti degli altri due | §5.3 |
+| 6 | Con `persone`, pensione, fondo e TFR dentro ciascuna persona; `--from` e `--set` di età di pensione e pensione netta rifiutati | §6.1 |
+| 7 | Risparmio del nucleo in proporzione ai redditi da lavoro ancora in corso | §6.3 |
+| 8 | Correlazione tra i redditi: di default solo attraverso la borsa; il parametro è la correlazione complessiva | §6.4 |
+| 9 | Secondo generatore di numeri casuali per la persona 2 | §6.4 |
+| 10 | Sovrapposizione per settore distinto; nel JSON `settore` è quello più sovrappesato | §6.5, §6.7 |
+| 11 | «Il reddito si ferma» solo con due persone, con la pensione ferma | §6.6 |
+| 12 | Chiavi nuove nel JSON anche con `persona` (`n_persone`, `persone`, `settori`) | §6.7 |
+| 13 | Confronto «n/d» sulle voci del capitale umano quando cambia il numero di persone | §6.8 |
