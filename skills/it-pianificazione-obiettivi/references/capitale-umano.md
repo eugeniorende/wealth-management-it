@@ -113,7 +113,7 @@ Il file `assets/esempio-capitale-umano.json`: sviluppatore di 35 anni, dipendent
 
 ## Due redditi: il nucleo
 
-Chi vive in due con due redditi ha un patrimonio solo e due capitali umani. Con `persone` al posto di `persona` le cinque diagnosi valgono per il nucleo. La forma `persona` resta com'è e dà gli stessi numeri di prima.
+Una coppia in cui lavorano tutti e due ha un patrimonio solo e due capitali umani. Con `persone` al posto di `persona` le cinque diagnosi valgono per il nucleo. La forma `persona` resta com'è e dà gli stessi numeri di prima.
 
 **Lo schema.** `persone` è una lista di una o due persone. Ognuna ha le chiavi di `persona` e, dentro di sé, `pensione`, `fondo_pensione` e `tfr_maturato_azienda`: sono dati personali. Del nucleo restano `posizioni`, `liquidita`, `risparmio_annuo`, `esposizione_totale_desiderata` e `altri_attivi`, più `nucleo.correlazione_redditi` (vedi sotto). Il file `assets/esempio-capitale-umano-nucleo.json` ha due persone di fantasia (persona 1, sviluppatore nel privato; persona 2, dipendente pubblico). Lo script rifiuta `persona` e `persone` insieme, una lista vuota o con più di due persone, e `pensione`, `fondo_pensione` o `tfr_maturato_azienda` al primo livello. Gli errori su età, quote e valori negativi dicono di quale persona si tratta (`persone[1].eta`).
 
@@ -128,7 +128,7 @@ esposizione totale = (F_az + Σ s_i × HC_i) / W
 
 Ogni persona ha il suo profilo, quindi la sua quota azionaria `s_i`, il suo premio `ν` e la sua probabilità di perdere il lavoro. Nel bilancio le voci personali si ripetono una dopo l'altra, con l'etichetta «(persona 1)» o «(persona 2)»; con una persona i nomi sono quelli di sempre.
 
-**La proiezione.** L'asse è l'età: la colonna dice «35/38», cioè l'età della persona 1 e della persona 2. Arriva fino a cinque anni dopo la pensione più lontana, e non oltre l'età finale dell'ultima persona che ci arriva; chi ha già passato la sua età finale resta nel nucleo con capitale umano e pensione a zero. Il portafoglio è uno; fondo pensione e TFR sono uno per persona, con la sua quota e i suoi flussi finché quella persona lavora. `risparmio_annuo` è del nucleo ed entra nel portafoglio in proporzione ai redditi da lavoro ancora in corso: quando una persona va in pensione, il risparmio scende della sua parte. Il sorpasso è quando il patrimonio finanziario supera la somma dei due capitali umani; il report scrive l'età di tutte e due.
+**La proiezione.** L'asse è l'età: la colonna dice «35/38», cioè l'età della persona 1 e della persona 2. Arriva fino a cinque anni dopo la pensione più lontana, e non oltre l'età finale meno uno dell'ultima persona che ci arriva; chi ha già passato la sua età finale resta nel nucleo con capitale umano e pensione a zero, e nella colonna la sua età si legge «—» (per esempio «72/—»). Il portafoglio è uno; fondo pensione e TFR sono uno per persona, con la sua quota e i suoi flussi finché quella persona lavora. `risparmio_annuo` è del nucleo ed entra nel portafoglio in proporzione ai redditi da lavoro ancora in corso: quando una persona va in pensione, il risparmio scende della sua parte. Il sorpasso è quando il patrimonio finanziario supera la somma dei due capitali umani; il report scrive l'età di tutte e due.
 
 **La correlazione tra i redditi.** Nel Monte Carlo ogni reddito è legato alla borsa dalla `rho` del suo profilo. Di default le parti che non dipendono dalla borsa sono indipendenti: i due redditi si muovono insieme solo attraverso la borsa. Con `nucleo.correlazione_redditi`, un numero tra -1 e 1, si dice invece quanto si muovono insieme in tutto. Lo script ricava la correlazione tra le parti proprie e, se esce dall'intervallo possibile per quei due profili, dà un errore che indica l'intervallo ammesso. Come scegliere il valore è un giudizio, e va fatto da chi conosce la propria situazione: per due redditi che dipendono dallo stesso datore o dalla stessa impresa di famiglia conviene un valore alto. Muove solo la fascia P10-P90 della proiezione: bilancio, esposizione e sensibilità non cambiano. È ammessa solo con due persone.
 
@@ -140,9 +140,18 @@ Ogni persona ha il suo profilo, quindi la sua quota azionaria `s_i`, il suo prem
 
 ## La volatilità personale dall'estratto INPS
 
-`sigma_h` è la volatilità della parte permanente del reddito, e di default viene dal profilo, cioè da una categoria. `importa-previdenza.py` (skill `it-pianificazione`) legge le retribuzioni dell'estratto conto INPS e stampa la sezione «VOLATILITÀ DEL REDDITO»: una indicazione per `sigma_h` ricavata dalla persona.
+`sigma_h` è la volatilità della parte permanente del reddito, e di default viene dal profilo, cioè da una categoria. `importa-previdenza.py` (skill `it-pianificazione`) legge le retribuzioni dell'estratto conto INPS e stampa la sezione «VOLATILITÀ DEL REDDITO»: un'indicazione per `sigma_h` ricavata dalla persona.
 
-**Cosa stampa.** La volatilità osservata delle variazioni reali annue, l'indicazione per `sigma_h` con l'intervallo P10-P90 della stima, e gli anni esclusi. Conta solo gli anni interi (almeno 52 settimane utili), precedenti all'anno corrente e non al massimale contributivo, con la retribuzione portata in termini reali con l'indice FOI senza tabacchi. Servono almeno 8 variazioni tra anni pieni consecutivi; sotto, il report dice «non stimabile» e non dà indicazioni.
+**Cosa stampa.** La volatilità osservata delle variazioni reali annue, l'indicazione per `sigma_h` con l'intervallo P10-P90 della stima, e gli anni esclusi, contati per motivo. La retribuzione è portata in termini reali con l'indice FOI senza tabacchi. Un anno conta solo se:
+
+- ha almeno 52 settimane utili e una retribuzione positiva;
+- viene prima dell'anno corrente;
+- non ha una riga di disoccupazione indennizzata (NASpI, mobilità e simili). Lo script la riconosce dal testo del tipo di contribuzione: è un'euristica, e le etichette vere dell'estratto possono essere diverse. Chi ha avuto periodi di disoccupazione controlli la riga «Anni esclusi»;
+- è dal 1996 in poi e ha l'indice dei prezzi in tabella;
+- non è al massimale contributivo;
+- non sta sotto il 20% della mediana delle retribuzioni reali (un anno anomalo).
+
+Servono almeno 8 variazioni tra anni validi consecutivi; sotto, il report dice «non stimabile» e non dà indicazioni. Quando la variazione annua più ampia supera il 50%, il report la segnala: se non è un cambiamento vero del reddito (una riga doppia, degli arretrati), l'indicazione ne è gonfiata.
 
 **L'ipotesi del 20%.** Le variazioni annue contengono una parte che resta (un aumento, un cambio di ruolo) e una che rientra (premi, straordinari). Il modello accumula ogni anno lo shock di `sigma_h`, quindi gli serve la sola parte che resta. Dall'estratto di una persona questa parte non si ricava in modo affidabile: con trent'anni di dati la stima è indistinguibile da zero. Lo script prende allora dall'estratto la scala delle variazioni e dalla letteratura la quota che resta: la volatilità osservata moltiplicata per la radice di 0,20. Il 20% è la quota permanente della varianza misurata da Carroll e Samwick (1997) sul campione intero. È una media sulle famiglie, non la misura della persona: l'intervallo P10-P90 dice solo l'errore di campionamento dell'osservata, non l'incertezza su questa ipotesi.
 
@@ -154,7 +163,7 @@ Ogni persona ha il suo profilo, quindi la sua quota azionaria `s_i`, il suo prem
 - Le retribuzioni dell'estratto sono lorde, la lente lavora sul netto: con l'imposta progressiva il netto varia un po' meno del lordo, quindi l'indicazione è leggermente per eccesso.
 - Il passaggio a part-time con 52 settimane utili è una variazione vera del reddito ed entra nella stima.
 - Due datori nello stesso anno si sommano. Un cambio con un periodo scoperto rende l'anno parziale: esce dalla stima insieme alle due variazioni che lo toccano.
-- La contribuzione figurativa (malattia, maternità, cassa integrazione) entra con la retribuzione che l'estratto riporta, salvo un anno anomalo molto basso, che esce.
+- La contribuzione figurativa (malattia, maternità, cassa integrazione) entra con la retribuzione che l'estratto riporta, salvo un anno anomalo molto basso, che esce. La disoccupazione indennizzata no: quell'anno esce, perché la perdita del lavoro è già nella probabilità `p_u`.
 - È il passato: chi ha cambiato lavoro o settore ha una storia che non descrive il reddito che lo aspetta.
 
 ## I dati e come lanciarlo
@@ -185,7 +194,8 @@ L'ultimo comando è il nucleo di due redditi (`assets/esempio-capitale-umano-nuc
 - Il nucleo è un patrimonio solo: la lente non guarda il regime patrimoniale dei coniugi né di chi sono le posizioni. Due redditi al massimo.
 - La correlazione tra i due redditi è un giudizio di chi usa la lente e muove solo la fascia.
 - «Il reddito si ferma» lascia ferma la pensione di chi si ferma e non conta la NASpI.
-- Morte e invalidità non ci sono, e nemmeno la pensione ai superstiti: sono sviluppi futuri (ROADMAP, T15).
+- Morte e invalidità non ci sono, e nemmeno la pensione ai superstiti. Sono sviluppi futuri: polizza vita, ondata 4 del programma di completamento (ROADMAP).
+- Nel cruscotto l'asse è l'età della persona 1 e la sovrapposizione mostra un solo settore, quello più sovrappesato; il report dello script li ha tutti.
 - La volatilità indicata dall'estratto INPS prende dalla persona la scala delle variazioni e dalla letteratura la parte che resta: non è una misura personale della parte permanente e descrive il passato.
 - Nessuna fiscalità esplicita su TFR e rendimenti: costi e imposte sono nei rendimenti reali netti, come nel resto della skill. Il TFR in azienda rende il rendimento obbligazionario reale, un'approssimazione della rivalutazione di legge (1,5% più il 75% dell'inflazione).
 
