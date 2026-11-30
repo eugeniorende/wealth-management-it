@@ -348,7 +348,7 @@ footer .fonti { color: var(--muto); }
     if (opz.marcatore && ok(opz.marcatore.indice)) {
       var mx = X(opz.marcatore.indice);
       s.appendChild(sv("line", { x1: mx, x2: mx, y1: mt, y2: H - mb, stroke: "var(--testo-2)", "stroke-width": 1 }));
-      var ancora = mx > W * 0.7 ? "end" : "start";
+      var ancora = mx > W * 0.7 || mx + 6 + stimaTesto(S(opz.marcatore.testo)) > W ? "end" : "start";
       s.appendChild(testoSvg(mx + (ancora === "end" ? -6 : 6), mt + 12, opz.marcatore.testo,
                              { "text-anchor": ancora, fill: "var(--testo)", "font-size": 12 }));
     }
@@ -422,11 +422,28 @@ footer .fonti { color: var(--muto); }
     return box;
   }
 
-  // Larghezza stimata di un'etichetta a 12 px (le maiuscole e le cifre pesano di più): serve a dimensionare la colonna.
+  // Larghezza di un'etichetta a 12 px: serve a dimensionare la colonna. Si misura con il font della pagina (cambia da
+  // un sistema all'altro: una stima per carattere lasciava uscire le etichette dove il font è più largo); la stima per
+  // carattere resta come ripiego dove la misura non c'è.
+  var misuraTesto = null;
+  try {
+    var tela = document.createElement("canvas").getContext("2d");
+    if (tela) { tela.font = "12px " + getComputedStyle(document.body).fontFamily; misuraTesto = tela; }
+  } catch (e) { misuraTesto = null; }
   function stimaTesto(t) {
     var w = 0;
     for (var i = 0; i < t.length; i++) w += /[A-Z0-9MW@%€]/.test(t[i]) ? 8.2 : /[ilj.,:;'|!tfr ]/.test(t[i]) ? 3.8 : 6.6;
+    if (misuraTesto) {
+      var m = misuraTesto.measureText(t).width;
+      if (m > 0) return Math.ceil(m) + 2;
+    }
     return w;
+  }
+  // Il margine sinistro dei grafici con le classi a sinistra: quello di sempre, allargato fino al 45% della larghezza
+  // quando l'etichetta più lunga, misurata, non ci sta.
+  function margineEtichette(W, nomi) {
+    var piu = Math.max.apply(null, nomi.map(function (n) { return stimaTesto(S(n)); }).concat([0])) + 12;
+    return Math.ceil(Math.min(W * 0.45, Math.max(Math.min(160, W * 0.32), piu)));
   }
   // Spezza un nome in al massimo due righe che stanno in «largo»; se non basta, l'ultima finisce con «…».
   function aCapo(nome, largo) {
@@ -466,7 +483,7 @@ footer .fonti { color: var(--muto); }
       var y = i * riga + (sopra ? 20 + extra : 6), w = (W - ml - mr) * Math.abs(r.valore) / max, n = righeNome[i];
       var base = sopra ? y - 4 - (n.length - 1) * 14 : y + 13 - (n.length - 1) * 7;
       n.forEach(function (rigaNome, k) {
-        var t = sopra ? testoSvg(0, base + k * 14, rigaNome, { fill: "var(--testo-2)" })
+        var t = sopra ? testoSvg(2, base + k * 14, rigaNome, { fill: "var(--testo-2)" })
                       : testoSvg(ml - 8, base + k * 14, rigaNome, { "text-anchor": "end", fill: "var(--testo-2)" });
         if (n.length > 1 || rigaNome !== r.nome) t.appendChild(sv("title", {})).textContent = r.nome;
         s.appendChild(t);
@@ -480,7 +497,8 @@ footer .fonti { color: var(--muto); }
 
   // Drift attorno a zero con le due bande: righe [{classe, drift, tight, wide, fuori}].
   function barreDivergenti(righe) {
-    var W = larghezza(), riga = 34, H = righe.length * riga + 26, ml = Math.min(160, W * 0.32), mr = 12;
+    var W = larghezza(), riga = 34, H = righe.length * riga + 26, mr = 12;
+    var ml = margineEtichette(W, righe.map(function (r) { return r.classe; }));
     var lim = Math.max.apply(null, righe.map(function (r) { return Math.max(Math.abs(r.drift), r.wide); }).concat([0.01])) * 1.15;
     var X = function (v) { return ml + (W - ml - mr) * (0.5 + v / (2 * lim)); };
     var s = sv("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": "Drift per classe contro le bande" });
@@ -641,7 +659,8 @@ footer .fonti { color: var(--muto); }
                : "L'allocazione target che l'allocatore ricava dagli obiettivi.");
     if (a.classi && B.ribilanciamento && B.ribilanciamento.dati_esempio) s.appendChild(avvisoEsempio());
     if (a.classi) {
-      var W = larghezza(), rr = 40, H = a.classi.length * rr + 4, ml = Math.min(160, W * 0.32), mr = 60;
+      var W = larghezza(), rr = 40, H = a.classi.length * rr + 4, mr = 60;
+      var ml = margineEtichette(W, a.classi.map(function (c) { return c.classe; }));
       var max = tetto(Math.max.apply(null, a.classi.map(function (c) { return Math.max(c.peso, c.target + c.tight, c.risultante || 0); })));
       var X = function (v) { return ml + (W - ml - mr) * v / max; };
       var g = sv("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": "Peso attuale contro target per classe" });

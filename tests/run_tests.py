@@ -7269,18 +7269,21 @@ def t_t17_scrivibile():
     esiste, accesso = os.path.exists, os.access
     def allarme(*_):
         raise AssertionError("_controlla_scrivibile non termina")
-    vecchio = signal.signal(signal.SIGALRM, allarme)
+    con_allarme = hasattr(signal, "SIGALRM")        # su Windows non c'è: lì il test si fida del codice
+    vecchio = signal.signal(signal.SIGALRM, allarme) if con_allarme else None
     try:
         # un'unità o una condivisione che non esiste (su Windows dirname('Z:\\') è ancora 'Z:\\'): errore, non un ciclo
         os.path.exists = lambda p: False
-        signal.alarm(3)
+        if con_allarme:
+            signal.alarm(3)
         try:
             mod._controlla_scrivibile(os.path.join(tmp, "revisioni", "cruscotto-2026-10-25.json"), crea_cartelle=True)
             raise AssertionError("doveva fermarsi con ErroreDati")
         except mod.ErroreDati as e:
             assert "impossibile scrivere" in str(e) and "non esiste" in str(e), str(e)
         finally:
-            signal.alarm(0)
+            if con_allarme:
+                signal.alarm(0)
             os.path.exists = esiste
         # un file che esiste ed è scrivibile basta, anche in una cartella di sola lettura (-o /dev/null, --json /dev/stdout)
         file = os.path.join(tmp, "c.html")
@@ -7301,10 +7304,12 @@ def t_t17_scrivibile():
         except mod.ErroreDati as e:
             assert "non è scrivibile" in str(e), str(e)
         os.access = accesso
-        mod._controlla_scrivibile("/dev/null")
+        if os.path.exists("/dev/null"):
+            mod._controlla_scrivibile("/dev/null")
     finally:
         os.path.exists, os.access = esiste, accesso
-        signal.signal(signal.SIGALRM, vecchio)
+        if con_allarme:
+            signal.signal(signal.SIGALRM, vecchio)
         shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -7743,6 +7748,16 @@ def t_t17_browser_contenuti():
                 assert err_larg == [] and ecc_larg == [], (larg, err_larg, ecc_larg)
                 fuori = pg.evaluate(FUORI_DAL_GRAFICO)
                 assert fuori == [], (larg, fuori)
+            # con un font più largo di quello di chi sviluppa (il sans-serif di un altro sistema, o un monospazio) le
+            # etichette restano nel grafico: la colonna si dimensiona sul testo misurato, non su una stima per carattere
+            pila = 'system-ui, -apple-system, "Segoe UI", sans-serif'
+            assert html_tutti.count(pila) == 2, "la pila dei font del template è cambiata: aggiorna il test"
+            for font in ('"DejaVu Sans", sans-serif', "monospace"):
+                for larg in (1200, 375):
+                    pg, err_f, ecc_f, _ = _apri_cruscotto(br, html_tutti.replace(pila, font), larghezza=larg)
+                    fuori = pg.evaluate(FUORI_DAL_GRAFICO)
+                    assert fuori == [] and err_f == [] and ecc_f == [], (font, larg, fuori, err_f, ecc_f)
+                    assert pg.evaluate("document.documentElement.scrollWidth") <= larg, (font, larg)
             assert page.inner_text('[data-valore="prob-0"]') == formato_it_percento(b_tutti["obiettivi"]["obiettivi"][0]["probabilita_successo"])
             assert page.inner_text('[data-valore="sostituzione_netta"]') == formato_it_percento(ind["sostituzione_netta"]["valore"])
             assert page.inner_text('[data-valore="capitale_allocato"]') == "€130.000", page.inner_text('[data-valore="capitale_allocato"]')

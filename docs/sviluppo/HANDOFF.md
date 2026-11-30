@@ -151,7 +151,7 @@ Cruscotto:
 - Le scritture non passano da un file temporaneo e rinomina: un errore di I/O a metà può lasciare un file parziale.
 - L'aiuto di `-o` dice che il default è `cruscotto.html`, ma con `--anonimo` è `cruscotto-anonimo.html`.
 - Con nomi di classe o di settore duplicati in un bundle il confronto prende il primo in silenzio.
-- Sotto i 520 px le tabelle del confronto perdono la semantica di tabella per i lettori di schermo; la larghezza delle etichette delle barre è una stima per carattere, provata solo in Chromium; l'ultima etichetta dell'asse dei grafici a linee può avvicinarsi alla precedente.
+- Sotto i 520 px le tabelle del confronto perdono la semantica di tabella per i lettori di schermo; l'ultima etichetta dell'asse dei grafici a linee può avvicinarsi alla precedente.
 - Versione anonimizzata: `base_indice()` chiamata da sola può scegliere una base diversa da quella di `anonimizza()`.
 - Il formato dell'indice stampa «10,00» per 9,996; la marca «(indice)» non è uniforme e il suffisso è sparso in una quindicina di punti del template.
 - Nella pagina normale un contenitore a `null` fa fallire il disegno con un errore in console e la pagina resta vuota senza un messaggio (voluto: il generatore non lo produce).
