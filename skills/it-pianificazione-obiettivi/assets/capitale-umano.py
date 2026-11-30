@@ -19,6 +19,12 @@ quella della ricchezza totale, con la riga di equivalenza facoltativa; 3) proiez
 con una fascia Monte Carlo; 4) sovrapposizione tra il settore del proprio lavoro e il portafoglio;
 5) sensibilità ai parametri.
 
+Nucleo di due redditi: con `persone` (una lista di una o due, ciascuna con pensione, fondo pensione e TFR)
+le diagnosi valgono per il nucleo. Capitali umani e pensioni si sommano; la sovrapposizione ha una sezione
+per settore distinto, e chi non ha un settore resta nel denominatore; la sensibilità varia i parametri una
+persona alla volta e aggiunge, per ciascuna, «il reddito si ferma» (netto, TFR e contributo del datore a zero
+da oggi, la pensione dichiarata ferma). Con una persona, report e numeri sono quelli della forma `persona`.
+
 È una LENTE, non un target: non modifica l'allocazione degli obiettivi né quella di it-rebalance.
 Non è consulenza finanziaria. Metodo, fonti e limiti: references/capitale-umano.md.
 
@@ -460,8 +466,9 @@ def correlazione_propria(corr, rho_1, rho_2):
     else:
         c = (corr - prodotto) / radice
     if c is None or abs(c) > 1 + 1e-9:
-        errore(f"correlazione_redditi = {numero(corr, 2)}: con questi due profili sta tra "
-               f"{numero(prodotto - radice, 2)} e {numero(prodotto + radice, 2)}")
+        # il valore com'è scritto e i limiti con tre decimali: un valore appena fuori non si legge uguale al limite
+        errore(f"correlazione_redditi = {str(corr).replace('.', ',')}: con questi due profili sta tra "
+               f"{numero(prodotto - radice, 3)} e {numero(prodotto + radice, 3)}")
     return max(-1.0, min(1.0, c))
 
 
@@ -699,10 +706,12 @@ def nome_posizione(pos):
     return (pos.get("strumento") or pos.get("isin") or "(senza strumento)").strip()
 
 
-def sovrapposizione(posizioni, composizione, settore, F_az, HC_az, pesi_mondo):
+def sovrapposizione(posizioni, composizione, settore, F_az, HC_az, pesi_mondo, HC_az_totale=None):
     """Diagnosi 4: quanto della parte azionaria del portafoglio sta nel settore del proprio lavoro, contro il
     mercato mondiale, e l'esposizione combinata se la parte azionaria del capitale umano sta tutta lì.
-    Contano solo le posizioni azionarie con una composizione; le altre sono elencate in «mancanti»."""
+    Contano solo le posizioni azionarie con una composizione; le altre sono elencate in «mancanti».
+    `HC_az`: il capitale umano azionario di chi lavora in questo settore; `HC_az_totale` (default `HC_az`): quello
+    di tutto il nucleo, che sta nel denominatore dell'esposizione combinata."""
     con, num, mancanti = 0.0, 0.0, []
     for p in posizioni:
         if p["asset_class"] != "azionario":
@@ -716,33 +725,81 @@ def sovrapposizione(posizioni, composizione, settore, F_az, HC_az, pesi_mondo):
     quota = num / con if con else None
     peso_mondo = pesi_mondo[settore]
     rapporto = quota / peso_mondo if quota is not None else None
-    combinata = (F_az * quota + HC_az) / (F_az + HC_az) if quota is not None and F_az + HC_az > 0 else None
+    totale = HC_az if HC_az_totale is None else HC_az_totale
+    combinata = (F_az * quota + HC_az) / (F_az + totale) if quota is not None and F_az + totale > 0 else None
     return {"settore": settore, "quota_settore_fin": quota, "peso_mondo": peso_mondo, "rapporto": rapporto,
             "esposizione_combinata": combinata, "sovrappeso": bool(rapporto is not None and rapporto > SOGLIA_SOVRAPPESO),
             "mancanti": mancanti}
 
 
-def stampa_settore(z):
-    nome = f"{SETTORI_GICS[z['settore']]} ({z['settore']})"
-    print(f"\n4. SOVRAPPOSIZIONE SETTORIALE: {nome}")
+def sovrapposizione_nucleo(posizioni, composizione, vista, bilancio, pesi_mondo):
+    """Diagnosi 4 sul nucleo: una voce per settore distinto, nell'ordine in cui compare, con le chiavi di
+    `sovrapposizione` più `persone` (i numeri di chi lavora in quel settore). Il numeratore dell'esposizione
+    combinata somma il capitale umano azionario di chi sta nel settore; il denominatore quello di tutto il nucleo,
+    anche di chi non ha un settore (è ricchezza che sta fuori). Settore di una persona: `settore`, o quello di
+    default del suo profilo. Ritorna (voci, numeri delle persone senza settore)."""
+    A = sum(q["valore"] for q in posizioni
+            if q["asset_class"] == "azionario" and chiave_composizione(q, composizione) is not None)
+    per_settore, senza = {}, []
+    for p in vista["persone"]:
+        settore = p["persona"].get("settore") or p["profilo"].get("settore_default")
+        if settore:
+            per_settore.setdefault(settore, []).append(p["n"])
+        else:
+            senza.append(p["n"])
+    HC_az = {x["persona"]: x["HC_az"] for x in bilancio["persone"]}
+    voci = []
+    for settore, chi in per_settore.items():
+        z = sovrapposizione(posizioni, composizione, settore, A, sum(HC_az[n] for n in chi), pesi_mondo,
+                            HC_az_totale=bilancio["HC_az"])
+        z["persone"] = chi
+        voci.append(z)
+    return voci, senza
+
+
+def _righe_settore(z, rientro, qui):
+    righe = []
     if z["quota_settore_fin"] is None:
-        print("   Nessuna posizione azionaria con una composizione: aggiungi le righe nel CSV di --composizione.")
+        righe.append("Nessuna posizione azionaria con una composizione: aggiungi le righe nel CSV di --composizione.")
     else:
-        print(f"   Nel portafoglio azionario: {pct(z['quota_settore_fin'])}; nel mercato mondiale (MSCI ACWI): "
-              f"{pct(z['peso_mondo'])}, cioè {numero(z['rapporto'], 1)} volte.")
+        righe.append(f"Nel portafoglio azionario: {pct(z['quota_settore_fin'])}; nel mercato mondiale (MSCI ACWI): "
+                     f"{pct(z['peso_mondo'])}, cioè {numero(z['rapporto'], 1)} volte.")
     if z["esposizione_combinata"] is not None:
-        print(f"   Azioni del portafoglio più parte azionaria del capitale umano, quota in questo settore: "
-              f"{pct(z['esposizione_combinata'])} (si assume che il capitale umano azionario sia tutto qui).")
+        righe.append(f"Azioni del portafoglio più parte azionaria del capitale umano, quota in questo settore: "
+                     f"{pct(z['esposizione_combinata'])} ({qui}).")
     if z["sovrappeso"]:
-        print(f"   ⚠️  Il settore pesa più di {numero(SOGLIA_SOVRAPPESO, 0)} volte il mercato: reddito e portafoglio "
-              "dipendono dalla stessa parte dell'economia.")
-    if z["mancanti"]:
-        print(f"   Senza composizione, esclusi dal calcolo: {', '.join(z['mancanti'])}.")
+        righe.append(f"⚠️  Il settore pesa più di {numero(SOGLIA_SOVRAPPESO, 0)} volte il mercato: reddito e portafoglio "
+                     "dipendono dalla stessa parte dell'economia.")
+    for r in righe:
+        print(f"{rientro}{r}")
+
+
+def stampa_settore(voci, senza=(), due=False):
+    """Diagnosi 4: con una persona la sezione di oggi; con due una sottosezione per settore del nucleo e, se
+    serve, chi è senza settore."""
+    if not due:
+        z = voci[0]
+        print(f"\n4. SOVRAPPOSIZIONE SETTORIALE: {SETTORI_GICS[z['settore']]} ({z['settore']})")
+        _righe_settore(z, "   ", "si assume che il capitale umano azionario sia tutto qui")
+    else:
+        print("\n4. SOVRAPPOSIZIONE SETTORIALE (una sezione per settore del nucleo)")
+        for z in voci:
+            chi = "persone " + " e ".join(map(str, z["persone"])) if len(z["persone"]) > 1 else f"persona {z['persone'][0]}"
+            print(f"   {SETTORI_GICS[z['settore']]} ({z['settore']}), {chi}:")
+            _righe_settore(z, "     ", "si assume che il capitale umano azionario di chi lavora in questo settore sia "
+                                       "tutto qui; quello degli altri conta nel totale")
+    if voci[0]["mancanti"]:
+        print(f"   Senza composizione, esclusi dal calcolo: {', '.join(voci[0]['mancanti'])}.")
+    if senza:
+        print(f"   Senza settore, fuori da questa diagnosi: {', '.join(f'persona {n}' for n in senza)}.")
     print("   Il fondo pensione non entra nel calcolo: la sua composizione non è disponibile.")
 
 
 NOMI_PARAMETRI = {"s": "quota azionaria del capitale umano", "nu": "premio ν del profilo", "g": "crescita reale del reddito",
-                  "p_u": "probabilità di perdere il lavoro", "r_f": "tasso reale privo di rischio"}
+                  "p_u": "probabilità di perdere il lavoro", "r_f": "tasso reale privo di rischio",
+                  "reddito_fermo": "il reddito si ferma"}
+NOTA_REDDITO_FERMO = ("   «Il reddito si ferma»: capitale umano di quella persona a zero da oggi; la sua pensione resta "
+                      "quella dichiarata, nella realtà sarebbe più bassa.")
 
 
 def punti(frazione):
@@ -760,44 +817,74 @@ def etichetta_punti(frazione):
 
 def sensibilita(dati, profilo, c):
     """Diagnosi 5: un parametro alla volta, capitale umano ed esposizione totale rispetto al caso base.
-    Ordinate per l'effetto più ampio sull'esposizione totale, con le varianti dello stesso parametro vicine."""
+    I parametri personali (s, ν, g, p_u) si variano una persona alla volta, r_f è comune; ogni riga porta
+    `persona` (1, 2, o None per r_f). Con due persone in più «il reddito si ferma» per ciascuna: netto, TFR e
+    contributo del datore di quella persona a zero da oggi, il resto fermo (anche la sua pensione).
+    Ordinate per l'effetto più ampio sull'esposizione totale, con le varianti dello stesso parametro e della
+    stessa persona vicine."""
     import copy
     base = bilancio(dati, profilo, c)["esposizione_totale"]
+    forma_persone = "persone" in dati
+    profili = vista_nucleo(dati, profilo, c)["persone"]
+    due = len(profili) == 2
 
-    def con_g(g):
+    def con_profilo(i, **modifiche):
+        """Il profilo (o la lista dei profili) con quello della persona i modificato."""
+        if not forma_persone:
+            return dict(profilo, **modifiche)
+        return [dict(p, **modifiche) if k == i else p for k, p in enumerate(profilo)]
+
+    def con_persona(i, **modifiche):
         d = copy.deepcopy(dati)
-        d["persona"]["crescita_reale"] = g
+        (d["persone"][i] if forma_persone else d["persona"]).update(modifiche)
         return d
 
-    varianti = [
-        ("s", etichetta_punti(0.10), dati, dict(profilo, quota_azionaria_hc=min(profilo["quota_azionaria_hc"] + 0.10, 1)), c),
-        ("s", etichetta_punti(-0.10), dati, dict(profilo, quota_azionaria_hc=max(profilo["quota_azionaria_hc"] - 0.10, 0)), c),
-        ("nu", etichetta_punti(0.015), dati, dict(profilo, nu=profilo["nu"] + 0.015), c),
-        ("nu", etichetta_punti(-0.015), dati, dict(profilo, nu=max(profilo["nu"] - 0.015, 0)), c),
-        ("g", pct(0, 0), con_g(0.0), profilo, c),
-        ("g", pct(0.02, 0), con_g(0.02), profilo, c),
-        ("p_u", "× 2", dati, dict(profilo, p_u=min(profilo["p_u"] * 2, 1)), c),
-        ("r_f", etichetta_punti(0.01), dati, profilo, dict(c, R_F=c["R_F"] + 0.01)),
-        ("r_f", etichetta_punti(-0.01), dati, profilo, dict(c, R_F=c["R_F"] - 0.01)),
+    varianti = []
+    for i, x in enumerate(profili):
+        pr, n = x["profilo"], i + 1
+        varianti += [
+            ("s", n, etichetta_punti(0.10), dati, con_profilo(i, quota_azionaria_hc=min(pr["quota_azionaria_hc"] + 0.10, 1)), c),
+            ("s", n, etichetta_punti(-0.10), dati, con_profilo(i, quota_azionaria_hc=max(pr["quota_azionaria_hc"] - 0.10, 0)), c),
+            ("nu", n, etichetta_punti(0.015), dati, con_profilo(i, nu=pr["nu"] + 0.015), c),
+            ("nu", n, etichetta_punti(-0.015), dati, con_profilo(i, nu=max(pr["nu"] - 0.015, 0)), c),
+            ("g", n, pct(0, 0), con_persona(i, crescita_reale=0.0), profilo, c),
+            ("g", n, pct(0.02, 0), con_persona(i, crescita_reale=0.02), profilo, c),
+            ("p_u", n, "× 2", dati, con_profilo(i, p_u=min(pr["p_u"] * 2, 1)), c),
+        ]
+    varianti += [
+        ("r_f", None, etichetta_punti(0.01), dati, profilo, dict(c, R_F=c["R_F"] + 0.01)),
+        ("r_f", None, etichetta_punti(-0.01), dati, profilo, dict(c, R_F=c["R_F"] - 0.01)),
     ]
+    if due:
+        for i in range(2):
+            varianti.append(("reddito_fermo", i + 1, "da oggi",
+                             con_persona(i, netto_annuo=0, tfr_annuo=0, contributo_datore_fp=0), profilo, c))
     righe = []
-    for parametro, variante, d, prof, cc in varianti:
+    for parametro, persona, variante, d, prof, cc in varianti:
         b = bilancio(d, prof, cc)
-        righe.append({"parametro": parametro, "variante": variante, "HC": b["HC"],
+        righe.append({"parametro": parametro, "persona": persona, "variante": variante, "HC": b["HC"],
                       "esposizione_totale": b["esposizione_totale"], "delta": b["esposizione_totale"] - base})
     ampiezza = {}
     for r in righe:
-        ampiezza[r["parametro"]] = max(ampiezza.get(r["parametro"], 0), abs(r["delta"]))
+        gruppo = (r["parametro"], r["persona"])
+        ampiezza[gruppo] = max(ampiezza.get(gruppo, 0), abs(r["delta"]))
     ordine = sorted(ampiezza, key=lambda k: -ampiezza[k])
-    return sorted(righe, key=lambda r: ordine.index(r["parametro"]))
+    return sorted(righe, key=lambda r: ordine.index((r["parametro"], r["persona"])))
 
 
-def stampa_sensibilita(righe):
+def stampa_sensibilita(righe, due=False):
+    """Con due persone il parametro personale porta «(persona N)», e sotto la tabella la nota sul reddito fermo."""
+    def nome(r):
+        testo = NOMI_PARAMETRI[r["parametro"]]
+        return f"{testo} (persona {r['persona']})" if due and r["persona"] is not None else testo
+    larghezza = max([38] + [len(nome(r)) + 2 for r in righe])
     print("\n5. SENSIBILITÀ (un parametro alla volta, dal più influente)")
-    print(f"   {'Parametro':<38}{'Variante':>12}{'Cap. umano':>14}{'Esposizione':>13}{'Differenza':>14}")
+    print(f"   {'Parametro':<{larghezza}}{'Variante':>12}{'Cap. umano':>14}{'Esposizione':>13}{'Differenza':>14}")
     for r in righe:
-        print(f"   {NOMI_PARAMETRI[r['parametro']]:<38}{r['variante']:>12}{euro(r['HC']):>14}"
+        print(f"   {nome(r):<{larghezza}}{r['variante']:>12}{euro(r['HC']):>14}"
               f"{pct(r['esposizione_totale']):>13}{punti(r['delta']):>14}")
+    if any(r["parametro"] == "reddito_fermo" for r in righe):
+        print(NOTA_REDDITO_FERMO)
 
 
 def eta_intera(valore, nome, note, chi=""):
@@ -937,43 +1024,39 @@ def main():
     if QUOTE_GLIDE is not None:
         if not isinstance(QUOTE_GLIDE, list) or not all(isinstance(x, (int, float)) and 0 <= x <= 1 for x in QUOTE_GLIDE):
             errore("QUOTE_GLIDE: serve una lista di quote tra 0 e 1 (il campo «portafoglio» del JSON del glide path)")
-    if len(persone) == 2:
-        # la correlazione tra i redditi si controlla prima di stampare (la proiezione la rilegge)
-        correlazione_propria((dati.get("nucleo") or {}).get("correlazione_redditi"), profili[0]["rho"], profili[1]["rho"])
-        errore("due redditi: il calcolo del nucleo arriva con il resto dell'ondata 2")
-    if forma_persone:
-        # una persona nella forma `persone`: i calcoli di oggi, con la persona riportata nella forma `persona`
-        # (pensione, fondo e TFR tornano al primo livello); la vista è la stessa
-        v = vista_nucleo(dati, profili, c)["persone"][0]
-        sede = v["persona"]
-        dati = {k: x for k, x in dati.items() if k not in ("persone", "nucleo")}
-        dati.update(persona={k: x for k, x in sede.items() if k not in ("pensione", "fondo_pensione", "tfr_maturato_azienda")},
-                    pensione=sede.get("pensione") or {}, fondo_pensione=sede.get("fondo_pensione") or {},
-                    tfr_maturato_azienda=v["tfr"])
-        c = {"R_F": c["R_F"], "NU_PENSIONE": c["NU_PENSIONE"], "ETA_FINE": v["eta_fine"],
-             "ETA_PENSIONE": v["eta_pensione"], "PENSIONE_NETTA": v["pensione_netta"]}
-        origine = origine[0]
-    persona, profilo = dati["persona"], profili[0]
-    comp = settore = None
+    # le due forme passano dallo stesso percorso: la vista dà a ciascuna persona profilo, età, pensione, fondo e TFR
+    profilo = profili if forma_persone else profili[0]
+    v = vista_nucleo(dati, profilo, c)
+    due = len(v["persone"]) == 2
+    if due:
+        # la correlazione tra i redditi si controlla prima di stampare, con gli stessi valori che legge la proiezione
+        correlazione_propria(v["correlazione"], v["persone"][0]["profilo"]["rho"], v["persone"][1]["profilo"]["rho"])
+    comp = None
     if args.composizione:
         comp = leggi_composizione(args.composizione)
-        settore = persona.get("settore") or profilo.get("settore_default")
-        if not settore:
-            errore('--composizione: manca "persona.settore", il settore GICS del tuo lavoro')
-        if settore not in SETTORI_GICS:
-            errore(f"persona.settore {settore!r} non GICS: usa uno di {', '.join(SETTORI_GICS)}")
+        settori_persone = [(x["persona"].get("settore") or x["profilo"].get("settore_default"),
+                            f"persone[{x['n'] - 1}].settore" if forma_persone else "persona.settore")
+                           for x in v["persone"]]
+        if not any(st for st, _ in settori_persone):
+            if due:
+                errore('--composizione: nessuna delle due persone ha un settore: indica "persone[0].settore" o '
+                       '"persone[1].settore", il settore GICS del lavoro')
+            errore(f'--composizione: manca "{settori_persone[0][1]}", il settore GICS del tuo lavoro')
+        for st, nome in settori_persone:
+            if st and st not in SETTORI_GICS:
+                errore(f"{nome} {st!r} non GICS: usa uno di {', '.join(SETTORI_GICS)}")
 
     # tutti i calcoli prima di stampare: un errore non lascia mezzo report
     b = bilancio(dati, profilo, c)
     T = dati.get("esposizione_totale_desiderata")
     eq = equivalenza(T, b) if T is not None else None
     p = proiezione(dati, profilo, c, QUOTE_GLIDE, N_SIM, SEED)
-    z = None
+    settori, senza = [], []
     if comp is not None:
-        posizioni = dati.get("posizioni") or []
-        F_az_comp = sum(q["valore"] for q in posizioni
-                        if q["asset_class"] == "azionario" and chiave_composizione(q, comp) is not None)
-        z = sovrapposizione(posizioni, comp, settore, F_az_comp, b["HC_az"], PESI_MONDO)
+        settori, senza = sovrapposizione_nucleo(dati.get("posizioni") or [], comp, v, b, PESI_MONDO)
+    # la voce che decide l'avviso: il settore più sovrappesato rispetto al mercato mondiale (la prima se nessuna ha un rapporto)
+    con_rapporto = [z for z in settori if z["rapporto"] is not None]
+    settore = max(con_rapporto, key=lambda z: z["rapporto"]) if con_rapporto else (settori[0] if settori else None)
     sens = sensibilita(dati, profilo, c)
 
     print("=" * 74)
@@ -982,33 +1065,49 @@ def main():
     print("⚠️  Lente diagnostica, non consulenza: non modifica i target degli obiettivi né di it-rebalance.")
     if esempio:
         print("   (dati d'esempio: passa i tuoi con --dati FILE)")
-    print(f"   Profilo {profilo['nome']}, {persona['eta']} anni, pensione a {c['ETA_PENSIONE']}, "
-          f"netto {euro(persona.get('netto_annuo', 0))} l'anno")
+    if due:
+        print("   Nucleo di due redditi")
+        for x in v["persone"]:
+            print(f"   persona {x['n']}: profilo {x['profilo']['nome']}, {x['persona']['eta']} anni, pensione a "
+                  f"{x['eta_pensione']}, netto {euro(x['persona'].get('netto_annuo', 0))} l'anno")
+    else:
+        x = v["persone"][0]
+        print(f"   Profilo {x['profilo']['nome']}, {x['persona']['eta']} anni, pensione a {x['eta_pensione']}, "
+              f"netto {euro(x['persona'].get('netto_annuo', 0))} l'anno")
     for n in note:
         print(f"   ℹ️  {n}")
     stampa_bilancio(b, eq)
     stampa_proiezione(p)
-    if z is not None:
-        stampa_settore(z)
-    stampa_sensibilita(sens)
+    if settori:
+        stampa_settore(settori, senza, due)
+    stampa_sensibilita(sens, due)
     print("\nNon è consulenza: è una lente per ragionare sul rischio complessivo, non un'allocazione da adottare.")
 
     if args.json:
+        origini = origine if isinstance(origine, list) else [origine]
+
+        def profilo_usato(x):
+            return {**{k: val for k, val in x["profilo"].items() if k not in ("fonte", "natura")},
+                    "eta_pensione": x["eta_pensione"], "pensione_netta": x["pensione_netta"],
+                    "eta_fine": x["eta_fine"], "origine": origini[x["n"] - 1]}
+
         scrivi_json(args.json, {
-            "bilancio": {k: v for k, v in b.items()},
+            "bilancio": {k: val for k, val in b.items()},
             "esposizione_finanziaria": b["esposizione_finanziaria"],
             "esposizione_totale": b["esposizione_totale"],
             "equivalenza": eq,
             "proiezione": p["anni"],
             "eta_sorpasso": p["eta_sorpasso"],
             "stato_sorpasso": p["stato_sorpasso"],
-            "settore": z,
+            "settore": settore,
             "sensibilita": sens,
-            "profilo_usato": {**{k: v for k, v in profilo.items() if k not in ("fonte", "natura")},
-                              "eta_pensione": c["ETA_PENSIONE"], "pensione_netta": c["PENSIONE_NETTA"],
-                              "eta_fine": c["ETA_FINE"], "origine": origine},
+            "profilo_usato": profilo_usato(v["persone"][0]),
             # vero senza --dati: il JSON può circolare da solo, e il cruscotto anonimo rifiuta gli importi d'esempio
             "dati_esempio": esempio,
+            "n_persone": b["n_persone"],
+            "persone": [{**voce, "profilo_usato": profilo_usato(x)} for voce, x in zip(b["persone"], v["persone"])],
+            "settori": settori,
+            "eta_sorpasso_2": p["eta_sorpasso_2"],
         })
 
 

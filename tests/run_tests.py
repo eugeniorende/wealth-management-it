@@ -5321,8 +5321,8 @@ def _cu_come_persone(d):
     return d
 
 
-@test("O2 nucleo: `persone` con una persona dà lo stesso report e lo stesso JSON di `persona`")
-def t_o2_nucleo_una_persona():
+@test("O2 nucleo: `persone` con una persona dà lo stesso JSON di `persona`; l'esempio del nucleo gira")
+def t_o2_nucleo_ingresso():
     tmp = tempfile.mkdtemp()
     try:
         # due cartelle e lo stesso nome relativo per il JSON: il report stampa il percorso scritto, e deve coincidere
@@ -5339,6 +5339,12 @@ def t_o2_nucleo_una_persona():
         assert uscite[0] == uscite[1]
         ja, jb = (os.path.join(c, "cu.json") for c in cartelle)
         assert json.load(open(ja, encoding="utf-8")) == json.load(open(jb, encoding="utf-8"))
+        rc, so, se = _cu("--dati", asset("it-pianificazione-obiettivi", "esempio-capitale-umano-nucleo.json"), cwd=tmp)
+        assert rc == 0 and "persona 1" in so and "persona 2" in so, se
+        # età non intera di una delle due: arrotondata dicendo di chi
+        d = _cu_nucleo(); d["persone"][1]["eta"] = 38.6
+        rc, so, se = _cu("--dati", _scrivi_json(os.path.join(tmp, "eta.json"), d), cwd=tmp)
+        assert rc == 0 and "38,6" in so and "persona 2" in so
         # la vista interna è la stessa per le due forme
         m = carica_modulo(asset(*CU))
         c1 = {"R_F": 0.01, "NU_PENSIONE": 0.0075, "ETA_FINE": 90, "ETA_PENSIONE": 67, "PENSIONE_NETTA": 18000}
@@ -5375,7 +5381,8 @@ def t_o2_nucleo_una_persona():
         dn["persone"][1]["netto_anuo"] = 1
         dn["persone"][0]["pensione"]["eta_fnie"] = 1
         rc, so, se = _cu("--dati", _scrivi_json(os.path.join(tmp, "n.json"), dn), cwd=tmp)
-        assert rc == 1 and "ERRORE: due redditi" in se, se
+        assert rc == 0 and "38,6 (persona 2)" in so, se
+        assert "persone[0].pensione.eta_fnie" in so and "persone[1].netto_anuo" in so, so[:1500]
         assert m.chiavi_sconosciute(dn) == ["persone[0].pensione.eta_fnie", "persone[1].netto_anuo"], m.chiavi_sconosciute(dn)
         note = []
         assert m.eta_intera(38.6, "età", note, " (persona 2)") == 38 and "38,6 (persona 2)" in note[0], note
@@ -5555,9 +5562,128 @@ def t_o2_nucleo_correlazione():
         d = _cu_nucleo(); d["nucleo"] = {"correlazione_redditi": -0.99}
         rc, so, se = _cu("--dati", _scrivi_json(os.path.join(tmp, "c.json"), d), cwd=tmp)
         assert rc == 1 and "con questi due profili sta tra" in se and so == "", se
+        # valore com'è scritto, limiti con tre decimali: un valore appena fuori non si legge uguale al limite
+        assert "= -0,99:" in se and "tra -0,954 e 0,954" in se, se                 # ρ 0,3 e 0: ±√0,91
+        d["nucleo"] = {"correlazione_redditi": 0.9541}
+        rc, so, se = _cu("--dati", _scrivi_json(os.path.join(tmp, "c.json"), d), cwd=tmp)
+        assert rc == 1 and "= 0,9541:" in se and "tra -0,954 e 0,954" in se, se
         d = _cu_nucleo(); d["persone"][0]["override"]["rho"] = 1; d["nucleo"] = {"correlazione_redditi": 0.5}
         rc, so, se = _cu("--dati", _scrivi_json(os.path.join(tmp, "r.json"), d), cwd=tmp)
         assert rc == 1 and "ZeroDivisionError" not in se and "con questi due profili sta tra" in se
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test("O2 nucleo: sovrapposizione per settore distinto, stesso settore sommato, persona senza settore nel denominatore")
+def t_o2_nucleo_settori():
+    d = _cu_nucleo()
+    m, prof, c = _cu_calcola(d)
+    comp = {"IE00B4L5Y983": {"Information Technology": 0.25, "Financials": 0.15, "Health Care": 0.60}}
+    b = m.bilancio(d, prof, c)
+    A = 60000
+    HC_az = [x["HC_az"] for x in b["persone"]]
+    righe, senza = m.sovrapposizione_nucleo(d["posizioni"], comp, m.vista_nucleo(d, prof, c), b, m.PESI_MONDO)
+    assert [r["settore"] for r in righe] == ["Information Technology"] and senza == [2]      # il pubblico non ha settore
+    assert abs(righe[0]["esposizione_combinata"] - (A * 0.25 + HC_az[0]) / (A + sum(HC_az))) < 1e-12
+    d["persone"][1]["settore"] = "Financials"
+    righe, senza = m.sovrapposizione_nucleo(d["posizioni"], comp, m.vista_nucleo(d, prof, c), b, m.PESI_MONDO)
+    assert [(r["settore"], r["persone"]) for r in righe] == [("Information Technology", [1]), ("Financials", [2])] and senza == []
+    assert abs(righe[1]["esposizione_combinata"] - (A * 0.15 + HC_az[1]) / (A + sum(HC_az))) < 1e-12
+    d["persone"][1]["settore"] = "Information Technology"
+    righe, _ = m.sovrapposizione_nucleo(d["posizioni"], comp, m.vista_nucleo(d, prof, c), b, m.PESI_MONDO)
+    assert len(righe) == 1 and righe[0]["persone"] == [1, 2]
+    assert abs(righe[0]["esposizione_combinata"] - (A * 0.25 + sum(HC_az)) / (A + sum(HC_az))) < 1e-12
+    # due settori, il secondo più sovrappesato (Financials 15% / 16,6% contro IT 25% / 31,2%): il JSON porta in
+    # «settore» la voce che decide l'avviso, non la prima; il report ha una sezione per settore
+    tmp = tempfile.mkdtemp()
+    try:
+        d["persone"][1]["settore"] = "Financials"
+        csv_comp = os.path.join(tmp, "comp.csv")
+        open(csv_comp, "w", encoding="utf-8").write("strumento;settore;peso\nIE00B4L5Y983;Information Technology;25\n"
+                                                    "IE00B4L5Y983;Financials;15\nIE00B4L5Y983;Health Care;60\n")
+        out = os.path.join(tmp, "o.json")
+        rc, so, se = _cu("--dati", _scrivi_json(os.path.join(tmp, "d.json"), d), "--composizione", csv_comp, "--json", out, cwd=tmp)
+        assert rc == 0, se
+        j = json.load(open(out, encoding="utf-8"))
+        assert [z["settore"] for z in j["settori"]] == ["Information Technology", "Financials"]
+        assert j["settore"]["settore"] == "Financials" and j["settore"] == max(j["settori"], key=lambda z: z["rapporto"])
+        assert "(Information Technology), persona 1:" in so and "(Financials), persona 2:" in so and "Senza settore" not in so, so
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test("O2 nucleo: sensibilità per persona e «il reddito si ferma» uguale al bilancio ricalcolato; assente con una persona")
+def t_o2_nucleo_sensibilita():
+    d = _cu_nucleo()
+    m, prof, c = _cu_calcola(d)
+    righe = m.sensibilita(d, prof, c)
+    base = m.bilancio(d, prof, c)
+    assert {(r["parametro"], r["persona"]) for r in righe} == {(p, n) for p in ("s", "nu", "g", "p_u", "reddito_fermo") for n in (1, 2)} | {("r_f", None)}
+    assert len(righe) == 2 * 7 + 2 + 2
+    for n in (1, 2):
+        fermo = copy.deepcopy(d)
+        fermo["persone"][n - 1].update(netto_annuo=0, tfr_annuo=0, contributo_datore_fp=0)
+        atteso = m.bilancio(fermo, prof, c)
+        r = next(x for x in righe if x["parametro"] == "reddito_fermo" and x["persona"] == n)
+        assert abs(r["HC"] - atteso["HC"]) < 0.01 and abs(r["delta"] - (atteso["esposizione_totale"] - base["esposizione_totale"])) < 1e-12
+        assert abs(r["HC"] - base["persone"][2 - n]["HC"]) < 0.01                # resta il capitale umano dell'altra
+    gruppi = [(r["parametro"], r["persona"]) for r in righe]
+    assert all(gruppi.index(g) + gruppi.count(g) - 1 == len(gruppi) - 1 - gruppi[::-1].index(g) for g in set(gruppi))   # varianti vicine
+    # una persona già in pensione: la sua riga «il reddito si ferma» ha differenza zero
+    mista = copy.deepcopy(d); mista["persone"][1].update(netto_annuo=0, tfr_annuo=0, eta=70, eta_pensione=67)
+    mm, pm, cm = _cu_calcola(mista)
+    r = next(x for x in mm.sensibilita(mista, pm, cm) if x["parametro"] == "reddito_fermo" and x["persona"] == 2)
+    assert r["delta"] == 0
+    uno = _cu_esempio()
+    pr1 = m.profilo_effettivo(uno["persona"], m.carica_profili())
+    r1 = m.sensibilita(uno, pr1, {"R_F": 0.01, "NU_PENSIONE": 0.0075, "ETA_FINE": 90, "ETA_PENSIONE": 67, "PENSIONE_NETTA": 18000})
+    assert len(r1) == 9 and all(r["parametro"] != "reddito_fermo" for r in r1)
+
+
+@test("O2 nucleo: report e JSON dell'esempio del nucleo, con e senza composizione")
+def t_o2_nucleo_report():
+    tmp = tempfile.mkdtemp()
+    try:
+        N = asset("it-pianificazione-obiettivi", "esempio-capitale-umano-nucleo.json")
+        comp = os.path.join(tmp, "composizione.csv")
+        open(comp, "w", encoding="utf-8").write("strumento;settore;peso\nIE00B4L5Y983;Information Technology;25\n"
+                                                "IE00B4L5Y983;Financials;15\nIE00B4L5Y983;Health Care;60\n")
+        out = os.path.join(tmp, "o.json")
+        rc, so, se = _cu("--dati", N, "--composizione", comp, "--json", out, cwd=tmp)
+        assert rc == 0, se
+        for testo in ("Nucleo di due redditi", "persona 1: profilo privato_ciclico", "persona 2: profilo pubblico",
+                      "Fondo pensione (persona 2)", "il reddito si ferma", "nella realtà sarebbe più bassa",
+                      "Senza settore, fuori da questa diagnosi: persona 2", "non modifica i target"):
+            assert testo in so, testo
+        j = json.load(open(out, encoding="utf-8"))
+        assert j["n_persone"] == 2 and [p["persona"] for p in j["persone"]] == [1, 2]
+        assert j["persone"][1]["profilo_usato"]["nome"] == "pubblico" and j["profilo_usato"]["nome"] == "privato_ciclico"
+        assert len(j["settori"]) == 1 and j["settore"] == j["settori"][0] and "eta_2" in j["proiezione"][0]
+        assert all("persona" in r for r in j["sensibilita"]) and j["bilancio"]["n_persone"] == 2
+        # la proiezione con due persone: età «35/38» nella colonna e sorpasso con le età di tutte e due
+        proiezione = so.split("3. PROIEZIONE")[1].split("4. ")[0]
+        assert re.search(r"^\s+35/38\s+€", proiezione, re.M) and re.search(r"^\s+40/43\s+€", proiezione, re.M), proiezione
+        assert j["stato_sorpasso"] == "entro_la_proiezione", j["stato_sorpasso"]
+        assert (f"supera il capitale umano a {j['eta_sorpasso']} anni della persona 1 "
+                f"({j['eta_sorpasso_2']} della persona 2)") in proiezione, proiezione
+        assert j["eta_sorpasso_2"] == j["eta_sorpasso"] + 3
+        rc, so, se = _cu("--dati", N, "--json", out, cwd=tmp)
+        j = json.load(open(out, encoding="utf-8"))
+        assert rc == 0 and j["settori"] == [] and j["settore"] is None
+        # con --composizione e nessun settore nel nucleo: l'errore di oggi
+        d = _cu_nucleo(); d["persone"][0].pop("settore"); d["persone"][0]["profilo"] = "privato_stabile"
+        rc, so, se = _cu("--dati", _scrivi_json(os.path.join(tmp, "s.json"), d), "--composizione", comp, cwd=tmp)
+        assert rc == 1 and "settore" in se
+        # --set ETA_FINE vale per tutti; chiavi sconosciute dentro una persona segnalate
+        d = _cu_nucleo(); d["persone"][0]["etaa"] = 1
+        rc, so, se = _cu("--dati", _scrivi_json(os.path.join(tmp, "k.json"), d), "--set", "ETA_FINE=88", "--json", out, cwd=tmp)
+        assert rc == 0 and "persone[0].etaa" in so, se
+        assert [p["profilo_usato"]["eta_fine"] for p in json.load(open(out, encoding="utf-8"))["persone"]] == [88, 88]
+        # una persona: chiavi nuove con i valori di oggi
+        rc, so, se = _cu("--json", out, cwd=tmp)
+        j = json.load(open(out, encoding="utf-8"))
+        assert rc == 0 and j["n_persone"] == 1 and len(j["persone"]) == 1 and j["settori"] == [] and j["eta_sorpasso_2"] is None
+        assert "eta_2" not in j["proiezione"][0] and "Nucleo" not in so
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
