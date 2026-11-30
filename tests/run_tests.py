@@ -12,6 +12,7 @@ regressione di un bug reale), non l'output cosmetico. La suite protegge i
 refactor: se passa, la meccanica di calcolo non è cambiata.
 """
 
+import copy
 import csv
 import glob
 import importlib.util
@@ -5046,7 +5047,7 @@ def t_cu_errori():
             (lambda d: d["persona"].update(eta_pensione=30), "eta_pensione"),
             (lambda d: d["fondo_pensione"].update(quota_azionaria=60), "quota"),
             (lambda d: d.update(liquidita=-1), "negativ"),
-            (lambda d: d.update(persone=[d.pop("persona")]), "persona"),
+            (lambda d: d.update(persone=[d.pop("persona")]), "dentro ciascuna persona"),
             (lambda d: d["persona"].update(tfr_nel_fondo="sì"), "tfr_nel_fondo"),
         ]:
             rc, so, se = _cu("--dati", con(modifica), cwd=tmp)
@@ -5301,6 +5302,113 @@ def t_cu_report():
         rc, so, se = _cu("--dati", _scrivi_json(os.path.join(tmp, "r.json"), refuso), cwd=tmp)
         assert rc == 0 and "liquidta" in so and "persona.netto_anuo" in so, so[:1200]
         assert "_nota" not in so and "broker" not in so
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _cu_nucleo():
+    return json.load(open(asset("it-pianificazione-obiettivi", "esempio-capitale-umano-nucleo.json"), encoding="utf-8"))
+
+
+def _cu_come_persone(d):
+    """L'esempio di una persona riscritto nella forma `persone`: pensione, fondo e TFR dentro la persona."""
+    d = copy.deepcopy(d)
+    p = d.pop("persona")
+    for k in ("pensione", "fondo_pensione", "tfr_maturato_azienda"):
+        if k in d:
+            p[k] = d.pop(k)
+    d["persone"] = [p]
+    return d
+
+
+@test("O2 nucleo: `persone` con una persona dà lo stesso report e lo stesso JSON di `persona`")
+def t_o2_nucleo_una_persona():
+    tmp = tempfile.mkdtemp()
+    try:
+        # due cartelle e lo stesso nome relativo per il JSON: il report stampa il percorso scritto, e deve coincidere
+        cartelle = []
+        for nome, dati in (("a", _cu_esempio()), ("b", _cu_come_persone(_cu_esempio()))):
+            cartella = os.path.join(tmp, nome)
+            os.mkdir(cartella)
+            cartelle.append(cartella)
+            _scrivi_json(os.path.join(cartella, "dati.json"), dati)
+        uscite = []
+        for cartella in cartelle:
+            rc, so, se = _cu("--dati", "dati.json", "--json", "cu.json", cwd=cartella); assert rc == 0, se
+            uscite.append(so)
+        assert uscite[0] == uscite[1]
+        ja, jb = (os.path.join(c, "cu.json") for c in cartelle)
+        assert json.load(open(ja, encoding="utf-8")) == json.load(open(jb, encoding="utf-8"))
+        # la vista interna è la stessa per le due forme
+        m = carica_modulo(asset(*CU))
+        c1 = {"R_F": 0.01, "NU_PENSIONE": 0.0075, "ETA_FINE": 90, "ETA_PENSIONE": 67, "PENSIONE_NETTA": 18000}
+        d1 = _cu_esempio()
+        pr = m.profilo_effettivo(d1["persona"], m.carica_profili())
+        v1 = m.vista_nucleo(d1, pr, c1)
+        d2 = _cu_come_persone(_cu_esempio())
+        v2 = m.vista_nucleo(d2, [pr], {"R_F": 0.01, "NU_PENSIONE": 0.0075, "persone": [
+            {"ETA_PENSIONE": 67, "PENSIONE_NETTA": 18000, "ETA_FINE": 90}]})
+        assert set(v1) == {"persone", "R_F", "NU_PENSIONE", "correlazione"}
+        assert v1["persone"][0]["n"] == 1 and v1["persone"][0]["persona"] is d1["persona"]
+        assert v1["persone"][0]["fondo"] == {"valore": 15000, "quota_azionaria": 0.6} and v1["persone"][0]["tfr"] == 8000
+        assert (v1["persone"][0]["eta_pensione"], v1["persone"][0]["pensione_netta"], v1["persone"][0]["eta_fine"]) == (67, 18000, 90)
+        assert v1["correlazione"] is None and v1["R_F"] == 0.01 and v1["NU_PENSIONE"] == 0.0075
+        assert set(v1["persone"][0]) == {"n", "persona", "profilo", "eta_pensione", "pensione_netta", "eta_fine", "fondo", "tfr"}
+        for k in ("n", "profilo", "eta_pensione", "pensione_netta", "eta_fine", "fondo", "tfr"):
+            assert v1["persone"][0][k] == v2["persone"][0][k], k
+        # due persone: ciascuna con le sue costanti, il suo fondo e il suo TFR; la correlazione dal nucleo
+        dn = _cu_nucleo()
+        dn["nucleo"] = {"correlazione_redditi": 0.3}
+        profili = [m.profilo_effettivo(p, m.carica_profili()) for p in dn["persone"]]
+        vn = m.vista_nucleo(dn, profili, {"R_F": 0.02, "NU_PENSIONE": 0.01, "persone": [
+            {"ETA_PENSIONE": 67, "PENSIONE_NETTA": 18000, "ETA_FINE": 90},
+            {"ETA_PENSIONE": 65, "PENSIONE_NETTA": 17000, "ETA_FINE": 88}]})
+        assert [p["n"] for p in vn["persone"]] == [1, 2] and vn["correlazione"] == 0.3 and vn["R_F"] == 0.02
+        assert [p["eta_pensione"] for p in vn["persone"]] == [67, 65] and [p["eta_fine"] for p in vn["persone"]] == [90, 88]
+        assert [p["pensione_netta"] for p in vn["persone"]] == [18000, 17000]
+        assert [p["fondo"]["valore"] for p in vn["persone"]] == [15000, 6000]
+        assert [p["fondo"]["quota_azionaria"] for p in vn["persone"]] == [0.6, 0.3] and [p["tfr"] for p in vn["persone"]] == [8000, 0]
+        assert vn["persone"][1]["profilo"]["nome"] == "pubblico"
+        # età non intera di una delle due, chiavi sconosciute con l'indice: dicono di chi
+        dn = _cu_nucleo()
+        dn["persone"][1]["eta"] = 38.6
+        dn["persone"][1]["netto_anuo"] = 1
+        dn["persone"][0]["pensione"]["eta_fnie"] = 1
+        rc, so, se = _cu("--dati", _scrivi_json(os.path.join(tmp, "n.json"), dn), cwd=tmp)
+        assert rc == 1 and "ERRORE: due redditi" in se, se
+        assert m.chiavi_sconosciute(dn) == ["persone[0].pensione.eta_fnie", "persone[1].netto_anuo"], m.chiavi_sconosciute(dn)
+        note = []
+        assert m.eta_intera(38.6, "età", note, " (persona 2)") == 38 and "38,6 (persona 2)" in note[0], note
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test("O2 nucleo: ingressi incoerenti respinti con rc 1 e il messaggio che dice dove correggere")
+def t_o2_nucleo_errori():
+    tmp = tempfile.mkdtemp()
+    try:
+        def prova(d, atteso, *args):
+            rc, so, se = _cu("--dati", _scrivi_json(os.path.join(tmp, "d.json"), d), *args, cwd=tmp)
+            assert rc == 1 and se.lstrip().startswith("ERRORE:") and atteso in se, (atteso, rc, se[-300:])
+        n = _cu_nucleo
+        d = n(); d["persona"] = d["persone"][0]; prova(d, "insieme")
+        d = n(); d["persone"] = []; prova(d, "una o due")
+        d = n(); d["persone"] = d["persone"] * 2; prova(d, "una o due")
+        for chiave, valore in (("pensione", {"netta_annua": 1}), ("fondo_pensione", {"valore": 1}), ("tfr_maturato_azienda", 1)):
+            d = n(); d[chiave] = valore; prova(d, "dentro ciascuna persona")
+        d = _cu_esempio(); d["persone"] = [d.pop("persona")]; prova(d, "dentro ciascuna persona")   # il JSON vecchio trasformato a mano
+        prova(n(), "dentro ciascuna persona", "--set", "ETA_PENSIONE=67")
+        prova(n(), "dentro ciascuna persona", "--set", "PENSIONE_NETTA=18000")
+        d = n(); del d["persone"][1]["eta_pensione"]; prova(d, "persone[1].eta_pensione")
+        d = n(); del d["persone"][1]["pensione"]; prova(d, "persone[1].pensione.netta_annua")
+        d = n(); d["persone"] = d["persone"] + d["persone"][:1]; prova(d, "una o due")
+        d = n(); d["persone"][1]["eta"] = 95; prova(d, "persone[1].eta (95)")
+        prova(n(), "dentro ciascuna persona", "--from", _scrivi_json(os.path.join(tmp, "da.json"), {"eta_pensionamento": 67}))
+        prova(n(), "dentro ciascuna persona", "--from", _scrivi_json(os.path.join(tmp, "da.json"), {"netto_pensione_inps": 18000}))
+        d = n(); d["persone"][1]["fondo_pensione"]["quota_azionaria"] = 60; prova(d, "persone[1].fondo_pensione.quota_azionaria")
+        d = n(); d["nucleo"] = {"correlazione_redditi": 1.5}; prova(d, "tra -1 e 1")
+        d = n(); d["persone"] = d["persone"][:1]; d["nucleo"] = {"correlazione_redditi": 0.3}; prova(d, "due persone")
+        d = _cu_esempio(); d["nucleo"] = {"correlazione_redditi": 0.3}; prova(d, "due persone")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
