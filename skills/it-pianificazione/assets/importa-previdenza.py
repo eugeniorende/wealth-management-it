@@ -83,6 +83,48 @@ TASSO_CAP_DEFAULT = 1.000
 # e non entrano nel montante.
 INIZIO_CONTRIBUTIVO = 1996
 
+# Variazione percentuale della media annua dell'indice FOI senza tabacchi (prezzi al consumo per le
+# famiglie di operai e impiegati), 3,9 = +3,9%. È l'indice delle rivalutazioni di legge e quello con
+# cui si rivaluta il massimale. Servono le variazioni e non i coefficienti di rivalutazione ISTAT:
+# i coefficienti cambiano tutti ogni gennaio, quando cambia l'anno di riferimento; le variazioni non
+# si rivedono e se ne aggiunge una l'anno (arrotondate a un decimale: su dieci anni l'errore
+# accumulato sta sotto lo 0,2%).
+# Fonte: ISTAT, tavola «FOI(nt) 3.3» del servizio Rivaluta (https://rivaluta.istat.it, tavole, media
+# annua), letti il 30/11/2026 — Verificato: 2026-11.
+# Il valore della media dell'anno X esce a metà gennaio di X+1, con il dato definitivo di dicembre
+# (2025: comunicato del 16/01/2026, +1,4%): ogni gennaio si aggiunge una riga.
+VARIAZIONE_PREZZI = {
+    1996: 3.9, 1997: 1.7, 1998: 1.8, 1999: 1.6, 2000: 2.6, 2001: 2.7, 2002: 2.4, 2003: 2.5,
+    2004: 2.0, 2005: 1.7, 2006: 2.0, 2007: 1.7, 2008: 3.2, 2009: 0.7, 2010: 1.6, 2011: 2.7,
+    2012: 3.0, 2013: 1.1, 2014: 0.2, 2015: -0.1, 2016: -0.1, 2017: 1.1, 2018: 1.1, 2019: 0.5,
+    2020: -0.3, 2021: 1.9, 2022: 8.1, 2023: 5.4, 2024: 0.8, 2025: 1.4,
+}
+
+# Massimale contributivo del 1996: 132 milioni di lire (L. 335/1995 art. 2 c. 18), convertiti a
+# 1936,27 lire per euro = 68.172,31. La legge lo rivaluta ogni anno con lo stesso indice FOI e lo
+# lascia fermo dopo una variazione negativa: massimale(X) = massimale(X-1) × (1 + max(var(X-1), 0)).
+# Controllato il 30/11/2026 sui valori delle circolari INPS 1997-2026: scarto massimo 0,0013%.
+MASSIMALE_1996 = 132_000_000 / 1936.27
+
+
+def livello_prezzi():
+    """Livello dei prezzi per anno: prodotto cumulato delle variazioni dal 1996 (1996 = 1 + var 1996)."""
+    livello, fattore = {}, 1.0
+    for anno in sorted(VARIAZIONE_PREZZI):
+        fattore *= 1 + VARIAZIONE_PREZZI[anno] / 100
+        livello[anno] = fattore
+    return livello
+
+
+def massimale(anno):
+    """Massimale contributivo dell'anno, ricavato dal valore del 1996; None fuori dalla tabella (1996..ultimo anno + 1)."""
+    if not INIZIO_CONTRIBUTIVO <= anno <= max(VARIAZIONE_PREZZI) + 1:
+        return None
+    valore = MASSIMALE_1996
+    for a in range(INIZIO_CONTRIBUTIVO, anno):
+        valore *= 1 + max(VARIAZIONE_PREZZI[a], 0) / 100
+    return valore
+
 # Stima euristica della quota azionaria di un comparto dal suo nome (keyword → % azioni).
 # Prima corrispondenza vince: le keyword SPECIFICHE precedono le generiche
 # ("obbligazionar" prima di "azionar", che ne è una sottostringa).

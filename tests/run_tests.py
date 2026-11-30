@@ -827,6 +827,32 @@ def t_tassi_capitalizzazione():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+@test("O2 volatilità: tabella dei prezzi FOI 1996-2025 senza buchi, con fonte e marcatore")
+def t_o2_prezzi():
+    m = carica_modulo(asset("it-pianificazione", "importa-previdenza.py"))
+    v = m.VARIAZIONE_PREZZI
+    assert sorted(v) == list(range(1996, max(v) + 1)) and max(v) >= 2025
+    assert (v[1996], v[2015], v[2022], v[2023], v[2025]) == (3.9, -0.1, 8.1, 5.4, 1.4)
+    liv = m.livello_prezzi()
+    assert abs(liv[1996] - 1.039) < 1e-12 and abs(liv[1997] / liv[1996] - 1.017) < 1e-12
+    sorgente = open(asset("it-pianificazione", "importa-previdenza.py"), encoding="utf-8").read()
+    commento = sorgente.split("VARIAZIONE_PREZZI = {")[0][-700:]
+    assert "FOI" in commento and "rivaluta.istat.it" in commento and re.search(r"Verificato: \d{4}-\d{2}", commento)
+
+
+@test("O2 volatilità: massimale ricavato dal valore di legge del 1996, uguale alle circolari INPS e alle costanti degli altri script")
+def t_o2_massimale():
+    m = carica_modulo(asset("it-pianificazione", "importa-previdenza.py"))
+    assert abs(m.massimale(1996) - 68172.31) < 0.01
+    for anno, circolare in ((2010, 92147), (2016, 100324), (2017, 100324), (2023, 113520)):   # 2016-2017: fermo dopo due variazioni negative
+        assert abs(m.massimale(anno) - circolare) < 2, (anno, m.massimale(anno))
+    assert m.massimale(1995) is None and m.massimale(max(m.VARIAZIONE_PREZZI) + 2) is None
+    ultimo = max(m.VARIAZIONE_PREZZI) + 1
+    for script in ("proiezione-inps.py", "netto-pensione.py"):
+        costante = _modulo_previdenza(script).MASSIMALE_CONTRIBUTIVO
+        assert abs(m.massimale(ultimo) - costante) < 2, (script, ultimo, m.massimale(ultimo), costante)
+
+
 @test("importa-previdenza: con --anonimo non stampa intestatario né data di nascita")
 def t_importa_anonimo():
     # Pre-pubblicazione, privacy: tutto ciò che lo script stampa entra nel contesto del modello.
