@@ -1,6 +1,6 @@
 # Ondata 2 — capitale umano, il modello: volatilità personale e secondo reddito (design)
 
-Stato: spec da approvare, 30/11/2026. È la spec dell'ondata 2 del programma di completamento (`2026-11-14-completamento-roadmap-design.md`, §5 e §8), che ne fissa l'impianto e lascia a questa ciò che resta da chiudere. Le due voci entrano nella 0.14.0, insieme all'ondata 3.
+Stato: spec da approvare, 30/11/2026; già letta da un revisore contro il repository, con le sue osservazioni integrate (§4.1, §6.5, §6.8). È la spec dell'ondata 2 del programma di completamento (`2026-11-14-completamento-roadmap-design.md`, §5 e §8), che ne fissa l'impianto e lascia a questa ciò che resta da chiudere. Le due voci entrano nella 0.14.0, insieme all'ondata 3.
 
 > ⚠️ Come il resto del plugin: strumento di pianificazione personale, non consulenza finanziaria, fiscale o previdenziale.
 
@@ -14,13 +14,13 @@ Il proprietario vuole chiuse le voci aperte della ROADMAP. L'ondata 2 ne chiude 
 Due fatti trovati nel codice orientano il lavoro:
 
 - `sigma_h` entra **solo** nella fascia P10-P90 della proiezione (diagnosi 3). Bilancio, esposizione e sensibilità non la leggono. Lo stesso vale per la correlazione tra due redditi: con la quota azionaria esplicita per profilo (decisione D7 di T15) due capitali umani si sommano, e la correlazione muove soltanto la fascia.
-- Il modello applica `sigma_h` come uno shock che si accumula ogni anno (`h_sim *= exp(ln(1+g) + sigma_h·z)`): è la volatilità della parte **permanente** delle variazioni. Le variazioni annue di un estratto contengono anche la parte che rientra (premi, straordinari). Messa grezza nel modello, la volatilità osservata allarga troppo la fascia.
+- Il modello applica `sigma_h` come uno shock che si accumula ogni anno (`h_sim *= exp(ln(1+g) + sigma_h·z)`): è la volatilità della parte **permanente** delle variazioni. Le variazioni annue di un estratto contengono anche la parte che rientra (premi, straordinari). Messa grezza nel modello, la volatilità osservata allarga troppo la fascia. E la parte permanente, da sola, non si ricava dall'estratto di una persona (§4.1).
 
 ## 2. Obiettivi, non obiettivi, anti-obiettivi
 
 **Obiettivi**
 
-1. `importa-previdenza.py` stampa e scrive nel JSON la volatilità osservata e la sua parte permanente, con l'intervallo della stima, o dice che non si può stimare.
+1. `importa-previdenza.py` stampa e scrive nel JSON la volatilità osservata e un'indicazione per `sigma_h`, con l'intervallo della stima, o dice che non si può stimare.
 2. `capitale-umano.py` accetta `persone` (una o due) e produce le cinque diagnosi sul nucleo, con una riga di sensibilità «il reddito si ferma» per ciascuna persona.
 3. Il cruscotto e `it-revisione` leggono il JSON del nucleo senza cambiare la forma del bundle.
 4. Ogni numero nuovo è fissato da un test, e i test cadono sotto mutazione.
@@ -54,13 +54,25 @@ Due fatti trovati nel codice orientano il lavoro:
 
 ### 4.1 Volatilità personale (2.1)
 
-| | Cosa fa | Pro | Contro |
-|---|---|---|---|
-| A | Deviazione standard delle variazioni reali annue | Semplice, si spiega in una riga | Conta anche la parte che rientra: nel modello, che accumula lo shock, un 6% osservato su 30 anni dà circa ±33% |
-| B | Solo la parte permanente, dalle variazioni a più anni di distanza (Carroll e Samwick 1997) | È la grandezza che il modello usa | Con 10-15 anni l'errore è largo; un numero solo sembra più preciso di quanto è |
-| **C** | Tutte e due: l'osservata come tetto, la permanente come indicazione con il suo intervallo; se la permanente non si stima, nessuna indicazione | Dice ciò che si sa e quanto poco | Un po' più di codice e di testo di B |
+| | Cosa fa | Esito |
+|---|---|---|
+| A | Deviazione standard delle variazioni reali annue, usata così | Scartato: conta anche la parte che rientra. Nel modello, che accumula lo shock, un 6% osservato su 30 anni dà circa ±33% |
+| B | Solo la parte permanente, dalle variazioni a più anni di distanza (Carroll e Samwick 1997) | Scartato con C |
+| C | L'osservata come tetto e la parte permanente stimata sulla persona, con il suo intervallo | Scelto il 30/11/2026 e poi **ritirato** lo stesso giorno, dopo la prova qui sotto |
+| **D** | La volatilità osservata della persona, moltiplicata per la quota permanente media della letteratura | **Scelto** (proprietario, 30/11/2026) |
+| E | Solo l'osservata, nessuna indicazione | Scartato: chiude la voce senza dare nulla da usare |
 
-**Scelto: C** (proprietario, 30/11/2026, su consiglio del progettista).
+**La prova che ha ritirato C.** Il revisore ha simulato lo stimatore della prima stesura, e il progettista l'ha ripetuta con altri due metodi: persone con parte permanente vera del 3,1% e osservata vera del 6,7%, migliaia di ripetizioni, P10-P90 della stima.
+
+| Anni validi | Stima a più anni di distanza, crescita tolta con una retta | Massima verosimiglianza | Osservata × 0,45 |
+|---|---|---|---|
+| 14 | 0–2,6%, nulla nel 50% dei casi | 0–4,3%, nulla nel 32% | 2,2–3,9% |
+| 20 | 0–2,5%, nulla nel 44% | 0–4,2%, nulla nel 20% | 2,3–3,7% |
+| 30 | 0–3,4%, nulla nel 25% | 0,5–4,1%, nulla nell'8% | 2,5–3,6% |
+
+Trent'anni sono il massimo che l'estratto può dare, e la parte permanente di una persona resta indistinguibile da zero. Carroll e Samwick lo scrivono: la stima di una singola famiglia ha un errore «enorme», e usano le medie di gruppo. D fa lo stesso: prende dall'estratto ciò che l'estratto misura bene (la scala delle variazioni) e dalla letteratura ciò che non può misurare (quanta parte resta).
+
+Il limite di D, accettato: chi ha una ripartizione diversa dalla media non la vede. Con un 5% permanente vero e poca parte transitoria l'indicazione resta intorno al 3%.
 
 ### 4.2 Secondo reddito (2.2)
 
@@ -117,52 +129,40 @@ Controllato il 30/11/2026 su tutti i trent'anni contro i valori delle circolari 
 
 ### 5.4 La stima
 
-Sia `y_t = ln(retribuzione_t / indice_t)` per gli anni validi.
+Sia `y_t = ln(retribuzione_t / prezzi_t)` per gli anni validi, con `prezzi_t` il livello ricavato concatenando le variazioni del §5.2.
 
-**Volatilità osservata.** Deviazione standard campionaria delle differenze `y_{t+1} − y_t` sulle coppie di anni validi consecutivi. Serve un minimo di 5 coppie (`MIN_COPPIE_OSSERVATA`).
+**Volatilità osservata.** Deviazione standard campionaria (divisore `m − 1`) delle differenze `y_{t+1} − y_t` sulle `m` coppie di anni validi consecutivi. La media delle differenze, cioè la crescita, esce da sé. Servono almeno 8 coppie (`MIN_COPPIE = 8`); sotto, la volatilità **non è stimabile**, lo script lo dice e non dà indicazioni.
 
-**Parte permanente e parte transitoria.** Con uno shock permanente di varianza `σ_p²` e uno transitorio di varianza `σ_e²`, la differenza a `d` anni, tolta la crescita attesa, ha varianza
+**Indicazione per `sigma_h`.** Con uno shock permanente di varianza `σ_p²` e uno transitorio di varianza `σ_e²`, la variazione annua ha varianza `σ_p² + 2·σ_e²` (Carroll e Samwick 1997, sezione III, con `d = 1`). La quota permanente di quella varianza si prende dalla letteratura:
 
 ```
-Var(y_{t+d} − y_t) = d·σ_p² + 2·σ_e²
+QUOTA_PERMANENTE = 0,20
+sigma_h_indicata = volatilità osservata × √QUOTA_PERMANENTE        (× 0,447)
 ```
 
-(Carroll e Samwick 1997). Passi:
+`QUOTA_PERMANENTE` è una costante di scenario, sovrascrivibile con `--set`, con fonte e marcatore. Viene dalla tabella 1 di Carroll e Samwick, campione intero: varianza permanente 0,0217, transitoria 0,0440, quindi 0,0217 / (0,0217 + 2 × 0,0440) = 19,8%. Le fonti italiane lette danno valori tra il 14% e il 20% (appendice C, da rileggere prima di citarle): il 20% sta nella parte alta, cioè dalla parte della fascia più larga.
 
-1. crescita attesa `ḡ`: pendenza della retta dei minimi quadrati di `y_t` sugli anni validi;
-2. per ogni coppia di anni validi a distanza `d`, con `D_MIN ≤ d ≤ D_MAX`: `r = y_{t+d} − y_t − d·ḡ`;
-3. minimi quadrati non negativi di `r²` su `d` e sulla costante 2, senza intercetta: i due coefficienti sono `σ_p²` e `σ_e²`;
-4. `sigma_h_permanente = √σ_p²`, limitata in alto dalla volatilità osservata.
-
-`D_MIN = 3`, come nell'articolo: se lo shock transitorio si trascina fino a due anni, la relazione vale solo per distanze maggiori. `D_MAX = max(5, min(10, n/2))` con `n` anni validi. Servono almeno 10 anni validi (`MIN_ANNI_PERMANENTE`).
-
-Tre differenze dall'articolo, da dichiarare nella reference:
-
-- Carroll e Samwick stimano su 1.325 famiglie e usano le medie di gruppo, perché la stima di una sola famiglia (sette osservazioni) ha un errore «enorme». Qui la persona è una: per questo servono almeno dieci anni, la stima esce con il suo intervallo e resta un'indicazione.
-- Nell'articolo nulla impedisce varianze negative. Qui i minimi quadrati sono non negativi, e una parte permanente nulla si dichiara non stimabile.
-- L'articolo toglie la crescita attesa con una regressione su età, professione e istruzione di tutto il campione. Con una persona resta solo la sua tendenza lineare.
-
-Se `σ_p²` esce zero o gli anni non bastano, la parte permanente **non è stimabile**: lo script lo dice e non dà indicazioni.
-
-**Intervallo della stima.** Bootstrap parametrico: `N_SIM_STIMA = 2000` serie simulate con le `σ_p` e `σ_e` stimate, shock normali, gli stessi anni validi della persona, seme fisso (`SEED = 42`, generatore della libreria standard); su ognuna si ripete la stima. Si riportano il 10° e il 90° percentile di `sigma_h_permanente` e la quota di simulazioni in cui non era stimabile (contate a zero).
+**Intervallo della stima.** Bootstrap parametrico: `N_SIM_STIMA = 2000` serie simulate con le due varianze che l'osservata e la quota implicano, shock normali, gli stessi anni validi della persona, seme fisso (`SEED = 42`, generatore della libreria standard); su ognuna si ripete la stima. Si riportano il 10° e il 90° percentile dell'indicazione. L'intervallo dice l'errore di campionamento dell'osservata, **non** l'incertezza sulla quota: il report lo scrive.
 
 ### 5.5 Output
 
-Una sezione nuova nel report, dopo il montante:
+Una sezione nuova nel report, dopo il montante (numeri d'esempio):
 
 ```
-VOLATILITÀ DEL REDDITO (indicazione, dalle retribuzioni reali di 14 anni pieni)
-  Variazioni annue osservate:        6,2%   (tetto: contiene premi e oscillazioni che rientrano)
-  Parte permanente:                  3,1%   tra 1,4% e 4,6% (P10-P90 della stima)
-  Parte transitoria:                 4,2%
+VOLATILITÀ DEL REDDITO (indicazione, da 13 variazioni annue reali)
+  Variazioni annue osservate:   6,2%
+  Indicazione per sigma_h:      2,8%   tra 2,0% e 3,6% (P10-P90 della stima)
   Anni esclusi: 2 parziali, 1 al massimale
-  ⚠ È un'indicazione: la lente del capitale umano usa il valore del profilo. Per usare questa,
-    scrivi la parte permanente in persona.override.sigma_h. Muove solo la fascia della proiezione.
+  ⚠ L'indicazione è la parte delle variazioni che resta: si assume che sia il 20% della loro
+    varianza, la media misurata sulle famiglie (Carroll e Samwick 1997), non la tua. L'intervallo
+    non conta questa ipotesi.
+  ⚠ La lente del capitale umano usa il valore del profilo. Per usare questa, scrivila in
+    persona.override.sigma_h. Muove solo la fascia della proiezione.
 ```
 
-Tra i «parametri pronti», solo se la parte permanente è stimabile: `per capitale-umano.py: override.sigma_h = 0.031`.
+Tra i «parametri pronti», solo se la volatilità è stimabile: `per capitale-umano.py: override.sigma_h = 0.028`.
 
-Nel JSON, sempre presenti (a `null` se non stimabili): `sigma_h_osservata`, `sigma_h_permanente`, `sigma_h_p10`, `sigma_h_p90`, `sigma_h_transitoria`, `sigma_h_anni`. Nessuno script a valle le legge da solo. Il cruscotto continua a riconoscere e saltare questo JSON.
+Nel JSON, sempre presenti (a `null` se non stimabili): `sigma_h_osservata`, `sigma_h_indicata`, `sigma_h_p10`, `sigma_h_p90`, `sigma_h_coppie`, e `quota_permanente` con il valore usato. Nessuno script a valle le legge da solo. Il cruscotto continua a riconoscere e saltare questo JSON.
 
 Con `--anonimo` la sezione si stampa come le altre: non porta nomi né date.
 
@@ -170,11 +170,11 @@ Con `--anonimo` la sezione si stampa come le altre: non porta nomi né date.
 
 Da scrivere nella docstring («onestà metodologica») e nella reference:
 
+- **La ripartizione è quella media.** Quanta parte delle variazioni resta e quanta rientra non si ricava da un solo estratto (§4.1): chi ha un reddito con pochi premi e scatti che restano ha una parte permanente più alta dell'indicazione, chi ha molti premi più bassa.
 - **Lordo, non netto.** L'estratto dà l'imponibile lordo; la lente lavora sul netto. Con l'imposta progressiva il netto varia un po' meno del lordo: l'indicazione è leggermente per eccesso.
 - **Part-time.** Il passaggio a part-time con 52 settimane utili è una variazione vera del reddito ed entra nella stima.
-- **Cambi di lavoro.** Due datori nello stesso anno si sommano. Un cambio con un periodo scoperto rende l'anno parziale: esce dalla stima, e le differenze lo scavalcano.
-- **Contribuzione figurativa** (malattia, maternità, cassa integrazione): entra con la retribuzione che l'estratto riporta.
-- **Profilo d'età.** Si toglie una crescita lineare: la curvatura della carriera finisce in parte nella stima.
+- **Cambi di lavoro.** Due datori nello stesso anno si sommano. Un cambio con un periodo scoperto rende l'anno parziale: esce dalla stima insieme alle due variazioni che lo toccano.
+- **Contribuzione figurativa** (malattia, maternità, cassa integrazione): entra con la retribuzione che l'estratto riporta, salvo l'anno anomalo del §5.1.
 - **Passato, non futuro.** Chi ha cambiato lavoro o settore ha una storia che non descrive il reddito che lo aspetta.
 
 ## 6. Voce 2.2: secondo reddito del nucleo
@@ -283,11 +283,11 @@ Prima del codice, nel runner unico (`tests/run_tests.py`), con il conteggio del 
 
 **2.1**
 
-- Una fixture sintetica nuova (estratto INPS con una ventina di anni, costruita a mano) con i quattro numeri della stima fissati.
-- Recupero: su una serie lunga generata con `σ_p` e `σ_e` note, la stima cade vicino al vero (tolleranza dichiarata).
-- Anni scartati: parziale, al massimale (e non scartato per chi ha contributi prima del 1996), senza indice, anno corrente.
-- Non stimabile: meno di 10 anni validi; serie con sole variazioni transitorie. JSON con i `null`, nessuna riga tra i parametri pronti.
-- Anno anomalo (sotto il 20% della mediana) scartato e contato.
+- Una fixture sintetica nuova (estratto INPS con una ventina di anni, costruita a mano) con osservata, indicazione e intervallo fissati, e l'osservata ricalcolata a mano nel test.
+- Recupero: su una serie lunga generata con quota permanente del 20% l'indicazione cade vicino alla parte permanente vera (tolleranza dichiarata). Su una generata con una quota diversa l'indicazione è l'osservata per 0,447 e **non** la parte vera: il test fissa il limite dichiarato.
+- `--set QUOTA_PERMANENTE` cambia l'indicazione e non l'osservata; valori fuori da (0, 1] sono un errore.
+- Anni scartati: parziale, al massimale (e non scartato per chi ha contributi prima del 1996), senza indice, anno corrente, anomalo (sotto il 20% della mediana); un anno scartato in mezzo toglie due coppie.
+- Non stimabile: meno di 8 coppie. JSON con i `null`, nessuna riga tra i parametri pronti.
 - Tabella dei prezzi senza buchi dal 1996. Massimale ricavato: uguale, entro 2 euro, alla costante `MASSIMALE_CONTRIBUTIVO` di `proiezione-inps.py` e `netto-pensione.py` per l'anno dopo l'ultimo della tabella, e ai valori delle circolari di tre anni (2010, 2017 dopo due variazioni negative, 2023). Le due costanti e la tabella si aggiornano insieme a inizio anno: se una resta indietro il test lo dice.
 - I due file di estratto esistenti danno il report di oggi più la sezione nuova «non stimabile».
 
@@ -304,11 +304,11 @@ Prima del codice, nel runner unico (`tests/run_tests.py`), con il conteggio del 
 - Errori del §6.1, uno per uno. Il test di oggi che pretende il rifiuto di `persone` cambia di conseguenza.
 - Cruscotto: `n_persone` nel bundle e classificato; JSON senza `n_persone` letto come 1; confronto con `n_persone` diverso; pagina con due persone nel browser (Playwright), normale e anonimizzata.
 
-Mutazioni minime da provare: il secondo generatore tolto, la proporzione del risparmio, `D_MIN`, il segno della crescita attesa, la soglia del massimale, il `max(…, 0)` nella rivalutazione del massimale, il limite al tetto dell'osservata.
+Mutazioni minime da provare: il secondo generatore tolto, la proporzione del risparmio, la radice sulla quota permanente, il divisore della deviazione standard, le coppie non consecutive contate come consecutive, la soglia del massimale, il `max(…, 0)` nella rivalutazione del massimale.
 
 ## 8. Documentazione e file trasversali
 
-- `references/capitale-umano.md`: lo schema con `persone`, un paragrafo sul nucleo, la correlazione tra i redditi, la sezione sulla volatilità personale (cos'è, quando usarla, che muove solo la fascia), i limiti aggiornati (cade «un solo reddito»), la bibliografia con Carroll e Samwick.
+- `references/capitale-umano.md`: lo schema con `persone`, un paragrafo sul nucleo, la correlazione tra i redditi, la sezione sulla volatilità personale (cos'è, l'ipotesi sulla quota permanente, quando usarla, che muove solo la fascia), i limiti aggiornati (cade «un solo reddito»), la bibliografia con Carroll e Samwick.
 - `it-pianificazione-obiettivi/SKILL.md` Step 8 e l'elenco dei file; `commands/capitale-umano.md`; `it-pianificazione/SKILL.md` e la reference previdenziale dove parlano dell'importatore; `it-revisione/SKILL.md` (§6.8).
 - README: tabella strumenti ↔ test, conteggio, tabella della freshness rigenerata, calendario (variazione media annua del FOI a metà gennaio, in `importa-previdenza.py`).
 - `CHANGELOG.md` «Non rilasciato», con gli output cambiati: nessuno per `persona`; la sezione nuova nel report dell'importatore; le chiavi aggiunte ai due JSON.
@@ -333,7 +333,7 @@ Nomi delle funzioni interne e testo esatto dei messaggi; l'impaginazione della s
 
 ## 12. Limiti dichiarati
 
-- La stima della volatilità ha un errore largo anche con vent'anni di estratto, e descrive il passato (§5.6).
+- L'indicazione sulla volatilità prende dalla persona la scala delle variazioni e dalla letteratura la parte che resta: non è una misura personale della parte permanente, e descrive il passato (§5.6).
 - Il nucleo è un patrimonio solo: la lente non guarda il regime patrimoniale dei coniugi né di chi sono le posizioni.
 - La correlazione tra i due redditi è un giudizio dell'utente e muove solo la fascia.
 - «Il reddito si ferma» lascia ferma la pensione di chi si ferma e non conta la NASpI.
@@ -343,15 +343,15 @@ Nomi delle funzioni interne e testo esatto dei messaggi; l'impaginazione della s
 
 ## 13. Scelte del progettista, da controllare
 
-Il proprietario ha deciso: la somma con la riga «il reddito si ferma» (non una sesta diagnosi), l'approccio C per la volatilità, la forma del bundle invariata. Il resto è del progettista.
+Il proprietario ha deciso: la somma con la riga «il reddito si ferma» (non una sesta diagnosi), l'approccio D per la volatilità (osservata per la quota di letteratura), la forma del bundle invariata. Il resto è del progettista.
 
 | # | Scelta | Dove |
 |---|---|---|
 | 1 | L'indicazione si usa scrivendola in `override.sigma_h`: nessun meccanismo nuovo nella lente, nessun `--from` | §5 |
 | 2 | Anni validi: 52 settimane, prima dell'anno corrente, con indice, non al massimale, non sotto il 20% della mediana; i periodi senza lavoro restano fuori perché sono già in `p_u` | §5.1 |
 | 2b | Prezzi: FOI senza tabacchi, come variazioni annue arrotondate e non come coefficienti | §5.2 |
-| 3 | Soglie della stima: `D_MIN` 3, `D_MAX` tra 5 e 10, almeno 10 anni validi, almeno 5 coppie per l'osservata | §5.4 |
-| 4 | Minimi quadrati non negativi e crescita attesa lineare (non sono nell'articolo); intervallo con bootstrap parametrico a seme fisso; parte permanente limitata dall'osservata | §5.4 |
+| 3 | Quota permanente al 20%, dalla tabella 1 di Carroll e Samwick (campione intero), sovrascrivibile; almeno 8 coppie di anni consecutivi | §5.4 |
+| 4 | Intervallo con bootstrap parametrico a seme fisso, che non conta l'incertezza sulla quota | §5.4 |
 | 5 | Massimale ricavato dal valore di legge del 1996 e dalle variazioni dei prezzi, senza una tabella sua; legato da un test alle costanti degli altri due script | §5.3 |
 | 6 | Con `persone`, pensione, fondo e TFR dentro ciascuna persona; `--from` e `--set` di età di pensione e pensione netta rifiutati | §6.1 |
 | 7 | Risparmio del nucleo in proporzione ai redditi da lavoro ancora in corso | §6.3 |
@@ -404,7 +404,7 @@ I valori del 2021-2025 sono stati letti solo in copia: i tre che entrano nei tes
 
 ## Appendice C. Fonti lette il 30/11/2026
 
-- Carroll e Samwick, «The nature of precautionary wealth», Journal of Monetary Economics 40 (1997), copia dell'autore (`econ2.jhu.edu/people/ccarroll/nature.pdf`): modello ed equazioni della sezione III, stimatore e scelta di `d` nell'appendice 2, tabella 1 (varianza permanente 0,0217 e transitoria 0,0440 sul campione intero). Il working paper NBER è il 5193.
+- Carroll e Samwick, «The nature of precautionary wealth», Journal of Monetary Economics 40 (1997), copia dell'autore (`econ2.jhu.edu/people/ccarroll/nature.pdf`): modello ed equazioni della sezione III, stimatore e avvertenza sull'errore delle stime di una singola famiglia nell'appendice 2, tabella 1 (varianza permanente 0,0217 e transitoria 0,0440 sul campione intero, PSID 1981-87, reddito familiare non da capitale). Il working paper NBER è il 5193.
 - ISTAT: nota sui coefficienti e le variazioni 2026 e pagina dell'archivio sugli indici per le rivalutazioni (il FOI senza tabacchi è l'indice dell'art. 81 della L. 392/1978); comunicato stampa sui prezzi di dicembre 2025, del 16/01/2026; tavola FOI(nt) 3.3 di Rivaluta.
 - L. 335/1995 art. 2 c. 18 (massimale di 132 milioni di lire, rivalutato con l'indice FOI); circolari INPS dell'appendice B.
-- Per l'ordine di grandezza in Italia, da riprendere nell'ondata 3 (voce 3.4) e da rileggere alla fonte prima di citarli: Hoffmann e Malacrino, Journal of Public Economics 169 (2019), su dati INPS (retribuzione settimanale: parte permanente intorno al 7%, transitoria intorno al 10%); Cappellari, Journal of Human Resources (2004), su dati INPS; Jappelli e Pistaferri, JEEA (2006), sui redditi familiari dell'indagine della Banca d'Italia.
+- Per l'ordine di grandezza in Italia, da riprendere nell'ondata 3 (voce 3.4) e da rileggere alla fonte prima di citarli: Hoffmann e Malacrino, Journal of Public Economics 169 (2019), su dati INPS (retribuzione settimanale: parte permanente intorno al 7%, transitoria intorno al 10%, cioè una quota permanente vicina al 20%); Jappelli e Pistaferri, JEEA (2006), sui redditi familiari dell'indagine della Banca d'Italia (varianze 0,0267 e 0,0794: quota del 14%, con l'errore di misura nella parte transitoria); Cappellari, Journal of Human Resources (2004), su dati INPS.
