@@ -8900,7 +8900,7 @@ def t_lt_documentazione():
         assert parola in ref, parola
     assert "isin" in open(os.path.join(ob, "references", "capitale-umano.md"), encoding="utf-8").read()
     rev = open(os.path.join(SKILLS, "it-revisione", "SKILL.md"), encoding="utf-8").read()
-    assert 'version: "0.10"' in rev
+    assert 'version: "0.11"' in rev
     contratto = rev.split("### Contratto di input")[1].split("\n## ")[0]
     assert "look-through-portafoglio.py" in contratto and "senza_composizione" in contratto
     for parola in ("regioni", "M49", "Taiwan", "strumento;dimensione;voce;peso;isin", "valuta", "--copertura", "Cambio", "ISO 4217"):
@@ -9041,6 +9041,163 @@ def t_t17_template_vuoto():
                 assert page.locator("section[id^=sez-]").count() == 0
         finally:
             br.close()
+
+
+# ══════════════════════ O2 cruscotto: il nucleo di due redditi ══════════════════════
+
+def _json_cu_nucleo():
+    """Il JSON di capitale-umano.py sul nucleo d'esempio (due persone), scritto con --dati come lo scrive chi usa i suoi
+    dati (dati_esempio falso): la versione anonimizzata lo accetta."""
+    cartella = os.path.dirname(_json_esempio()["cu.json"])
+    path = os.path.join(cartella, "nucleo-cu.json")
+    if not os.path.isfile(path):
+        rc, so, se = _cu("--dati", asset("it-pianificazione-obiettivi", "esempio-capitale-umano-nucleo.json"), "--json", path, cwd=cartella)
+        assert rc == 0, se[-300:]
+    assert json.load(open(path, encoding="utf-8"))["dati_esempio"] is False
+    return path
+
+
+def _sorgenti_senza_cu():
+    """I JSON d'esempio senza il capitale umano, con il piano di ribilanciamento scritto con --dati (la versione
+    anonimizzata rifiuta quello d'esempio)."""
+    return [f for f in _tutti_i_json() if not f.endswith(("piano.json", "cu.json"))] + [_piano_utente()]
+
+
+@test("O2 cruscotto: n_persone nel bundle e classificato; un JSON senza la chiave vale 1")
+def t_o2_cruscotto_n_persone():
+    mod = carica_modulo(asset("it-revisione", "genera-cruscotto.py"))
+    base = _sorgenti_senza_cu()
+    rc, so, se, nucleo, _ = _cruscotto(*base, _json_cu_nucleo())
+    assert rc == 0, se[-300:]
+    cu = nucleo["capitale_umano"]
+    assert cu["n_persone"] == 2 and len(cu["voci"]) == 12, (cu.get("n_persone"), len(cu["voci"]))
+    etichette = [v["nome"] for v in cu["voci"]]
+    assert sum(1 for e in etichette if e.endswith(("(persona 1)", "(persona 2)"))) == 10, etichette
+    # un JSON di una persona senza la chiave, com'è uno della 0.13.0
+    senza = _cu_utente(lambda d: d.pop("n_persone"), prefisso="senza-n-persone-")
+    assert "n_persone" not in json.load(open(senza, encoding="utf-8"))
+    rc, so, se, una, _ = _cruscotto(*base, senza)
+    assert rc == 0, se[-300:]
+    assert una["capitale_umano"]["n_persone"] == 1, una["capitale_umano"].get("n_persone")
+    assert "capitale_umano.n_persone" in mod.CAMPI_NON_EURO and mod.classifica("capitale_umano.n_persone") == "altro"
+    # un valore che non è 1 né 2: l'errore dei dati fuori forma, con il file e la chiave
+    for sbagliato in (3, 0, True, "2"):
+        rotto = _cu_utente(lambda d, v=sbagliato: d.update(n_persone=v), prefisso="n-persone-sbagliato-")
+        rc, so, se, _, _ = _cruscotto(*base, rotto)
+        assert rc == 1 and se.lstrip().startswith("ERRORE:") and "n_persone" in se and "Traceback" not in se, (sbagliato, rc, se[-300:])
+    # la versione anonimizzata: n_persone com'è, le dodici etichette invariate, nessun importo in chiaro
+    rc, so, se, anon, html = _cruscotto(*base, _json_cu_nucleo(), extra=("--anonimo",))
+    assert rc == 0, se[-300:]
+    assert anon["capitale_umano"]["n_persone"] == 2
+    assert [v["nome"] for v in anon["capitale_umano"]["voci"]] == etichette
+    non_classificati = sorted({p for p, _ in mod.foglie_numeriche(nucleo) if mod.classifica(p) is None})
+    assert not non_classificati, f"campi numerici non classificati: {non_classificati}"
+    veri = {round(v) for p, v in mod.foglie_numeriche(nucleo) if mod.classifica(p) == "euro" and abs(v) >= 1000}
+    rimasti = {round(v) for p, v in mod.foglie_numeriche(anon) if mod.classifica(p) == "euro"}
+    assert veri and not (veri & rimasti), sorted(veri & rimasti)
+    veri_tutti = _importi_veri(mod, nucleo)
+    rimasti_tutti = {(p, round(abs(v))) for p, v in mod.foglie_numeriche(anon) if p not in NUMERI_NON_IMPORTI and round(abs(v)) in veri_tutti}
+    assert veri <= veri_tutti and not rimasti_tutti, sorted(rimasti_tutti)
+    blocco = re.search(r'<script id="dati" type="application/json">(.*?)</script>', html, re.S).group(1)
+    assert "€" not in blocco and json.loads(blocco) == anon
+
+
+NUCLEO_NON_CONFRONTATO = "Capitale umano: non confrontato, perché tra le due revisioni è cambiato il numero dei redditi del nucleo."
+
+
+@test("O2 cruscotto: se cambia il numero dei redditi il capitale umano esce dal confronto e la pagina lo dice, anche anonimizzata")
+def t_o2_cruscotto_nucleo_cambiato():
+    import copy
+    mod = carica_modulo(asset("it-revisione", "genera-cruscotto.py"))
+    base = _sorgenti_senza_cu()
+    tmp = tempfile.mkdtemp()
+    try:
+        rc, so, se, b_una, _ = _cruscotto(*base, _cu_utente())
+        assert rc == 0, se[-300:]
+        rc, so, se, b_nucleo, _ = _cruscotto(*base, _json_cu_nucleo())
+        assert rc == 0, se[-300:]
+        assert b_una["capitale_umano"]["n_persone"] == 1 and b_nucleo["capitale_umano"]["n_persone"] == 2
+        # le righe del capitale umano dalle strutture del modulo, non ricopiate: anche quelle aggiunte in futuro
+        righe = [*mod._confronti_generati(b_una, b_nucleo), *mod._confronti_generati(b_nucleo, b_nucleo), *mod.CONFRONTI]
+        voci_cu = {(r[0], r[1]) for r in righe if r[0] == "capitale_umano"}
+        assert len(voci_cu) >= 4, voci_cu
+        altre = set(mod.ORDINE_SEZIONI_CONFRONTO) - {"capitale_umano"}
+        c = mod.confronta(b_una, b_nucleo)
+        assert c["nucleo_cambiato"] is True
+        assert not [v for v in c["voci"] if v["sezione"] == "capitale_umano"], c["voci"]
+        assert not {(v["sezione"], v["id"]) for v in c["voci"]} & voci_cu
+        assert {v["sezione"] for v in c["voci"]} == altre, sorted({v["sezione"] for v in c["voci"]})
+        assert mod.confronta(b_nucleo, b_una)["nucleo_cambiato"] is True
+        stesso = mod.confronta(b_nucleo, b_nucleo)
+        assert stesso["nucleo_cambiato"] is False
+        assert {(v["sezione"], v["id"]) for v in stesso["voci"] if v["sezione"] == "capitale_umano"} == voci_cu
+        assert len([v for v in stesso["voci"] if v["sezione"] == "capitale_umano"]) == 4
+        # un bundle precedente senza n_persone, com'è un archivio della 0.13.0: vale 1
+        vecchio = copy.deepcopy(b_una)
+        del vecchio["capitale_umano"]["n_persone"]
+        assert mod.confronta(vecchio, b_nucleo)["nucleo_cambiato"] is True
+        k = mod.confronta(vecchio, b_una)
+        assert k["nucleo_cambiato"] is False and {(v["sezione"], v["id"]) for v in k["voci"] if v["sezione"] == "capitale_umano"} == voci_cu
+        # senza la sezione capitale_umano in uno dei due bundle non c'è nucleo da confrontare
+        for senza_cu in (dict(b_una, capitale_umano=None), {k_: v for k_, v in b_una.items() if k_ != "capitale_umano"}):
+            assert mod.confronta(senza_cu, b_nucleo)["nucleo_cambiato"] is False
+            assert mod.confronta(b_nucleo, senza_cu)["nucleo_cambiato"] is False
+        # la versione anonimizzata: il campo passa com'è e il capitale umano resta fuori dal confronto
+        con_confronto = dict(b_nucleo, confronto=c)
+        anon = mod.anonimizza(con_confronto)
+        assert anon["confronto"]["nucleo_cambiato"] is True
+        assert not [v for v in anon["confronto"]["voci"] if v["sezione"] == "capitale_umano"]
+        # dalla riga di comando: il bundle, la pagina normale e quella anonimizzata, e lo stdout
+        prima = _bundle_di(tmp, "prima.json", *base, _cu_utente(), data="2025-11-20")
+        for extra in ((), ("--anonimo",)):
+            rc, so, se, b, html = _cruscotto(*base, _json_cu_nucleo(), extra=("--precedente", prima, *extra))
+            assert rc == 0, se[-300:]
+            assert b["confronto"]["nucleo_cambiato"] is True and not [v for v in b["confronto"]["voci"] if v["sezione"] == "capitale_umano"]
+            assert NUCLEO_NON_CONFRONTATO in so, so
+        rc, so, se, b, _ = _cruscotto(*base, _cu_utente(), extra=("--precedente", prima))
+        assert rc == 0 and b["confronto"]["nucleo_cambiato"] is False and NUCLEO_NON_CONFRONTATO not in so, so
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test("O2 cruscotto: pagina con il nucleo nel browser, normale e anonimizzata")
+def t_o2_cruscotto_browser():
+    sync_playwright, lancia = browser()
+    base = _sorgenti_senza_cu()
+    tmp = tempfile.mkdtemp()
+    try:
+        prima = _bundle_di(tmp, "prima.json", *base, _cu_utente(), data="2025-11-20")
+        pagine = {}
+        for nome, extra in (("normale", ()), ("anonimizzata", ("--anonimo",))):
+            rc, so, se, b, pagine[nome] = _cruscotto(*base, _json_cu_nucleo(), extra=("--precedente", prima, *extra))
+            assert rc == 0 and b["confronto"]["nucleo_cambiato"] is True, se[-300:]
+        rc, so, se, b_una, una = _cruscotto(*base, _cu_utente(), extra=("--precedente", prima))
+        assert rc == 0, se[-300:]
+        BARRE = "() => document.querySelectorAll('#sez-capitale_umano svg[aria-label=\"Bilancio patrimoniale totale\"] rect').length"
+        GRAFICI = "() => Array.from(document.querySelectorAll('#sez-capitale_umano svg')).map(s => s.getAttribute('aria-label'))"
+        with sync_playwright() as p:
+            br = lancia(p)
+            try:
+                for nome, html in pagine.items():
+                    page, errori, eccezioni, _ = _apri_cruscotto(br, html)
+                    assert errori == [] and eccezioni == [], (nome, errori, eccezioni)
+                    testo = page.inner_text("#sez-capitale_umano")
+                    assert "Nucleo di due redditi: i valori sono la somma; l'asse dei grafici è l'età della persona 1." in testo, (nome, testo[:600])
+                    assert page.evaluate(BARRE) == 12, (nome, page.evaluate(BARRE))
+                    grafici = page.evaluate(GRAFICI)
+                    assert sum(1 for g in grafici if g.endswith("per età della persona 1")) == 2, (nome, grafici)
+                    confronto = page.inner_text("#sez-confronto")
+                    assert "è cambiato il numero dei redditi" in confronto and NUCLEO_NON_CONFRONTATO in confronto, (nome, confronto[-600:])
+                page, errori, eccezioni, _ = _apri_cruscotto(br, una)
+                assert errori == [] and eccezioni == [], (errori, eccezioni)
+                assert "Nucleo di due redditi" not in page.inner_text("body")
+                assert "è cambiato il numero dei redditi" not in page.inner_text("#sez-confronto")
+                assert not [g for g in page.evaluate(GRAFICI) if "persona 1" in (g or "")], page.evaluate(GRAFICI)
+                assert page.evaluate(BARRE) == len(b_una["capitale_umano"]["voci"]) < 12, page.evaluate(BARRE)
+            finally:
+                br.close()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 # ══════════════════════ freshness · json · guardia ══════════════════════

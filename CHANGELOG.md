@@ -647,6 +647,9 @@ Roadmap:
 
 ### it-revisione
 
+#### v0.11 (plugin 0.14.0)
+- Contratto di input e passo 5: il capitale umano del nucleo (`n_persone` 2, valori sommati) e il confronto che lo lascia fuori quando cambia il numero dei redditi (`confronto.nucleo_cambiato`); nel cruscotto la nota sul nucleo e quella sotto il confronto.
+
 #### v0.10 (plugin 0.13.0)
 - Versione anonimizzata con i numeri alla precisione mostrata e senza il capitale umano d'esempio; contratto di input: `versamento` del confronto è quello con confidenza.
 - Passo 3 «La foto della revisione» (`--solo-dati`, `--archivia`, `--precedente revisioni/`), passo 5 con le variazioni da `confronto` (e le versioni diverse del plugin nel report), passo 6 con la versione anonimizzata (`--anonimo`) e la richiesta di conferma (che cosa toglie e che cosa lascia, nomi delle classi compresi; la base dell'indice come la dichiara lo script; gli importi pubblici di default ed esempi), `--data` per la pagina generata dopo il giorno della revisione, `bundle.json` e le foto tra i file da non passare, un Artifact per versione; riga «Confronto» nel contratto di input, tre anti-pattern nuovi; template del report con la riga «Rispetto alla revisione del».
