@@ -171,8 +171,17 @@ def _quota(nome, valore):
         errore(f"{nome} = {valore}: quota fuori da [0, 1] (le quote sono frazioni: 0.6 per il 60%)")
 
 
+def _oggetto(blocco, chiave, percorso, contenuto):
+    """Un blocco del JSON (pensione, fondo_pensione, override), se c'è, è un oggetto: scritto come numero o lista
+    l'errore dice il percorso e cosa ci va dentro."""
+    valore = blocco.get(chiave)
+    if valore is not None and not isinstance(valore, dict):
+        errore(f"{percorso}: serve un oggetto con {contenuto}, non {valore!r}")
+
+
 def _valida_persona(persona, nome):
     """I controlli su una persona; `nome` è «persona» o «persone[i]» e compare nei messaggi."""
+    _oggetto(persona, "override", f"{nome}.override", 'i valori del profilo da cambiare, per esempio {"sigma_h": 0.03}')
     for k in ("profilo", "eta"):
         if k not in persona:
             errore(f'--dati: manca "{nome}.{k}"')
@@ -199,6 +208,8 @@ def _valida_persona(persona, nome):
 def _valida_pensione_fondo_tfr(blocco, prefisso):
     """Pensione, fondo pensione e TFR maturato: al primo livello (forma `persona`, prefisso vuoto) o dentro
     una persona (forma `persone`, prefisso «persone[i].»)."""
+    _oggetto(blocco, "pensione", f"{prefisso}pensione", "netta_annua (e, se serve, eta_fine)")
+    _oggetto(blocco, "fondo_pensione", f"{prefisso}fondo_pensione", "valore e quota_azionaria")
     pensione = blocco.get("pensione") or {}
     for k in ("netta_annua", "eta_fine"):
         if k in pensione:
@@ -317,12 +328,15 @@ def chiavi_sconosciute(dati):
     return ignote
 
 
-def verifica_eta(persona, c, nome="persona"):
+def verifica_eta(persona, c, nome="persona", due=False):
     """Età coerenti tra loro: chi ha ancora un reddito da lavoro non può essere oltre l'età di pensione.
-    `c`: ETA_PENSIONE ed ETA_FINE di questa persona; `nome` compare nei messaggi («persone[1]» con due redditi)."""
+    `c`: ETA_PENSIONE ed ETA_FINE di questa persona; `nome` compare nei messaggi («persone[1]» con due redditi);
+    `due`: la persona è una delle due del nucleo (oltre l'età finale resta da valutare l'altra)."""
     eta, ep, ef = persona["eta"], c["ETA_PENSIONE"], c["ETA_FINE"]
     quale = "eta" if nome == "persona" else f"{nome}.eta"
     if eta >= ef:
+        if due:
+            errore(f"{quale} ({eta}) non è minore di eta_fine ({ef}): per tenerla nel nucleo alza {nome}.pensione.eta_fine")
         errore(f"{quale} ({eta}) non è minore di eta_fine ({ef}): non resta nulla da valutare")
     reddito = persona.get("netto_annuo", 0) + persona.get("tfr_annuo", 0) + persona.get("contributo_datore_fp", 0)
     if ep < eta and reddito > 0:
@@ -608,9 +622,14 @@ def proiezione(dati, profilo, c, quote_glide, n_sim, seed):
             "avvisi": avvisi}
 
 
-def stampa_proiezione(p):
+def stampa_proiezione(p, eta_fine=None):
+    """Con due persone l'età è «35/38»; `eta_fine`: le età finali delle persone, e chi l'ha passata si legge «—»
+    (solo nella stampa: le righe e il JSON tengono l'età)."""
     anni = p["anni"]
     due = bool(anni) and "eta_2" in anni[0]
+
+    def eta(valore, i):
+        return "—" if eta_fine is not None and valore > eta_fine[i] else valore
     larghezza = 7 if due else 4     # «35/38» con due persone
     print("\n3. PROIEZIONE (euro di oggi; esposizione totale attesa e percentili del Monte Carlo)")
     print(f"   {'Età':>{larghezza}}{'Finanziario':>14}{'Cap. umano':>14}{'Pensione':>13}{'Peso c.u.':>11}{'Esposizione':>13}"
@@ -618,13 +637,13 @@ def stampa_proiezione(p):
     for i, r in enumerate(anni):
         if i % 5 and i != len(anni) - 1:
             continue
-        eta = f"{r['eta']}/{r['eta_2']}" if due else r["eta"]
-        print(f"   {eta:>{larghezza}}{euro(r['F']):>14}{euro(r['HC']):>14}{euro(r['PP']):>13}{pct(r['quota_hc']):>11}"
+        colonna = f"{eta(r['eta'], 0)}/{eta(r['eta_2'], 1)}" if due else r["eta"]
+        print(f"   {colonna:>{larghezza}}{euro(r['F']):>14}{euro(r['HC']):>14}{euro(r['PP']):>13}{pct(r['quota_hc']):>11}"
               f"{pct(r['esposizione']):>13}{pct(r['p10']) + ' · ' + pct(r['p50']) + ' · ' + pct(r['p90']):>24}")
     if p["stato_sorpasso"] == "entro_la_proiezione":
         if due:
-            print(f"   Il patrimonio finanziario supera il capitale umano a {p['eta_sorpasso']} anni della persona 1 "
-                  f"({p['eta_sorpasso_2']} della persona 2).")
+            print(f"   Il patrimonio finanziario supera il capitale umano a {eta(p['eta_sorpasso'], 0)} anni della persona 1 "
+                  f"({eta(p['eta_sorpasso_2'], 1)} della persona 2).")
         else:
             print(f"   Il patrimonio finanziario supera il capitale umano a {p['eta_sorpasso']} anni.")
     elif p["stato_sorpasso"] == "gia_superato":
@@ -1018,7 +1037,7 @@ def main():
     profili = [profilo_effettivo(p, carica) for p in persone]
     if forma_persone:
         for i, (persona, cp) in enumerate(zip(persone, c["persone"])):
-            verifica_eta(persona, cp, f"persone[{i}]")
+            verifica_eta(persona, cp, f"persone[{i}]", due=len(persone) == 2)
     else:
         verifica_eta(persone[0], c)
     if QUOTE_GLIDE is not None:
@@ -1077,7 +1096,7 @@ def main():
     for n in note:
         print(f"   ℹ️  {n}")
     stampa_bilancio(b, eq)
-    stampa_proiezione(p)
+    stampa_proiezione(p, [x["eta_fine"] for x in v["persone"]])
     if settori:
         stampa_settore(settori, senza, due)
     stampa_sensibilita(sens, due)

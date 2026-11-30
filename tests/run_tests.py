@@ -552,15 +552,28 @@ def _modulo_previdenza(nome):
         sys.path.remove(cartella)
 
 
-def riga_estratto_in_coda(testo, anno, settimane, retribuzione):
-    """Copia di un estratto INPS con una RigaContributi in più in fondo all'elenco, sulla forma dell'ultima riga."""
+def riga_estratto_in_coda(testo, anno, settimane, retribuzione, tipo=None):
+    """Copia di un estratto INPS con una RigaContributi in più in fondo all'elenco, sulla forma dell'ultima riga
+    (con tipo, un altro TipoContribuzione)."""
     inizio = testo.rindex("<RigaContributi>")
     fine = testo.index("</RigaContributi>", inizio) + len("</RigaContributi>")
     riga = testo[inizio:fine]
     riga = re.sub(r"<Anno>\d{4}</Anno>", f"<Anno>{anno}</Anno>", riga)
     riga = re.sub(r"(<ContributiUtiliCalcolo>)\d+", rf"\g<1>{settimane}", riga)
     riga = re.sub(r"(<RetribuzioneEuro>)[\d.,]+", rf"\g<1>{retribuzione}", riga)
+    if tipo is not None:
+        riga = re.sub(r"(<TipoContribuzione>)[^<]*", rf"\g<1>{tipo}", riga)
     return testo[:fine] + "\n      " + riga + testo[fine:]
+
+
+def togli_anno_estratto(testo, anno):
+    """Copia di un estratto INPS senza le RigaContributi che finiscono nell'anno dato (un anno di calendario mancante)."""
+    righe = [m for m in re.finditer(r"\s*<RigaContributi>.*?</RigaContributi>", testo, re.S)
+             if f"<Anno>{anno}</Anno></PeriodoAl>" in m.group(0)]
+    assert righe, anno
+    for m in reversed(righe):
+        testo = testo[:m.start()] + testo[m.end():]
+    return testo
 
 
 def _per_etichetta(ws, testo, col="B"):
@@ -867,7 +880,7 @@ def t_o2_massimale():
         assert abs(m.massimale(ultimo) - costante) < 2, (script, ultimo, m.massimale(ultimo), costante)
 
 
-@test("O2 volatilità: anni validi (parziali, senza indice, al massimale, anomali) e retribuzioni reali")
+@test("O2 volatilità: anni validi (parziali, disoccupazione, prima del 1996, senza indice, al massimale, anomali) e retribuzioni reali")
 def t_o2_anni_validi():
     m = carica_modulo(asset("it-pianificazione", "importa-previdenza.py"))
     liv = m.livello_prezzi()
@@ -880,8 +893,14 @@ def t_o2_anni_validi():
     retrib[1994], sett[1994] = 20000.0, 52            # prima della tabella
     retrib[2020], sett[2020] = 31000.0, 104           # due datori: valido una volta
     reali, scarti = m.anni_validi(retrib, sett, 2020, False)
-    assert scarti == {"parziali": [2012, 2014], "senza_indice": [1994], "al_massimale": [2018], "anomali": [2016]}
+    assert scarti == {"parziali": [2012, 2014], "disoccupazione": [], "ante_1996": [1994], "senza_indice": [], "al_massimale": [2018], "anomali": [2016]}
+    assert list(scarti) == ["parziali", "disoccupazione", "ante_1996", "senza_indice", "al_massimale", "anomali"]
     assert sorted(reali) == [2010, 2011, 2013, 2015, 2017, 2019]            # il 2020 è l'anno corrente: saltato, non contato
+    # anni con disoccupazione indennizzata: fuori qualunque sia il numero di settimane, prima di ogni altro motivo
+    # (non prima dell'anno corrente: quello resta saltato senza essere contato)
+    reali_d, scarti_d = m.anni_validi(retrib, sett, 2020, False, anni_disoccupazione={2011, 2012, 2018, 2020})
+    assert scarti_d == {"parziali": [2014], "disoccupazione": [2011, 2012, 2018], "ante_1996": [1994], "senza_indice": [], "al_massimale": [], "anomali": [2016]}
+    assert sorted(reali_d) == [2010, 2013, 2015, 2017, 2019]
     assert abs(reali[2010] - 30000 / liv[2010]) < 1e-9
     assert 2020 in m.anni_validi(retrib, sett, 2021, False)[0]
     assert m.anni_validi(retrib, sett, 2020, True)[1]["al_massimale"] == []  # con contributi prima del 1996 non c'è massimale
@@ -899,7 +918,8 @@ def t_o2_anni_validi():
     oltre = dict(retrib)
     oltre[max(liv) + 1] = 30000.0
     sett[max(liv) + 1] = 52
-    assert max(liv) + 1 in m.anni_validi(oltre, sett, max(liv) + 2, False)[1]["senza_indice"]
+    assert m.anni_validi(oltre, sett, max(liv) + 2, False)[1]["senza_indice"] == [max(liv) + 1]   # dopo la tabella
+    assert m.anni_validi(oltre, sett, max(liv) + 2, False)[1]["ante_1996"] == [1994]              # prima del contributivo
 
 
 @test("O2 volatilità: osservata sulle sole coppie consecutive, indicazione = osservata × radice della quota, intervallo riproducibile")
@@ -921,6 +941,19 @@ def t_o2_stima():
     corta = {a: reali[a] for a in sorted(reali)[:6]}
     assert m.stima_volatilita(corta) == {"osservata": None, "indicata": None, "p10": None, "p90": None, "coppie": 5}
     assert m.volatilita_osservata({2001: 1.0, 2003: 2.0, 2005: 3.0}) == (None, 0)
+    # il confine: 7 coppie non bastano, 8 sì
+    serie = {2000 + i: 30000 * math.exp(x) for i, x in enumerate([0.00, 0.03, 0.01, 0.06, 0.04, 0.09, 0.05, 0.11, 0.10])}
+    sette = {a: serie[a] for a in range(2000, 2008)}
+    assert m.volatilita_osservata(sette)[1] == 7 and m.stima_volatilita(sette)["indicata"] is None
+    otto = dict(serie)
+    assert m.volatilita_osservata(otto)[1] == 8 and m.stima_volatilita(otto)["indicata"] is not None
+    # la variazione più ampia in valore assoluto, con il suo segno e l'anno di partenza; None senza coppie
+    assert m.variazione_piu_ampia({2001: 1.0, 2003: 2.0}) is None and m.variazione_piu_ampia({}) is None
+    anno, d = m.variazione_piu_ampia({2001: 100.0, 2002: 150.0, 2003: 40.0, 2005: 400.0, 2006: 410.0})
+    assert anno == 2002 and abs(d - math.log(40 / 150)) < 1e-12
+    anno, d = m.variazione_piu_ampia({2001: 100.0, 2002: 300.0, 2003: 250.0})
+    assert anno == 2001 and abs(d - math.log(3)) < 1e-12
+    assert m.SOGLIA_VARIAZIONE_ANOMALA == 0.5
     m.QUOTA_PERMANENTE = 0.5
     assert abs(m.stima_volatilita(reali)["indicata"] - atteso * math.sqrt(0.5)) < 1e-12
 
@@ -963,7 +996,7 @@ def t_o2_report():
         assert "VOLATILITÀ DEL REDDITO (indicazione, da 17 variazioni annue reali)" in out
         assert f"Variazioni annue osservate:   {pct_it(s['osservata'])}" in out
         assert f"Indicazione per sigma_h:      {pct_it(s['indicata'])}   tra {pct_it(s['p10'])} e {pct_it(s['p90'])}" in out
-        assert "Anni esclusi: 1 parziali" in out and "persona.override.sigma_h" in out and "il 20% della loro" in out
+        assert "Anni esclusi: 1 parziale\n" in out and "persona.override.sigma_h" in out and "il 20% della loro" in out
         assert f"override.sigma_h = {s['indicata']:.3f}" in out
         assert "per capitale-umano.py (indicazione, il default resta il profilo):" in out
         assert out.index("MONTANTE CONTRIBUTIVO RICOSTRUITO") < out.index("VOLATILITÀ DEL REDDITO") < out.index("PARAMETRI PRONTI")
@@ -971,6 +1004,46 @@ def t_o2_report():
         assert d["sigma_h_coppie"] == 17 and d["quota_permanente"] == 0.2
         for k in ("osservata", "indicata", "p10", "p90"):
             assert d[f"sigma_h_{k}"] == round(s[k], 4), k
+        # letterali presi dall'output dello script: fissano la stima e l'intervallo del bootstrap
+        # (rumore transitorio, numero di simulazioni, quantili, anni di calendario simulati)
+        assert [d[f"sigma_h_{k}"] for k in ("osservata", "indicata", "p10", "p90")] == [0.0486, 0.0218, 0.0166, 0.0275], d
+        # un anno di calendario mancante in mezzo (il 2018, oltre al 2012 parziale): si simula lo stesso
+        buco = os.path.join(tmp, "buco.xml")
+        open(buco, "w", encoding="utf-8").write(togli_anno_estratto(open(X, encoding="utf-8").read(), 2018))
+        out_buco = os.path.join(tmp, "buco.json")
+        rc, out = run_script(P, buco, "--set", "ANNO_CORRENTE=2026", "--json", out_buco)
+        assert rc == 0 and "da 15 variazioni annue reali" in out, out[-900:]
+        d_buco = json.load(open(out_buco, encoding="utf-8"))
+        assert [d_buco[f"sigma_h_{k}"] for k in ("osservata", "indicata", "p10", "p90")] == [0.0475, 0.0212, 0.016, 0.0272], d_buco
+        # un anno con disoccupazione indennizzata (settimane figurative fino a 52 e oltre): esce dalla stima, con le sue due
+        # variazioni; il tipo della riga si riconosce senza distinguere maiuscole
+        testo = open(X, encoding="utf-8").read()
+        for tipo in ("DISOCCUPAZIONE NASpI", "Indennità NASPI", "Mobilità ordinaria", "DIS-COLL"):
+            naspi = os.path.join(tmp, "naspi.xml")
+            open(naspi, "w", encoding="utf-8").write(riga_estratto_in_coda(testo, 2016, 20, 6000, tipo=tipo))
+            rc, out = run_script(P, naspi, "--set", "ANNO_CORRENTE=2026")
+            assert rc == 0 and "da 15 variazioni annue reali" in out and "Anni esclusi: 1 parziale, 1 con disoccupazione\n" in out, (tipo, out[-900:])
+        open(naspi, "w", encoding="utf-8").write(riga_estratto_in_coda(testo, 2016, 20, 6000, tipo="Lavoro dipendente"))
+        rc, out = run_script(P, naspi, "--set", "ANNO_CORRENTE=2026")
+        assert rc == 0 and "da 17 variazioni annue reali" in out and "disoccupazione" not in out, out[-900:]
+        # un anno anormalmente alto sotto il massimale (riga doppia): l'avviso sulla variazione più ampia, con il segno;
+        # sulla fixture, con variazioni sotto il 50%, nessun avviso
+        assert "variazione più ampia" not in out
+        doppia = os.path.join(tmp, "doppia.xml")
+        riga_2015 = re.search(r"<RigaContributi>(?:(?!</RigaContributi>).)*<Anno>2015</Anno></PeriodoAl>.*?</RigaContributi>", testo, re.S).group(0)
+        open(doppia, "w", encoding="utf-8").write(testo.replace(riga_2015, riga_2015 + "\n      " + riga_2015))
+        retrib_d = dict(retrib)
+        retrib_d[2015] *= 2
+        sett_d = dict(sett)
+        sett_d[2015] *= 2
+        reali_d, _ = m.anni_validi(retrib_d, sett_d, 2026, False)
+        anno, diff = m.variazione_piu_ampia(reali_d)
+        assert anno == 2014 and diff > math.log(1.5)
+        rc, out = run_script(P, doppia, "--set", "ANNO_CORRENTE=2026")
+        riga = (f"  ⚠ variazione più ampia: {pct_it(math.exp(diff) - 1, 1, True)} tra il 2014 e il 2015: se non è un "
+                "cambiamento vero del reddito (riga doppia, arretrati), l'indicazione ne è gonfiata\n")
+        assert rc == 0 and riga in out and riga.startswith("  ⚠ variazione più ampia: +") and "da 17 variazioni" in out, out[-1200:]
+        assert out.index("Indicazione per sigma_h") < out.index("variazione più ampia") < out.index("L'indicazione è la parte")
         assert {"montante_attuale", "ral_attuale", "anzianita_contributiva"} <= set(d)     # le chiavi di oggi restano
         rc, out2 = run_script(P, X, "--set", "ANNO_CORRENTE=2026", "--set", "QUOTA_PERMANENTE=0.45")
         assert f"Variazioni annue osservate:   {pct_it(s['osservata'])}" in out2 and "il 45% della loro" in out2
@@ -1003,20 +1076,40 @@ def t_o2_non_stimabile():
         open(dopo, "w", encoding="utf-8").write(riga_estratto_in_coda(testo, ultimo + 1, 52, 40000))
         rc, out = run_script(P, dopo, "--set", f"ANNO_CORRENTE={ultimo + 2}")
         assert rc == 0 and f"la tabella dei prezzi si ferma al {ultimo}" in out and "senza indice dei prezzi" in out, out[-900:]
-        assert "Anni esclusi: 1 parziali, 1 senza indice dei prezzi\n" in out, out[-900:]      # l'ordine dei motivi
+        assert "Anni esclusi: 1 parziale, 1 senza indice dei prezzi\n" in out, out[-900:]      # l'ordine dei motivi
+        assert f"l'anno {ultimo + 1} resta fuori dalla stima" in out, out[-900:]
+        # due anni dopo la tabella, un secondo anno parziale e un anno anomalo: plurali e singolari giusti
+        due = riga_estratto_in_coda(riga_estratto_in_coda(testo, ultimo + 1, 52, 40000), ultimo + 2, 52, 40000)
+        open(dopo, "w", encoding="utf-8").write(riga_estratto_in_coda(riga_estratto_in_coda(due, 2004, 20, 9000), 2003, 52, 3000))
+        rc, out = run_script(P, dopo, "--set", f"ANNO_CORRENTE={ultimo + 3}")
+        assert rc == 0 and "Anni esclusi: 2 parziali, 2 senza indice dei prezzi, 1 anomalo\n" in out, out[-900:]
+        assert f"gli anni {ultimo + 1}-{ultimo + 2} restano fuori dalla stima finché non si aggiorna VARIAZIONE_PREZZI" in out, out[-900:]
+        open(dopo, "w", encoding="utf-8").write(riga_estratto_in_coda(riga_estratto_in_coda(testo, 2003, 52, 3000), 2002, 52, 2000))
+        rc, out = run_script(P, dopo, "--set", "ANNO_CORRENTE=2026")
+        assert rc == 0 and "Anni esclusi: 1 parziale, 2 anomali\n" in out, out[-900:]
         # un anno al massimale esce dalla stima, ma non con contributi ante 1996 (il massimale non vale per loro)
         alto = riga_estratto_in_coda(testo, ultimo, 52, 200000)
         pieno = os.path.join(tmp, "alto.xml")
         open(pieno, "w", encoding="utf-8").write(alto)
         rc, out = run_script(P, pieno, "--set", f"ANNO_CORRENTE={ultimo + 2}")
-        assert rc == 0 and "Anni esclusi: 1 parziali, 1 al massimale\n" in out, out[-900:]
+        assert rc == 0 and "Anni esclusi: 1 parziale, 1 al massimale\n" in out, out[-900:]
         misto = os.path.join(tmp, "misto.xml")
         open(misto, "w", encoding="utf-8").write(riga_estratto_in_coda(alto, 1990, 52, 20000))
         rc, out = run_script(P, misto, "--set", f"ANNO_CORRENTE={ultimo + 2}")
-        assert rc == 0 and "al massimale" not in out and "Anni esclusi: 1 parziali, 1 senza indice dei prezzi\n" in out, out[-900:]   # il 1990 non ha indice
+        assert rc == 0 and "al massimale" not in out and "Anni esclusi: 1 parziale, 1 prima del 1996\n" in out, out[-900:]   # il 1990 ha la sua etichetta
+        assert "la tabella dei prezzi si ferma" not in out
         for valore in ("0", "1.5", "-0.2", "molta"):
             rc, so, se = run_script_split(P, X, "--set", f"QUOTA_PERMANENTE={valore}")
             assert rc != 0 and "Intestatario" not in so and "QUOTA_PERMANENTE" in se, (valore, rc)
+        # costanti del bootstrap: respinte prima di stampare qualsiasi dato, con il minimo nel messaggio
+        for nome, valore, minimo in (("MIN_COPPIE", "1", "2"), ("MIN_COPPIE", "0", "2"), ("MIN_COPPIE", "8.5", "2"),
+                                     ("MIN_COPPIE", "True", "2"), ("N_SIM_STIMA", "0", "100"), ("N_SIM_STIMA", "1", "100"),
+                                     ("N_SIM_STIMA", "99", "100"), ("N_SIM_STIMA", "2000.0", "100")):
+            rc, so, se = run_script_split(P, X, "--set", f"{nome}={valore}")
+            assert rc == 1 and "Intestatario" not in so and "PILASTRO" not in so and f"ERRORE: {nome}" in se and f"non minore di {minimo}" in se and "Traceback" not in se, (nome, valore, rc, se)
+        for nome, valore in (("MIN_COPPIE", "2"), ("N_SIM_STIMA", "100")):
+            rc, out = run_script(P, X, "--set", "ANNO_CORRENTE=2026", "--set", f"{nome}={valore}")
+            assert rc == 0 and "Indicazione per sigma_h" in out, (nome, out[-600:])
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -5410,12 +5503,32 @@ def t_o2_nucleo_errori():
         d = n(); del d["persone"][1]["pensione"]; prova(d, "persone[1].pensione.netta_annua")
         d = n(); d["persone"] = d["persone"] + d["persone"][:1]; prova(d, "una o due")
         d = n(); d["persone"][1]["eta"] = 95; prova(d, "persone[1].eta (95)")
+        # oltre l'età finale: nel nucleo il messaggio dice come tenerla; con una persona, nelle due forme, quello di sempre
+        d = n(); d["persone"][1]["eta"] = 92
+        prova(d, "ERRORE: persone[1].eta (92) non è minore di eta_fine (90): per tenerla nel nucleo alza persone[1].pensione.eta_fine\n")
+        d = _cu_esempio(); d["persona"]["eta"] = 92
+        prova(d, "ERRORE: eta (92) non è minore di eta_fine (90): non resta nulla da valutare\n")
+        d = _cu_come_persone(_cu_esempio()); d["persone"][0]["eta"] = 92
+        prova(d, "ERRORE: persone[0].eta (92) non è minore di eta_fine (90): non resta nulla da valutare\n")
         prova(n(), "dentro ciascuna persona", "--from", _scrivi_json(os.path.join(tmp, "da.json"), {"eta_pensionamento": 67}))
         prova(n(), "dentro ciascuna persona", "--from", _scrivi_json(os.path.join(tmp, "da.json"), {"netto_pensione_inps": 18000}))
         d = n(); d["persone"][1]["fondo_pensione"]["quota_azionaria"] = 60; prova(d, "persone[1].fondo_pensione.quota_azionaria")
         d = n(); d["nucleo"] = {"correlazione_redditi": 1.5}; prova(d, "tra -1 e 1")
         d = n(); d["persone"] = d["persone"][:1]; d["nucleo"] = {"correlazione_redditi": 0.3}; prova(d, "due persone")
         d = _cu_esempio(); d["nucleo"] = {"correlazione_redditi": 0.3}; prova(d, "due persone")
+        # un blocco scritto come numero o lista: errore con il percorso, non un traceback, nelle due forme
+        for chiave, valore in (("pensione", 18000), ("fondo_pensione", 6000), ("override", [{"sigma_h": 0.03}])):
+            d = n(); d["persone"][1][chiave] = valore
+            prova(d, f"ERRORE: persone[1].{chiave}: serve un oggetto")
+            d = _cu_esempio()
+            if chiave == "override":
+                d["persona"][chiave] = valore
+                prova(d, "ERRORE: persona.override: serve un oggetto")
+            else:
+                d[chiave] = valore
+                prova(d, f"ERRORE: {chiave}: serve un oggetto")
+        d = n(); d["nucleo"] = 0.3; prova(d, '"nucleo" deve essere un oggetto')
+        d = n(); d["nucleo"] = [0.3]; prova(d, '"nucleo" deve essere un oggetto')
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -5493,9 +5606,27 @@ def t_o2_nucleo_stampa_bilancio():
 @test("O2 nucleo: proiezione con due pensioni in anni diversi, risparmio in proporzione ai redditi in corso, seconda persona vuota uguale alla persona sola")
 def t_o2_nucleo_proiezione():
     d = _cu_nucleo()
+    d["persone"][1].update(contributo_datore_fp=1500, tfr_nel_fondo=True)      # i flussi del fondo della persona 2
     m, prof, c = _cu_calcola(d)
     p = m.proiezione(d, prof, c, None, 300, 7)
     righe = p["anni"]
+    # fondo e TFR di ciascuno ricalcolati a mano: i flussi di una persona vanno nel suo fondo (quote azionarie
+    # diverse, 60% e 30%: un fondo scambiato cambia az_fondo)
+    FP = [x["fondo_pensione"]["valore"] for x in d["persone"]]
+    TFR = [x["tfr_maturato_azienda"] for x in d["persone"]]
+    q_fp = [x["fondo_pensione"]["quota_azionaria"] for x in d["persone"]]
+    assert q_fp[0] != q_fp[1]
+    for t in range(12):
+        assert abs(righe[t]["az_fondo"] - sum(q * f for q, f in zip(q_fp, FP))) < 1e-6, (t, righe[t]["az_fondo"])
+        assert abs(righe[t]["fondo"] - sum(FP)) < 1e-6 and abs(righe[t]["tfr"] - sum(TFR)) < 1e-6, t
+        for i, x in enumerate(d["persone"]):
+            FP[i] *= 1 + q_fp[i] * m.REND_AZ_REALE + (1 - q_fp[i]) * m.REND_OBB_REALE
+            TFR[i] *= 1 + m.REND_OBB_REALE
+            if x["eta"] + t < x["eta_pensione"]:
+                crescita = (1 + x.get("crescita_reale", 0.01)) ** t
+                nel_fondo = x.get("tfr_nel_fondo", False)
+                FP[i] += (x.get("contributo_datore_fp", 0) + (x["tfr_annuo"] if nel_fondo else 0)) * crescita
+                TFR[i] += (0 if nel_fondo else x["tfr_annuo"]) * crescita
     e1, e2 = d["persone"][0]["eta"], d["persone"][1]["eta"]
     assert righe[0]["eta"] == e1 and righe[0]["eta_2"] == e2
     assert righe[-1]["eta"] - e1 == max(67 + 5 - e1, 67 + 5 - e2)              # cinque anni dopo la pensione più lontana
@@ -5615,6 +5746,7 @@ def t_o2_nucleo_settori():
 @test("O2 nucleo: sensibilità per persona e «il reddito si ferma» uguale al bilancio ricalcolato; assente con una persona")
 def t_o2_nucleo_sensibilita():
     d = _cu_nucleo()
+    d["persone"][1].update(contributo_datore_fp=1500, tfr_nel_fondo=True)      # «il reddito si ferma» azzera anche il contributo
     m, prof, c = _cu_calcola(d)
     righe = m.sensibilita(d, prof, c)
     base = m.bilancio(d, prof, c)
@@ -5684,6 +5816,31 @@ def t_o2_nucleo_report():
         j = json.load(open(out, encoding="utf-8"))
         assert rc == 0 and j["n_persone"] == 1 and len(j["persone"]) == 1 and j["settori"] == [] and j["eta_sorpasso_2"] is None
         assert "eta_2" not in j["proiezione"][0] and "Nucleo" not in so
+        # grande differenza d'età: chi ha passato la sua età finale si legge «—» nella colonna; il JSON non cambia
+        d = _cu_nucleo()
+        d["persone"][1].update(eta=75, netto_annuo=0, tfr_annuo=0, contributo_datore_fp=0)
+        rc, so, se = _cu("--dati", _scrivi_json(os.path.join(tmp, "v.json"), d), "--json", out, cwd=tmp)
+        assert rc == 0, se
+        proiezione = so.split("3. PROIEZIONE")[1].split("5. ")[0]
+        assert re.search(r"^\s+35/75\s+€", proiezione, re.M) and re.search(r"^\s+50/90\s+€", proiezione, re.M), proiezione
+        assert re.search(r"^\s+55/—\s+€", proiezione, re.M) and re.search(r"^\s+72/—\s+€", proiezione, re.M), proiezione
+        assert not re.search(r"/(9[1-9]|1\d\d)\b", proiezione), proiezione
+        j = json.load(open(out, encoding="utf-8"))
+        assert [(r["eta"], r["eta_2"]) for r in j["proiezione"]][-1] == (72, 112)
+        # lo stesso nella frase del sorpasso
+        m = _modulo_obiettivi("capitale-umano.py")
+        riga = {"eta": 60, "eta_2": 95, "F": 1, "HC": 0, "PP": 0, "quota_hc": 0, "esposizione": 0.5, "p10": 0.4, "p50": 0.5, "p90": 0.6}
+        p = {"anni": [riga], "stato_sorpasso": "entro_la_proiezione", "eta_sorpasso": 60, "eta_sorpasso_2": 95, "avvisi": []}
+        import contextlib
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            m.stampa_proiezione(p, [90, 90])
+        assert "60/—" in buf.getvalue() and "a 60 anni della persona 1 (— della persona 2)." in buf.getvalue(), buf.getvalue()
+        riga.update(eta=95, eta_2=60); p.update(eta_sorpasso=95, eta_sorpasso_2=60)   # vale anche per la persona 1
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            m.stampa_proiezione(p, [90, 90])
+        assert "—/60" in buf.getvalue() and "a — anni della persona 1 (60 della persona 2)." in buf.getvalue(), buf.getvalue()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -9077,6 +9234,26 @@ def _sorgenti_senza_cu():
     """I JSON d'esempio senza il capitale umano, con il piano di ribilanciamento scritto con --dati (la versione
     anonimizzata rifiuta quello d'esempio)."""
     return [f for f in _tutti_i_json() if not f.endswith(("piano.json", "cu.json"))] + [_piano_utente()]
+
+
+@test("O2 cruscotto: il JSON dell'importatore della previdenza senza il CSV del fondo è riconosciuto e saltato")
+def t_o2_cruscotto_importatore_solo_xml():
+    tmp = tempfile.mkdtemp()
+    try:
+        vol = os.path.join(tmp, "vol.json")
+        rc, out = run_script(asset("it-pianificazione", "importa-previdenza.py"), os.path.join(FIXTURES, "estratto-inps-volatilita.xml"),
+                             "--set", "ANNO_CORRENTE=2026", "--json", vol)
+        assert rc == 0, out[-300:]
+        d = json.load(open(vol, encoding="utf-8"))
+        assert "fp_versamento_annuo" not in d and "sigma_h_indicata" in d
+        mod = carica_modulo(asset("it-revisione", "genera-cruscotto.py"))
+        assert mod.riconosci(d) == "ignorato:importa-previdenza"
+        rc, so, se, b, _ = _cruscotto(_json_esempio()["alloc.json"], vol, cartella=tmp)
+        assert rc == 0 and "vol.json (importa-previdenza) ignorato: il cruscotto non lo usa" in so, (so[-400:], se[-400:])
+        rc, so, se = run_script_split(asset("it-revisione", "genera-cruscotto.py"), "--from", vol, "-o", os.path.join(tmp, "s.html"), cwd=tmp)
+        assert "non è un output riconosciuto" not in se, se[-400:]
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 @test("O2 cruscotto: n_persone nel bundle e classificato; un JSON senza la chiave vale 1")

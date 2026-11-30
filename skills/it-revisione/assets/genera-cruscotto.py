@@ -96,7 +96,7 @@ FIRME = [
 # bundle del cruscotto stesso (bundle.json e le foto in revisioni/ stanno nella cartella di lavoro: una revisione
 # precedente si passa con --precedente)
 IGNORATI = [
-    ("importa-previdenza", lambda d: _ha(d, "montante_attuale", "ral_attuale", "fp_versamento_annuo")),
+    ("importa-previdenza", lambda d: _ha(d, "montante_attuale", "ral_attuale", "anzianita_contributiva")),
     ("cruscotto", lambda d: _ha(d, "versione", "generato_il", "fonti")),
 ]
 ORDINE = [t for t, _ in FIRME]
