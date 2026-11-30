@@ -6307,6 +6307,36 @@ def t_lt_importatore_valuta():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+@test("T16 look-through: l'avviso della classe coperta propone la valuta della copertura (USD Hedged, EUR Hedged)")
+def t_lt_avviso_copertura_valuta():
+    m = carica_modulo(asset(*CE))
+    sorgente = open(asset(*CE), encoding="utf-8").read()
+    assert sorgente.count("def _testo_cercabile(") == 1, "_testo_cercabile definita due volte"
+    tmp = tempfile.mkdtemp()
+    try:
+        righe = "Name,Sector,Asset Class,Location,Currency,Weight (%)\nA,Energy,Equity,United States,USD,60\nB,Energy,Equity,Italy,EUR,40\n"
+        def avviso(nome, preambolo=""):
+            path = os.path.join(tmp, nome)
+            open(path, "w", encoding="utf-8").write((preambolo + "\n" if preambolo else "") + righe)
+            trovati = [a for a in m.componi(path, "H")["avvisi"] if "classe con copertura del cambio" in a]
+            assert len(trovati) == 1, (nome, preambolo, trovati)
+            return trovati[0]
+        # il codice di valuta subito prima della parola di copertura, nel nome del file o nel preambolo: lo script propone quello
+        for nome, preambolo, valuta in (("sp500-usd-hedged.csv", "", "USD"), ("IWDE_EUR_Hedged_holdings.csv", "", "EUR"),
+                                        ("p.csv", "Fund: iShares S&P 500 USD Hedged (Acc)", "USD"),
+                                        ("p.csv", "Fondo: MSCI World EUR Hedged", "EUR"), ("p.csv", "Share class: GBP-Hedged", "GBP")):
+            a = avviso(nome, preambolo)
+            assert f"--copertura H={valuta}" in a and "--copertura H=VALUTA" not in a, (nome, preambolo, a)
+        # senza un codice subito prima: il segnaposto VALUTA, con la regola per sceglierla
+        for nome, preambolo in (("world-hedged.csv", ""), ("p.csv", "Anteilsklasse: Währungsgesichert (EUR)"),
+                                ("p.csv", "Classe di azioni: con copertura del cambio")):
+            a = avviso(nome, preambolo)
+            assert "--copertura H=VALUTA" in a and "la valuta verso cui la classe è coperta" in a and "EUR per una classe «EUR Hedged»" in a, (nome, a)
+            assert "H=EUR" not in a, a
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 @test("T16 look-through: valute aggregate per controvalore con la copertura e la quota in euro, capitale-umano le salta")
 def t_lt_valute():
     cu = carica_modulo(asset(*CU))
@@ -6406,6 +6436,13 @@ def t_lt_errori():
         rc, so, se = run_script_split(asset(*LT), "--composizione", vuoto, "--posizioni", broker, "--json", "-", cwd=tmp)
         assert [t["nome"] for t in json.loads(so)["titoli"]] == ["APPLE INC"] and json.loads(so)["composizioni_senza_posizione"] == ["LU0000000001"]
         assert "tupla" in caso("--composizione", comp, "--posizioni", broker, "--set", "SUFFISSI_SOCIETARI=('spa')")
+        # i tagli del report sono interi positivi come N_TITOLI_REPORT
+        for voce in ("N_VALUTE_REPORT=2.5", "N_PAESI_REPORT=0", "N_PAESI_REPORT=True", "N_TITOLI_REPORT=-1"):
+            nome, messaggio = voce.split("=")[0], caso("--composizione", comp, "--posizioni", broker, "--set", voce)
+            assert f"{nome} = " in messaggio and "intero positivo" in messaggio, (voce, messaggio)
+        rc, so, se = run_script_split(asset(*LT), "--composizione", comp, "--posizioni", broker, "--set", "N_VALUTE_REPORT=1",
+                                      "--set", "N_PAESI_REPORT=1", cwd=tmp)
+        assert rc == 0 and "Stati Uniti 77,2% · altri 3 paesi 22,8%" in so, (so[-600:], se[-300:])
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -6791,8 +6828,9 @@ def t_t17_archivio():
 
 def _revisioni_di_prova(tmp):
     """(bundle della revisione precedente, sorgenti di oggi) per i test del confronto e della versione anonimizzata. Il
-    piano di ribilanciamento è quello scritto con --dati: la versione anonimizzata non accetta il piano d'esempio."""
-    tutti = [f for f in _tutti_i_json() if not f.endswith("piano.json")] + [_piano_utente()]
+    piano di ribilanciamento e il capitale umano sono quelli scritti con --dati: la versione anonimizzata non accetta quelli
+    d'esempio."""
+    tutti = [f for f in _tutti_i_json() if not f.endswith(("piano.json", "cu.json"))] + [_piano_utente(), _cu_utente()]
     prima = _come_v1(_bundle_di(tmp, "prima.json", *[f for f in tutti if not f.endswith("cu.json")], data="2025-11-20"))
     def piu_capitale(d):
         d["capitale"] += 10000
@@ -6943,13 +6981,15 @@ def t_t17_anonimo():
         # indice: un solo fattore, la base vale 100, i rapporti si conservano, il resto non cambia
         cap = pieno["allocazione"]["capitale"]
         assert anon["anonimo"]["base"] == "capitale allocato" and anon["allocazione"]["capitale"] == 100
-        assert abs(anon["fiscalita"]["totali"]["totale_valore"] - 100 * pieno["fiscalita"]["totali"]["totale_valore"] / cap) < 1e-9
+        # gli indici sono arrotondati come la pagina li mostra (un decimale da 10 in su), le quote a quattro decimali
+        assert abs(anon["fiscalita"]["totali"]["totale_valore"] - 100 * pieno["fiscalita"]["totali"]["totale_valore"] / cap) <= 0.05 + 1e-9
         o_p, o_a = pieno["obiettivi"]["obiettivi"][0], anon["obiettivi"]["obiettivi"][0]
-        assert abs(o_a["gia"] * o_p["target_nominale"] - o_p["gia"] * o_a["target_nominale"]) < 1e-6
-        assert o_a["probabilita_successo"] == o_p["probabilita_successo"] and o_a["anni"] == o_p["anni"] and o_a["nome"] == "Obiettivo 1"
-        assert anon["pensione"]["netto"]["scenari"] and all(a["tasso_sostituzione_netto"] == p["tasso_sostituzione_netto"]
+        assert all(abs(o_a[k] - 100 * o_p[k] / cap) <= 0.05 + 1e-9 for k in ("gia", "target_nominale")), o_a
+        assert abs(o_a["probabilita_successo"] - o_p["probabilita_successo"]) <= 0.00005 and o_a["anni"] == o_p["anni"] and o_a["nome"] == "Obiettivo 1"
+        assert anon["pensione"]["netto"]["scenari"] and all(abs(a["tasso_sostituzione_netto"] - p["tasso_sostituzione_netto"]) <= 0.00005
                                                             for a, p in zip(anon["pensione"]["netto"]["scenari"], pieno["pensione"]["netto"]["scenari"]))
-        assert anon["capitale_umano"]["settore"] == pieno["capitale_umano"]["settore"] and anon["look_through"] == pieno["look_through"]
+        assert _quasi_uguali(anon["capitale_umano"]["settore"], pieno["capitale_umano"]["settore"], 0.00005)
+        assert _quasi_uguali(anon["look_through"], pieno["look_through"], 0.00005)
         # nomi, file, testi
         testo = json.dumps(anon, ensure_ascii=False)
         nomi = [o["nome"] for o in pieno["obiettivi"]["obiettivi"]] + list(pieno["fiscalita"]["per_broker"]) + [f["file"] for f in pieno["fonti"]]
@@ -6991,7 +7031,7 @@ def t_t17_anonimo():
         testo_r = json.dumps(r, ensure_ascii=False)
         assert "98765" not in testo_r and "Casa al mare" not in testo_r and "54321" not in testo_r, "un campo ignoto è arrivato nella pagina"
         assert r["pensione"]["ponte"]["nuovo_importo"] is None and r["obiettivi"]["obiettivi"][0]["descrizione"] is None
-        assert abs(r["indicatori"][-1]["valore"] - 100 * 54321.0 / cap) < 1e-9      # senza formato vale importo: indice
+        assert abs(r["indicatori"][-1]["valore"] - 100 * 54321.0 / cap) <= 0.05 + 1e-9      # senza formato vale importo: indice
         # la guardia dei testi: ogni stringa del bundle completo resta, è un nome o è un testo libero dichiarato tolto
         non_classificati = sorted({p for p, v in mod.foglie_testo(pieno) if v != "" and mod.classifica_testo(p) is None})
         assert not non_classificati, f"campi di testo non classificati: {non_classificati}"
@@ -7061,6 +7101,299 @@ def t_t17_anonimo():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def _quasi_uguali(a, b, tol):
+    """Stessa forma e stessi valori, i numeri non interi a meno di `tol` (la versione anonimizzata li arrotonda)."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(_quasi_uguali(a[k], b[k], tol) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(_quasi_uguali(x, y, tol) for x, y in zip(a, b))
+    if isinstance(a, float) or isinstance(b, float):
+        return isinstance(a, (int, float)) and isinstance(b, (int, float)) and abs(a - b) <= tol + 1e-12
+    return a == b
+
+
+def _base_votata(valori):
+    """La base dell'indice in centesimi ricavata dai soli indici: ogni indice/100 è importo/base, una frazione di centesimi,
+    e il suo denominatore ridotto divide la base; vince il più piccolo multiplo comune al maggior numero di denominatori."""
+    from fractions import Fraction
+    den = [Fraction(v / 100).limit_denominator(5 * 10**8).denominator for v in valori if abs(v) > 1e-9]
+    cand = {d * k for d in set(den) for k in range(1, 41)}
+    voti = {c: sum(1 for d in den if c % d == 0) for c in cand}
+    m = max(voti.values())
+    return min(c for c, n in voti.items() if n == m)
+
+
+@test("T17 cruscotto: versione anonimizzata con i numeri alla precisione della pagina, da cui la base dell'indice non si ricava")
+def t_t17_anonimo_precisione():
+    import copy
+    mod = carica_modulo(asset("it-revisione", "genera-cruscotto.py"))
+    tmp = tempfile.mkdtemp()
+    try:
+        prima, ora = _revisioni_di_prova(tmp)
+        # tre basi: quella dell'esempio, una non tonda e una grande (sotto il limite dei denominatori dell'attacco)
+        for i, base in enumerate((None, 187654.32, 3456789.17)):
+            sorgenti = ora
+            if base is not None:
+                def capitale(d, b=base):
+                    d["capitale"] = b
+                sorgenti = [f for f in ora if not f.endswith("alloc.json")] + [_json_variante("alloc.json", capitale, prefisso=f"base{i}-")]
+            rc, so, se, pieno, _ = _cruscotto(*sorgenti, extra=("--precedente", prima))
+            assert rc == 0, se[-300:]
+            rc, so, se, anon, html = _cruscotto(*sorgenti, extra=("--precedente", prima, "--anonimo"))
+            assert rc == 0, se[-300:]
+            cap = pieno["allocazione"]["capitale"]
+            centesimi = round(cap * 100)
+            # l'attacco funziona: dagli indici a piena precisione (calcolati qui) torna la base esatta, quindi ogni importo
+            piene = [v * 100 / cap for p, v, c, _ in mod._percorre(pieno) if mod._e_importo(p, c)]
+            assert _base_votata(piene) == centesimi, (cap, _base_votata(piene))
+            # e non funziona sulla pagina anonima: né dagli indici, né da tutti i numeri del bundle
+            indici = [v for p, v, c, _ in mod._percorre(anon) if mod._e_importo(p, c)]
+            tutti = [v for _, v in mod.foglie_numeriche(anon) if isinstance(v, float)]
+            assert len(indici) > 20 and _base_votata(indici) != centesimi and _base_votata(tutti) != centesimi, (cap, _base_votata(indici))
+            # nessun numero ha più cifre di quelle che la pagina mostra: indici a 1 decimale da 10 in su, 2 sotto; il resto a 4.
+            # Le variazioni sono differenze di due valori mostrati: un «prima» sotto 10 ne porta i due decimali
+            for p, v, c, _ in mod._percorre(anon):
+                assert round(v, 4) == v, (p, v)
+                if mod._e_importo(p, c):
+                    assert round(v, 2) == v and (abs(v) < 10 or round(v, 1) == v or p.endswith(".delta")), (p, v)
+            # le variazioni sono la differenza dei valori arrotondati, quelle relative rapportate al «prima» arrotondato
+            for v in anon["confronto"]["voci"]:
+                euro = v["formato"] != "percento"
+                assert v["delta"] == round(v["ora"] - v["prima"], 2 if euro else 4), v
+                assert v["delta_rel"] == (round(v["delta"] / v["prima"], 4) if euro and v["prima"] else None), v
+            confrontati = [o for o in anon["confronto"]["obiettivi"] if o["stato"] == "presente"]
+            assert confrontati, anon["confronto"]["obiettivi"]
+            for o in confrontati:
+                for k, dec in (("gia", 2), ("versamento", 2), ("probabilita", 4)):
+                    assert o[k]["delta"] == round(o[k]["ora"] - o[k]["prima"], dec), (k, o[k])
+            # il bundle di --json e quello incorporato sono lo stesso oggetto
+            assert mod.estrai_bundle_da_pagina(html) == anon
+            # le quote del target le calcola lo script dagli importi veri: dagli indici arrotondati verrebbero diverse
+            # dalla quota azionaria del confronto (57,9% contro 58,0% sull'esempio)
+            t = pieno["allocazione"]["target_aggregato"]
+            assert pieno["allocazione"]["quote_target"] == {k: t[k] / t["totale"] for k in ("azioni", "obbligazioni", "liquidita")}
+            assert anon["allocazione"]["quote_target"] == {k: round(t[k] / t["totale"], 4) for k in ("azioni", "obbligazioni", "liquidita")}
+        # una quota a quattro decimali che cade a metà tra due valori mostrati si sposta verso il valore vero: la pagina
+        # (0, 1 o 2 decimali di percentuale, un decimale degli anni) la mostra come mostrerebbe il valore pieno
+        assert [mod._cifre_quota(x) for x in (0.52496, 0.12346, 0.12354, 0.67049, 0.4, 62.44996, -0.12346, 0.1235)] == \
+            [0.5249, 0.1234, 0.1236, 0.6704, 0.4, 62.4499, -0.1234, 0.1235]
+        # i rapporti tra importi tenuti intatti rivelano il totale: pesi delle classi fatti da tre importi in centesimi
+        importi = (4187327, 1231094, 341780)
+        totale = sum(importi)
+        x = copy.deepcopy(pieno)
+        x["confronto"] = None
+        x["allocazione"]["classi"] = [{"classe": f"classe {k}", "peso": a / totale, "target": 0.3, "tight": 0.02, "wide": 0.05,
+                                       "fuori_banda": False, "risultante": a / totale} for k, a in enumerate(importi)]
+        assert _base_votata([c["peso"] * 100 for c in x["allocazione"]["classi"]]) == totale
+        pesi = [c["peso"] for c in mod.anonimizza(x)["allocazione"]["classi"]]
+        assert _base_votata([w * 100 for w in pesi]) != totale and all(round(w, 4) == w for w in pesi), pesi
+        assert all(abs(w - a / totale) <= 0.00005 for w, a in zip(pesi, importi)), pesi
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _cu_utente(modifica=None, prefisso="utente-"):
+    """Il capitale umano d'esempio come se girasse con --dati (dati_esempio falso): la versione anonimizzata rifiuta
+    quello d'esempio, i cui importi sono pubblici."""
+    def come_da_dati(d):
+        d["dati_esempio"] = False
+        if modifica:
+            modifica(d)
+    return _json_variante("cu.json", come_da_dati, prefisso=prefisso)
+
+
+@test("T17 cruscotto: «essenziale» con la regola degli script a monte, due broker che differiscono per gli spazi, capitale umano d'esempio rifiutato")
+def t_t17_essenziale_broker_cu():
+    G = asset("it-revisione", "genera-cruscotto.py")
+    js = _json_esempio()
+    # una priorità scritta per esteso, con la probabilità più bassa: l'indicatore la conta, nella pagina normale e in quella anonima
+    def per_esteso(d):
+        d["obiettivi"][-1]["priorita"] = "Essenziale (libertà)"
+        d["obiettivi"][-1]["probabilita_successo"] = 0.0123
+    mco = _json_variante("mco.json", per_esteso, prefisso="esteso-")
+    nome = json.load(open(mco, encoding="utf-8"))["obiettivi"][-1]["nome"]
+    for extra in ((), ("--anonimo",)):
+        rc, so, se, b, _ = _cruscotto(js["alloc.json"], mco, extra=extra)
+        assert rc == 0, se[-300:]
+        ind = {i["id"]: i for i in b["indicatori"]}
+        atteso = b["obiettivi"]["obiettivi"][-1]["nome"]
+        assert atteso.startswith("Obiettivo ") if extra else atteso == nome, (extra, atteso)
+        assert ind["probabilita_essenziali"]["valore"] == 0.0123 and ind["probabilita_essenziali"]["nota"] == atteso, (extra, ind)
+    # due broker che differiscono solo per gli spazi ai bordi restano due etichette, con i loro importi
+    def doppio(d):
+        primo = next(iter(d["analisi"]["per_broker"]))
+        copia = {k: (v * 2 + 1 if isinstance(v, (int, float)) and not isinstance(v, bool) else v)
+                 for k, v in d["analisi"]["per_broker"][primo].items()}
+        d["analisi"]["per_broker"][f" {primo} "] = copia
+    br = _json_variante("broker.json", doppio, prefisso="spazi-")
+    rc, so, se, pieno, _ = _cruscotto(js["alloc.json"], br)
+    assert rc == 0, se[-300:]
+    rc, so, se, anon, _ = _cruscotto(js["alloc.json"], br, extra=("--anonimo",))
+    assert rc == 0, se[-300:]
+    cap = pieno["allocazione"]["capitale"]
+    assert len(anon["fiscalita"]["per_broker"]) == len(pieno["fiscalita"]["per_broker"]) >= 2, anon["fiscalita"]["per_broker"]
+    assert sorted(v["plus_latenti_compensabili"] for v in anon["fiscalita"]["per_broker"].values()) == \
+        sorted(round(100 * v["plus_latenti_compensabili"] / cap, 1 if abs(100 * v["plus_latenti_compensabili"] / cap) >= 10 else 2)
+               for v in pieno["fiscalita"]["per_broker"].values())
+    # il capitale umano d'esempio: lo script lo scrive nel JSON, il cruscotto lo porta e la versione anonimizzata lo rifiuta
+    assert json.load(open(js["cu.json"], encoding="utf-8"))["dati_esempio"] is True
+    tmp = tempfile.mkdtemp()
+    try:
+        OB = lambda n: asset("it-pianificazione-obiettivi", n)     # noqa: E731
+        rc, out = run_script(OB("capitale-umano.py"), "--dati", OB("esempio-capitale-umano.json"), "--composizione",
+                             OB("esempio-composizione.csv"), "--json", "cu-dati.json", cwd=tmp)
+        assert rc == 0 and json.load(open(os.path.join(tmp, "cu-dati.json"), encoding="utf-8"))["dati_esempio"] is False, out[-300:]
+        rc, so, se, b, _ = _cruscotto(js["alloc.json"], js["cu.json"])
+        assert rc == 0 and b["capitale_umano"]["dati_esempio"] is True, se[-300:]
+        vuota = os.path.join(tmp, "vuota")
+        os.makedirs(vuota)
+        rc, so, se = run_script_split(G, "--from", js["alloc.json"], "--from", js["cu.json"], "--anonimo", "-o", "a.html",
+                                      "--json", "a.json", "--data", "2026-10-25", cwd=vuota)
+        assert rc == 1 and se.lstrip().startswith("ERRORE:") and "capitale umano" in se and "--dati" in se, (rc, se[-400:])
+        assert "Traceback" not in se and os.listdir(vuota) == [], os.listdir(vuota)
+        # con --dati passa; un JSON senza la chiave (di una versione precedente) vale come dati dell'utente
+        def senza_chiave(d):
+            d.pop("dati_esempio")
+        for cu in (_cu_utente(), _json_variante("cu.json", senza_chiave, prefisso="senza-chiave-")):
+            rc, so, se, b, _ = _cruscotto(js["alloc.json"], cu, extra=("--anonimo",))
+            assert rc == 0 and b["capitale_umano"]["dati_esempio"] is False, se[-300:]
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test("T17 cruscotto: controllo prima della scrittura, cartella che non si trova mai e destinazioni esistenti scrivibili")
+def t_t17_scrivibile():
+    import signal
+    mod = carica_modulo(asset("it-revisione", "genera-cruscotto.py"))
+    tmp = tempfile.mkdtemp()
+    esiste, accesso = os.path.exists, os.access
+    def allarme(*_):
+        raise AssertionError("_controlla_scrivibile non termina")
+    vecchio = signal.signal(signal.SIGALRM, allarme)
+    try:
+        # un'unità o una condivisione che non esiste (su Windows dirname('Z:\\') è ancora 'Z:\\'): errore, non un ciclo
+        os.path.exists = lambda p: False
+        signal.alarm(3)
+        try:
+            mod._controlla_scrivibile(os.path.join(tmp, "revisioni", "cruscotto-2026-10-25.json"), crea_cartelle=True)
+            raise AssertionError("doveva fermarsi con ErroreDati")
+        except mod.ErroreDati as e:
+            assert "impossibile scrivere" in str(e) and "non esiste" in str(e), str(e)
+        finally:
+            signal.alarm(0)
+            os.path.exists = esiste
+        # un file che esiste ed è scrivibile basta, anche in una cartella di sola lettura (-o /dev/null, --json /dev/stdout)
+        file = os.path.join(tmp, "c.html")
+        open(file, "w", encoding="utf-8").close()
+        os.access = lambda p, m: os.path.abspath(p) != os.path.abspath(tmp)
+        mod._controlla_scrivibile(file)
+        os.access = lambda p, m: os.path.abspath(p) != os.path.abspath(file)
+        try:
+            mod._controlla_scrivibile(file)
+            raise AssertionError("un file non scrivibile doveva fermarsi")
+        except mod.ErroreDati as e:
+            assert "file non scrivibile" in str(e), str(e)
+        # se il file non esiste conta la cartella
+        os.access = lambda p, m: os.path.abspath(p) != os.path.abspath(tmp)
+        try:
+            mod._controlla_scrivibile(os.path.join(tmp, "nuovo.html"))
+            raise AssertionError("una cartella non scrivibile doveva fermarsi")
+        except mod.ErroreDati as e:
+            assert "non è scrivibile" in str(e), str(e)
+        os.access = accesso
+        mod._controlla_scrivibile("/dev/null")
+    finally:
+        os.path.exists, os.access = esiste, accesso
+        signal.signal(signal.SIGALRM, vecchio)
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test("T17 cruscotto: --precedente CARTELLA salta le revisioni non precedenti, sezioni di tipo sbagliato, opzioni vuote")
+def t_t17_precedente_robusto():
+    import copy
+    G = asset("it-revisione", "genera-cruscotto.py")
+    mod, js = carica_modulo(G), _json_esempio()
+    tmp = tempfile.mkdtemp()
+    try:
+        cartella = os.path.join(tmp, "revisioni")
+        _bundle_di(cartella, "cruscotto-2026-03-01.json", js["alloc.json"], data="2026-03-01")
+        # un bundle anonimo salvato oggi e uno con una data futura e una versione sconosciuta: non sarebbero mai scelti, si saltano
+        _bundle_di(cartella, "cruscotto-2026-10-25.json", js["alloc.json"], data="2026-10-25", extra=("--anonimo",))
+        futuro = json.load(open(os.path.join(cartella, "cruscotto-2026-03-01.json"), encoding="utf-8"))
+        futuro["generato_il"], futuro["versione"] = "2027-01-01", 9
+        json.dump(futuro, open(os.path.join(cartella, "cruscotto-futuro.json"), "w", encoding="utf-8"))
+        assert mod.leggi_precedente(cartella, "2026-10-25")[1]["generato_il"] == "2026-03-01"
+        # tutto il resto ferma come prima: un file illeggibile, o precedente e anonimizzato
+        def respinto(percorso, *attesi):
+            try:
+                mod.leggi_precedente(percorso, "2026-10-25")
+            except mod.ErroreDati as e:
+                assert all(a in str(e) for a in attesi), (attesi, str(e))
+                return
+            raise AssertionError(f"{percorso}: doveva essere respinto")
+        rotto = os.path.join(cartella, "cruscotto-rotto.json")
+        open(rotto, "w", encoding="utf-8").write("{non è json")
+        respinto(cartella, "cruscotto-rotto.json")
+        os.remove(rotto)
+        _bundle_di(cartella, "cruscotto-2026-04-01.json", js["alloc.json"], data="2026-04-01", extra=("--anonimo",))
+        respinto(cartella, "cruscotto-2026-04-01.json", "anonimizzata")
+        # una cartella che non si può elencare: ErroreDati, non un traceback
+        elenca = os.listdir
+        def negato(p="."):
+            raise PermissionError(13, "Permission denied", p)
+        os.listdir = negato
+        try:
+            respinto(cartella, "impossibile leggere la cartella", "revisioni")
+        finally:
+            os.listdir = elenca
+        # una sezione precedente di tipo sbagliato lascia fuori le sue righe
+        rc, so, se, b, _ = _cruscotto(*_tutti_i_json())
+        assert rc == 0, se[-300:]
+        prima = copy.deepcopy(b)
+        prima["generato_il"] = "2025-11-20"
+        prima["obiettivi"]["obiettivi"], prima["allocazione"]["classi"] = 5, 7
+        prima["look_through"]["settori"] = {"Finanza": 0.4}
+        c = mod.confronta(prima, b)
+        assert c["voci"] and not [v for v in c["voci"] if v["id"].startswith(("peso_", "settore_"))], [v["id"] for v in c["voci"]]
+        assert {o["stato"] for o in c["obiettivi"]} == {"nuovo"}, c["obiettivi"]
+        assert mod.confronta(b, prima)["obiettivi"] and {o["stato"] for o in mod.confronta(b, prima)["obiettivi"]} == {"non_piu_presente"}
+        # --archivia "" e --precedente "" sono errori di riga di comando, non opzioni ignorate
+        for opzione in ("--archivia", "--precedente"):
+            rc, so, se = run_script_split(G, "--from", js["alloc.json"], opzione, "", "-o", "c.html", cwd=tmp)
+            assert rc == 2 and opzione in se and not os.path.exists(os.path.join(tmp, "c.html")), (opzione, rc, se[-300:])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test("T17 cruscotto: numeri non finiti degli script a monte letti come n/d, con un avviso, e nessun NaN nel bundle")
+def t_t17_non_finiti():
+    js = _json_esempio()
+    def scoperto(d):
+        d["capitale_necessario"]["95%"] = float("nan")
+        d["capitale_necessario"]["85%"] = float("inf")
+    ponte = _json_variante("ponte.json", scoperto, prefisso="scoperto-")
+    assert "NaN" in open(ponte, encoding="utf-8").read()
+    def rifiuta(x):
+        raise AssertionError(f"numero non finito nel JSON scritto: {x}")
+    tmp = tempfile.mkdtemp()
+    try:
+        rc, so, se, b, html = _cruscotto(js["alloc.json"], ponte, extra=("--archivia", "rev"), cartella=tmp)
+        assert rc == 0 and "Traceback" not in se, se[-300:]
+        assert b["pensione"]["ponte"]["capitale_necessario"] == {"85%": None, "95%": None}, b["pensione"]["ponte"]
+        avviso = [r for r in so.splitlines() if "non finit" in r]
+        assert avviso == ["  ⚠️  scoperto-ponte.json: 2 numeri non finiti (NaN o infiniti), letti come n/d"], so
+        for testo in (open(os.path.join(tmp, "b.json"), encoding="utf-8").read(), BLOCCO_DATI.search(html).group(2),
+                      open(os.path.join(tmp, "rev", "cruscotto-2026-10-25.json"), encoding="utf-8").read()):
+            json.loads(testo, parse_constant=rifiuta)
+        rc, so, se, b, html = _cruscotto(js["alloc.json"], ponte, extra=("--anonimo",))
+        assert rc == 0, se[-300:]
+        avviso = [r for r in so.splitlines() if "non finit" in r]
+        assert avviso == ["  ⚠️  ponte: 2 numeri non finiti (NaN o infiniti), letti come n/d"] and "scoperto" not in so, so
+        json.loads(BLOCCO_DATI.search(html).group(2), parse_constant=rifiuta)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def _ral_dai_tassi_lordi(bundle, ritenuta):
     """La RAL finale ricostruita dai soli scenari della pagina: (pensione netta P90 − P10) / ((1 − ritenuta sulla rendita del
     fondo) × (tasso di sostituzione lordo P90 − P10)). Sul bundle completo dà euro; su quello anonimo darebbe la RAL in punti
@@ -7098,9 +7431,10 @@ def t_t17_anonimo_lordi():
         assert p_anon["ponte"]["costo_permanente_lordo_annuo"] is None, p_anon["ponte"]
         assert p_anon["netto"]["scenari"] and all(s["tasso_sostituzione_lordo"] is None for s in p_anon["netto"]["scenari"])
         # restano il tasso di sostituzione netto, le pensioni nette in indice, età e anni
-        assert [s["tasso_sostituzione_netto"] for s in p_anon["netto"]["scenari"]] == [s["tasso_sostituzione_netto"] for s in p_pieno["netto"]["scenari"]]
+        assert _quasi_uguali([s["tasso_sostituzione_netto"] for s in p_anon["netto"]["scenari"]],
+                             [s["tasso_sostituzione_netto"] for s in p_pieno["netto"]["scenari"]], 0.00005)
         cap = pieno["allocazione"]["capitale"]
-        assert all(abs(a["pensione_netta_totale"] - 100 * p["pensione_netta_totale"] / cap) < 1e-9
+        assert all(abs(a["pensione_netta_totale"] - 100 * p["pensione_netta_totale"] / cap) <= 0.05 + 1e-9
                    for a, p in zip(p_anon["netto"]["scenari"], p_pieno["netto"]["scenari"]))
         assert p_anon["ponte"]["eta_uscita"] == p_pieno["ponte"]["eta_uscita"] and p_anon["ponte"]["anni_ponte"] == p_pieno["ponte"]["anni_ponte"]
         assert p_anon["inps"]["anni_al_pensionamento"] == p_pieno["inps"]["anni_al_pensionamento"]
@@ -7145,8 +7479,8 @@ def t_t17_anonimo_testi():
     def netto(d):
         d["scenari"][0]["nome"] = "Scenario di Mario"
     sostituiti = {"alloc.json": alloc, "mco.json": mco, "netto.json": netto}
-    sorgenti = [f for f in _tutti_i_json() if os.path.basename(f) not in sostituiti and not f.endswith("piano.json")]
-    sorgenti += [_json_variante(n, m, prefisso="mario-") for n, m in sostituiti.items()] + [_piano_utente()]
+    sorgenti = [f for f in _tutti_i_json() if os.path.basename(f) not in sostituiti and not f.endswith(("piano.json", "cu.json"))]
+    sorgenti += [_json_variante(n, m, prefisso="mario-") for n, m in sostituiti.items()] + [_piano_utente(), _cu_utente()]
     rc, so, se, pieno, _ = _cruscotto(*sorgenti)
     assert rc == 0, se[-300:]
     rc, so, se, anon, html = _cruscotto(*sorgenti, extra=("--anonimo",))
@@ -7533,11 +7867,11 @@ def t_t17_browser_confronto():
                         propri = [r for r in righe if r[0] == nome]
                         if etichetta == "senza probabilità":
                             assert [nome, "Probabilità", *ND] in righe, (dove, propri)
-                            assert [r[1] for r in propri if "n/d" not in r] == ["Già accumulato", "Versamento mensile"], (dove, propri)
+                            assert [r[1] for r in propri if "n/d" not in r] == ["Già accumulato", "Versamento mensile con confidenza"], (dove, propri)
                             assert not [t for t in titoli if t.startswith(nome + " · ")], (dove, titoli)     # nessuna barra senza probabilità
                             assert any(t.startswith(altri[0] + " · ") for t in titoli), (dove, titoli)
                         elif etichetta == "senza già e versamento":
-                            assert [nome, "Già accumulato", *ND] in righe and [nome, "Versamento mensile", *ND] in righe, (dove, propri)
+                            assert [nome, "Già accumulato", *ND] in righe and [nome, "Versamento mensile con confidenza", *ND] in righe, (dove, propri)
                             assert [r[1] for r in propri if "n/d" not in r] == ["Probabilità"], (dove, propri)
                             assert any(t.startswith(nome + " · prima") for t in titoli), (dove, titoli)
                         elif etichetta == "prima a zero":
@@ -7697,6 +8031,81 @@ def t_t17_browser_anonimo():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+RIGHE_CONFRONTO = """() => Array.from(document.querySelectorAll("#sez-confronto tbody tr"))
+    .map(tr => Array.from(tr.querySelectorAll("td")).map(td => td.textContent))"""
+LARGHEZZE_BARRE = """(etichetta) => Array.from(document.querySelectorAll('svg[aria-label="' + etichetta + '"] rect'))
+    .map(r => r.getBBox().width)"""
+ALTEZZE_COLONNE = """(etichetta) => Array.from(document.querySelectorAll('svg[aria-label="' + etichetta + '"] rect'))
+    .map(r => r.getBBox().height)"""
+
+
+@test("T17 cruscotto nel browser: «invariato» solo tra valori mostrati uguali, versamento con confidenza, barre degli importi in scala, n/d per un NaN")
+def t_t17_browser_variazioni_barre():
+    sync_playwright, lancia = browser()
+    js = _json_esempio()
+    tmp = tempfile.mkdtemp()
+    try:
+        prima, ora = _revisioni_di_prova(tmp)
+        rc, so, se, b, html = _cruscotto(*ora, extra=("--precedente", prima))
+        assert rc == 0, se[-300:]
+        rc, so, se, _, html_anon = _cruscotto(*ora, extra=("--precedente", prima, "--anonimo"))
+        assert rc == 0, se[-300:]
+        # due valori che si mostrano diversi con una variazione che arrotondata è zero, e due che si mostrano uguali
+        def vicini(d):
+            v = {x["id"]: x for x in d["confronto"]["voci"]}
+            v["capitale_allocato"].update(prima=129999.4, ora=129999.6, delta=0.2, delta_rel=0.2 / 129999.4)
+            v["target_azioni"].update(prima=0.67049, ora=0.67051, delta=0.00002)
+            v["zainetto"].update(prima=1000.2, ora=1000.4, delta=0.2, delta_rel=0.2 / 1000.2)
+            v["quota_azionaria_anno_0"].update(prima=0.4001, ora=0.4004, delta=0.0003)
+        def piccoli(d):
+            # indici sotto 1: la scala degli importi è il loro massimo, non 1
+            for sc in d["pensione"]["netto"]["scenari"]:
+                sc["pensione_netta_totale"] *= 0.005
+            d["pensione"]["netto"]["netto_ultimo_stipendio"] *= 0.005
+            for o in d["glide_path"]["obiettivi"]:
+                o["capitale_proiettato"] = [x * 0.001 for x in o["capitale_proiettato"]]
+        def scoperto(d):
+            d["capitale_necessario"]["95%"] = float("nan")
+        ponte = _json_variante("ponte.json", scoperto, prefisso="scoperto-browser-")
+        rc, so, se, _, html_nan = _cruscotto(js["alloc.json"], ponte)
+        assert rc == 0, se[-300:]
+        PENSIONE, GLIDE = "Pensione netta per scenario contro l'ultimo stipendio netto", "Capitale proiettato per anno"
+        with sync_playwright() as p:
+            br = lancia(p)
+            try:
+                page, errori, eccezioni, _ = _apri_cruscotto(br, _con_dati(html, vicini))
+                assert errori == [] and eccezioni == [], (errori, eccezioni)
+                righe = {r[0]: r[1:] for r in page.evaluate(RIGHE_CONFRONTO) if r}
+                assert righe["Capitale allocato"] == ["€129.999", "€130.000", "+€1 (0,0%)"], righe["Capitale allocato"]
+                assert righe["Quota azionaria del target"] == ["67,0%", "67,1%", "+0,1 punti"], righe["Quota azionaria del target"]
+                assert righe["Zainetto fiscale (26% equivalente)"] == ["€1.000", "€1.000", "invariato"], righe["Zainetto fiscale (26% equivalente)"]
+                assert righe["Quota azionaria del glide path, oggi"] == ["40,0%", "40,0%", "invariato"]
+                assert "prima €129.999 · +€1 (0,0%)" in page.inner_text("#sez-indicatori"), page.inner_text("#sez-indicatori")[:400]
+                # nella tabella degli obiettivi il versamento confrontato è quello con confidenza, e lo dice
+                quantita = {r[1] for r in page.evaluate(RIGHE_CONFRONTO) if len(r) == 5}
+                assert "Versamento mensile con confidenza" in quantita and "Versamento mensile" not in quantita, quantita
+                # la pagina anonima: con indici sotto 1 la barra più lunga riempie la traccia come con gli indici veri
+                page, errori, eccezioni, _ = _apri_cruscotto(br, html_anon)
+                pieni = page.evaluate(LARGHEZZE_BARRE, PENSIONE)
+                page, errori, eccezioni, _ = _apri_cruscotto(br, _con_dati(html_anon, piccoli))
+                assert errori == [] and eccezioni == [], (errori, eccezioni)
+                ridotti = page.evaluate(LARGHEZZE_BARRE, PENSIONE)
+                assert len(pieni) == len(ridotti) == 4 and abs(max(ridotti) - max(pieni)) < 0.5, (pieni, ridotti)
+                assert max(page.evaluate(ALTEZZE_COLONNE, GLIDE)) >= 0.4 * 180, page.evaluate(ALTEZZE_COLONNE, GLIDE)
+                _senza_brutti(page.evaluate(TESTO_COMPLETO), "anonima con indici piccoli")
+                # un NaN di ponte-pensione.py arriva come null e si scrive «n/d»
+                page, errori, eccezioni, _ = _apri_cruscotto(br, html_nan)
+                assert errori == [] and eccezioni == [], (errori, eccezioni)
+                assert page.locator("#sez-pensione svg").count() >= 1, "la pagina è rimasta senza dati"
+                testo = page.evaluate(TESTO_COMPLETO)
+                assert "Necessario per il 95%: n/d" in testo, testo[-1500:]
+                _senza_brutti(testo, "ponte con NaN")
+            finally:
+                br.close()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 @test("T17 cruscotto: la skill chiede conferma prima di pubblicare, comando e README allineati")
 def t_t17_skill():
     skill_md = lambda s: os.path.join(SKILLS, s, "SKILL.md")
@@ -7730,6 +8139,8 @@ def t_t17_skill():
     assert "sottrazioni" in anti and "anonimizzata" in anti, anti[-800:]
     contratto = skill.split("### Contratto di input")[1].split("\n## ")[0]
     assert "| Confronto |" in contratto and "confronto.voci" in contratto and "confronto.obiettivi" in contratto
+    riga_confronto = next(r for r in contratto.splitlines() if r.startswith("| Confronto |"))
+    assert "`versamento` è il versamento mensile con confidenza" in riga_confronto, riga_confronto
     modello = open(asset("it-revisione", "template-revisione.md"), encoding="utf-8").read()
     assert "Rispetto alla revisione del" in modello and "due valori che hai scritto tu" in modello
     assert "revisioni/" in dati and "anonimizzata" in dati and "ordine di grandezza del reddito" in dati, dati[-900:]
@@ -7829,7 +8240,11 @@ def t_lt_cruscotto():
     rc, _, se, b_d, html_dirette = _cruscotto(os.path.join(tmp, "lt-dirette.json"))   # html resta la pagina di lt.json
     assert rc == 0, se[-300:]
     assert [t["nome"] for t in b_d["look_through"]["titoli"]] == [t["nome"] for t in r["titoli"] if not t["diretto"]][:2]
-    assert b_d["look_through"]["n_titoli_diretti"] == 2 and abs(b_d["look_through"]["quota_primi_titoli"] - r["quota_primi_titoli"]) < 1e-12
+    # i titoli diretti tolti dalla pagina escono anche dalla quota: «I primi N titoli pesano X%» somma i titoli mostrati
+    mostrati = [t for t in r["titoli"] if not t["diretto"]][:2]
+    assert any(t["diretto"] for t in r["titoli"][:2]), "la prova vuole un titolo diretto tra i primi due"
+    assert b_d["look_through"]["n_titoli_diretti"] == 2 and b_d["look_through"]["quota_primi_titoli"] == sum(t["peso"] for t in mostrati)
+    assert b_d["look_through"]["quota_primi_titoli"] < r["quota_primi_titoli"], (b_d["look_through"]["quota_primi_titoli"], r["quota_primi_titoli"])
     for vietato in ("BTP Futura", "SAP SE", "IT0005454241", "DE0007164600"):
         assert vietato not in html_dirette, vietato
     # una posizione diretta con l'ISIN di un titolo di un ETF: il suo nome («Azioni del nonno») non rappresenta il titolo

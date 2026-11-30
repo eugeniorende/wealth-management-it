@@ -122,6 +122,8 @@ Con il calendario del README («Freshness fiscale»):
 - **Ondata 4, postura** (0.15.0, prima di giugno 2027 o dopo la riverifica dei marcatori): polizza vita; aggiustamento dei target, che aspetta dal proprietario la decisione sulla postura.
 - **Igiene della suite, con scadenza**: prima di luglio 2027 il test del filtro `--only`/`--skip` pretende che il test di freshness passi, e dalla scadenza dei marcatori di giugno 2026 fermerebbe la CI delle PR; entro metà settembre 2027 `_json_esempio()` fissa `ANNI=25` e i test del cruscotto che usano quella fixture cadono quando la persona della fixture compie 38 anni arrotondati.
 
+**Dalla revisione del codice della PR #63**: gli indici della versione anonimizzata erano scritti a piena precisione, e il denominatore comune dei loro rapporti restituiva la base e con lei ogni importo (lo stesso per i pesi delle classi): la versione anonimizzata era reversibile. Corretto nel commit «fix: correzioni dalla revisione del codice della PR (T16, T17)», che arrotonda ogni numero del bundle anonimo alla precisione che la pagina mostra e chiude anche i rilievi tolti qui sotto (`--archivia ""`, due broker, bundle precedente modificato a mano, `os.listdir`, «essenziale» esatto, `NaN`, capitale umano d'esempio).
+
 **Rilievi minori rimandati dalle revisioni**, in attesa della decisione del proprietario (una riga ciascuno; quelli chiusi da un commit successivo non sono riportati).
 
 Ondata 0:
@@ -136,7 +138,7 @@ Look-through:
 - Dopo un reimport un file di composizione può avere righe di quattro e di cinque campi insieme (i lettori le accettano).
 - Lo stesso titolo con ISIN diversi nello stesso strumento somma i pesi ma tiene solo l'ultimo ISIN; un titolo con il nome vuoto si scarta anche se ha un ISIN valido.
 - L'avviso sulla classe con copertura del cambio scatta anche su frasi negate («senza copertura del cambio», «nicht abgesichert»).
-- Il comando suggerito dall'avviso (`--copertura NOME=EUR`) non mette le virgolette a un nome con spazi; `--copertura` ripetuto per lo stesso strumento vince l'ultimo in silenzio; un nome con «=» non si può coprire.
+- Il comando suggerito dall'avviso non mette le virgolette a un nome con spazi (ora `--copertura NOME=VALUTA`, o la valuta scritta subito prima di «Hedged»); `--copertura` ripetuto per lo stesso strumento vince l'ultimo in silenzio; un nome con «=» non si può coprire.
 - L'errore sulle valute non riconosciute chiude con «segnalali per aggiungerli ai sinonimi», che per un codice valuta non è la correzione giusta; `CODICI_VALUTA` accetta anche codici ISO che non sono valute (XXX, XTS, metalli).
 - L'avviso «il file non ha la colonna della valuta» esce anche per i file di ripartizione di Amundi, che non hanno colonne di posizioni.
 - Due righe molto lunghe in `look-through-portafoglio.py`; `_genere()` ritorna una tupla di cinque elementi senza nomi; `--help` elenca tra le costanti di `--set` anche `DIMENSIONI` e `ISIN_TITOLO`, che non sono parametri di scenario.
@@ -145,25 +147,23 @@ Look-through:
 - Alcuni test scrivono con `open(...).write(...)` senza `with` (stile già presente nel runner).
 
 Cruscotto:
-- `--archivia ""` non archivia nulla in silenzio e `-o ""` diventa il default.
+- `-o ""` diventa il default.
 - Le scritture non passano da un file temporaneo e rinomina: un errore di I/O a metà può lasciare un file parziale.
 - L'aiuto di `-o` dice che il default è `cruscotto.html`, ma con `--anonimo` è `cruscotto-anonimo.html`.
 - Con nomi di classe o di settore duplicati in un bundle il confronto prende il primo in silenzio.
 - Sotto i 520 px le tabelle del confronto perdono la semantica di tabella per i lettori di schermo; la larghezza delle etichette delle barre è una stima per carattere, provata solo in Chromium; l'ultima etichetta dell'asse dei grafici a linee può avvicinarsi alla precedente.
-- Versione anonimizzata: due broker che differiscono solo per uno spazio ai bordi finiscono nella stessa etichetta; `base_indice()` chiamata da sola può scegliere una base diversa da quella di `anonimizza()`.
-- Il formato dell'indice stampa «10,00» per 9,996; in indice una variazione sotto la precisione si legge «100,0 | 100,0 | +0,04 (0,0%)»; la marca «(indice)» non è uniforme e il suffisso è sparso in una quindicina di punti del template.
+- Versione anonimizzata: `base_indice()` chiamata da sola può scegliere una base diversa da quella di `anonimizza()`.
+- Il formato dell'indice stampa «10,00» per 9,996; la marca «(indice)» non è uniforme e il suffisso è sparso in una quindicina di punti del template.
 - Nella pagina normale un contenitore a `null` fa fallire il disegno con un errore in console e la pagina resta vuota senza un messaggio (voluto: il generatore non lo produce).
 - `-o X --precedente X` funziona una volta sola: la seconda volta nello stesso giorno la pagina vecchia non c'è più e lo script dice che non è una revisione precedente.
-- Un bundle precedente modificato a mano con un tipo sbagliato (`allocazione.classi` o `obiettivi.obiettivi` non liste) dà un traceback invece di `ERRORE:`; `os.listdir` sulla cartella dell'archivio non è protetto.
 - Il formato dell'indice sotto 1 ha una o due cifre significative, e un importo piccolo non nullo può leggersi «0,00».
 - `confronta()` non guarda `dati_esempio`: i pesi delle classi dell'esempio si confrontano con quelli veri senza dirlo.
 - Nessun controllo preventivo delle scritture su percorsi come `x/../p.html` o su un collegamento simbolico rotto.
-- Test che mancano: percorso non scrivibile; file con data successiva a oggi; basi dell'indice dopo la prima.
-- Nella versione anonimizzata il bundle incorporato porta anche campi che la pagina non disegna e indici a piena precisione: portare solo ciò che si disegna, arrotondato alla precisione mostrata, ridurrebbe ancora la superficie.
+- Test che mancano: basi dell'indice dopo la prima.
+- Nella versione anonimizzata il bundle incorporato porta anche campi che la pagina non disegna: portare solo ciò che si disegna ridurrebbe ancora la superficie.
 - La sostituzione dei nomi è scritta campo per campo invece di essere guidata da `CAMPI_NOME`; manca come fixture un bundle vero della 0.12.0; `_json_esempio()` non fissa la data.
-- Gli indicatori confrontano «essenziale» in modo esatto, gli script a monte per sottostringa.
-- Un template mancante e un `NaN` in un JSON sorgente finiscono male (c'era già).
-- Dal riesame delle correzioni della revisione finale: `capitale-umano.py` sa quando gira sul suo esempio ma non lo scrive nel JSON, quindi la versione anonimizzata rifiuta il piano di ribilanciamento d'esempio ma non il capitale umano d'esempio (oggi lo copre solo la frase sugli importi di default: estendere il rifiuto è la prossima cosa da fare sulla riservatezza); la guardia dei test sui «lordi» copre i percorsi numerici del bundle e non gli id delle voci del confronto (una voce lorda aggiunta a `CONFRONTI` non verrebbe fermata: basta un'asserzione che lega le etichette con «lord» a `VOCI_CONFRONTO_TOLTE`); la nota della sezione Pensione della pagina anonima parla del tasso netto anche quando la sezione non lo mostra; una priorità fuori dal vocabolario, ora tolta, lascia una cella vuota nella tabella degli obiettivi; il messaggio di rifiuto del piano d'esempio porta tra parentesi `(dati_esempio)`.
+- Un template mancante finisce male (c'era già).
+- Dal riesame delle correzioni della revisione finale: la guardia dei test sui «lordi» copre i percorsi numerici del bundle e non gli id delle voci del confronto (una voce lorda aggiunta a `CONFRONTI` non verrebbe fermata: basta un'asserzione che lega le etichette con «lord» a `VOCI_CONFRONTO_TOLTE`); la nota della sezione Pensione della pagina anonima parla del tasso netto anche quando la sezione non lo mostra; una priorità fuori dal vocabolario, ora tolta, lascia una cella vuota nella tabella degli obiettivi; il messaggio di rifiuto del piano d'esempio porta tra parentesi `(dati_esempio)`.
 
 ## 4. Regole di lavoro
 

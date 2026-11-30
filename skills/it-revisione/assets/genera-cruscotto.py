@@ -24,9 +24,9 @@ generata dal plugin o una cartella di foto (si prende la più recente con data p
 Versione anonimizzata: --anonimo scrive (di default in cruscotto-anonimo.html) una pagina da mostrare ad altri, senza
 importi in euro (diventano un indice, un solo fattore per tutta la pagina), senza nomi di obiettivi, broker e file, senza
 grandezze lorde della pensione e senza avvisi, note e motivi; priorità, profili ed etichette degli scenari tornano al
-vocabolario del plugin, mentre i nomi delle classi restano come li ha scritti l'utente (vedi anonimizza()). Rifiuta il
-piano di ribilanciamento d'esempio, i cui importi sono pubblici. Non si usa con --archivia: l'archivio serve al confronto
-e tiene gli importi veri.
+vocabolario del plugin, mentre i nomi delle classi restano come li ha scritti l'utente; indici e quote hanno solo le cifre
+che la pagina mostra (vedi anonimizza()). Rifiuta il piano di ribilanciamento e il capitale umano d'esempio, i cui importi
+sono pubblici. Non si usa con --archivia: l'archivio serve al confronto e tiene gli importi veri.
 
 ONESTÀ METODOLOGICA
 - Il cruscotto disegna i numeri degli script, non ne calcola di nuovi: ogni valore della pagina
@@ -167,6 +167,11 @@ def _allocazione(alloc, rib):
     if alloc:
         f, d = alloc
         sezione["target_aggregato"] = {k: numero_di(d, f"aggregato.{k}", f) for k in ("azioni", "obbligazioni", "liquidita", "totale")}
+        # le quote dagli importi veri: la versione anonimizzata arrotonda gli indici, e il loro rapporto non darebbe più la
+        # stessa quota della voce «Quota azionaria del target» del confronto
+        tot = sezione["target_aggregato"]["totale"]
+        sezione["quote_target"] = {k: sezione["target_aggregato"][k] / tot if tot else None
+                                   for k in ("azioni", "obbligazioni", "liquidita")}
         sezione["capitale"] = numero_di(d, "capitale", f)
         sezione["obiettivi"] = [estrai(o, ("nome", "profilo", "tipo", "richiesto", "allocato", "peso_az"), f, f"obiettivi[{i}]")
                                 for i, o in enumerate(lista_di(d, "obiettivi", f))]
@@ -214,7 +219,9 @@ def _look_through(lt):
         "valute": valute, "quota_euro": numero_di(d, "quota_euro", f, nullo=True) if "quota_euro" in d else None,
         "titoli": titoli[:n_report],
         "n_titoli_diretti": len(voci("titoli")) - len(titoli),
-        "quota_primi_titoli": numero_di(d, "quota_primi_titoli", f),
+        # con i titoli diretti tolti la quota è quella dei titoli mostrati (a monte comprende anche i diretti)
+        "quota_primi_titoli": sum(t["peso"] for t in titoli[:n_report]) if len(titoli) < len(voci("titoli"))
+        else numero_di(d, "quota_primi_titoli", f),
         "n_posizioni": len(lista_di(d, "posizioni", f)) + len(senza),
         "n_senza_composizione": len(senza),
         "quota_senza_composizione": sum(numero_di(x, "quota", f, dove=f"senza_composizione[{i}].") for i, x in enumerate(senza)),
@@ -272,7 +279,8 @@ def _pensione(inps, mc, netto, ponte=None, riscatto=None):
         f, d = ponte
         sezione["ponte"] = {k: numero_di(d, k, f) for k in ("eta_uscita", "eta_pensione_vecchiaia", "anni_ponte", "capitale_ponte",
                                                             "probabilita_successo", "costo_permanente_lordo_annuo")}
-        sezione["ponte"]["capitale_necessario"] = {k: numero_di(d, f"capitale_necessario.{k}", f) for k in ("85%", "95%")}
+        # None quando ponte-pensione.py non trova un capitale che basti (scrive NaN, letto come None)
+        sezione["ponte"]["capitale_necessario"] = {k: numero_di(d, f"capitale_necessario.{k}", f, nullo=True) for k in ("85%", "95%")}
         sezione["ponte"]["rita"] = {"attiva": campo(d, "rita.attiva", f),
                                     "eta_inizio": numero_di(d, "rita.eta_inizio", f, nullo=True),
                                     "rata_netta": numero_di(d, "rita.rata_netta", f, nullo=True)}
@@ -303,6 +311,8 @@ def _capitale_umano(cu):
         "eta_sorpasso": numero_di(d, "eta_sorpasso", f, nullo=True),
         "stato_sorpasso": campo(d, "stato_sorpasso", f),
         "settore": settore,
+        # un JSON di prima non ha dati_esempio: vale come dati dell'utente
+        "dati_esempio": d.get("dati_esempio") is True,
     }
 
 
@@ -363,7 +373,8 @@ def _indicatori(b):
         ind.append({"id": "valore_portafoglio", "etichetta": "Valore in portafoglio",
                     "valore": b["fiscalita"]["totali"]["totale_valore"], "formato": "euro", "fonte": "estratto del broker", "nota": ""})
     if b["obiettivi"]:
-        essenziali = [o for o in b["obiettivi"]["obiettivi"] if o["priorita"] == "essenziale"]
+        # la regola degli script a monte e della versione anonimizzata: «essenz» nel testo, senza maiuscole
+        essenziali = [o for o in b["obiettivi"]["obiettivi"] if priorita_del_plugin(o["priorita"]) == "essenziale"]
         if essenziali:
             peggiore = min(essenziali, key=lambda o: o["probabilita_successo"])
             ind.append({"id": "probabilita_essenziali", "etichetta": "Probabilità minima degli obiettivi essenziali",
@@ -385,14 +396,15 @@ def _indicatori(b):
 
 def componi_bundle(sorgenti, data, versione_plugin):
     """Il bundle della pagina da {tipo: (nome del file, JSON)}. Chiavi delle sezioni (le legge cruscotto.html):
-    - allocazione: target_aggregato {azioni, obbligazioni, liquidita, totale} | None, capitale, obiettivi
+    - allocazione: target_aggregato {azioni, obbligazioni, liquidita, totale} | None, quote_target {azioni, obbligazioni,
+      liquidita} (le stesse in frazione del totale, None se il totale è zero; senza allocatore manca), capitale, obiettivi
       [{nome, profilo, tipo, richiesto, allocato, peso_az}], classi [{classe, peso, target, tight, wide,
       fuori_banda, risultante}] | None (dal ribilanciamento);
     - look_through: copertura {settori, paesi, titoli, e regioni, valute se il JSON le ha}, settori e titoli [{nome, peso}]
       (i titoli delle posizioni dirette esclusi, contati in n_titoli_diretti), paesi [{nome, peso}] con «altri N paesi»
       oltre i primi dieci, regioni [{nome, peso}] | None, valute [{nome, peso}] | None (le prime otto, poi «altre N valute»),
       quota_euro (quota in euro della parte coperta dalle valute) | None; senza le chiavi nuove, None;
-      quota_primi_titoli, n_posizioni, n_senza_composizione, quota_senza_composizione;
+      quota_primi_titoli (dei titoli mostrati), n_posizioni, n_senza_composizione, quota_senza_composizione;
     - obiettivi: modello, n_sim, obiettivi [{nome, profilo, priorita, anni, target_oggi, target_nominale, gia,
       probabilita_successo, capitale_finale {p10, mediana, p90}, versamento_deterministico,
       versamento_confidenza, confidenza}], totale_versamento_deterministico, totale_versamento_confidenza;
@@ -407,7 +419,7 @@ def componi_bundle(sorgenti, data, versione_plugin):
       eta_anticipata_senza_riscatto, eta_anticipata_con_riscatto} | None;
     - capitale_umano: voci [{nome, valore}], esposizione_finanziaria, esposizione_totale, proiezione
       [{eta, F (patrimonio finanziario), HC (capitale umano), esposizione, p10, p90}], eta_sorpasso, stato_sorpasso, settore {settore, quota_settore_fin,
-      peso_mondo, sovrappeso} | None;
+      peso_mondo, sovrappeso} | None, dati_esempio (il capitale umano gira sull'esempio dello script);
     - fiscalita: totali, per_broker, zainetto [{broker, anno, scade_il, stato, importo_26_equivalente}], avvisi
       (solo quelli di zainetto e broker), avvisi_omessi (quanti nominavano una posizione);
     - ribilanciamento: totale, totale_post, imposta, prelievo, drift {classe: {peso, target, drift, tight, wide,
@@ -460,10 +472,15 @@ def _e_numero(x):
     return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
 
 
+def _lista(b, *percorso):
+    """La lista lungo il percorso, [] se manca o non è una lista (una sezione di tipo sbagliato lascia fuori le sue righe)."""
+    elenco = _via(b, *percorso)
+    return elenco if isinstance(elenco, list) else []
+
+
 def _da_lista(b, percorso, chiave_nome, nome, chiave_valore):
     """Il campo `chiave_valore` dell'elemento di una lista del bundle il cui `chiave_nome` è `nome`."""
-    elenco = _via(b, *percorso)
-    for x in elenco if isinstance(elenco, list) else []:
+    for x in _lista(b, *percorso):
         if isinstance(x, dict) and x.get(chiave_nome) == nome:
             return x.get(chiave_valore)
     return None
@@ -519,17 +536,17 @@ def _confronti_generati(prima, ora):
     """Le righe che dipendono dai dati, nel formato di CONFRONTI: i cinque indicatori (per id), il peso di ogni
     classe presente in entrambe le revisioni, i primi tre settori del look-through di oggi."""
     righe = []
-    for ind in _via(ora, "indicatori") or []:
+    for ind in _lista(ora, "indicatori"):
         if isinstance(ind, dict) and isinstance(ind.get("id"), str):
             righe.append(("indicatori", ind["id"], str(ind.get("etichetta", ind["id"])), ind.get("formato"),
                           lambda b, i=ind["id"]: _da_lista(b, ("indicatori",), "id", i, "valore")))
-    classi = lambda b: [c["classe"] for c in _via(b, "allocazione", "classi") or [] if isinstance(c, dict) and "classe" in c]  # noqa: E731
+    classi = lambda b: [c["classe"] for c in _lista(b, "allocazione", "classi") if isinstance(c, dict) and "classe" in c]  # noqa: E731
     in_prima = classi(prima)
     for classe in classi(ora):
         if classe in in_prima:
             righe.append(("allocazione", f"peso_{classe}", f"Peso {classe}", "percento",
                           lambda b, c=classe: _da_lista(b, ("allocazione", "classi"), "classe", c, "peso")))
-    for s in (_via(ora, "look_through", "settori") or [])[:3]:
+    for s in _lista(ora, "look_through", "settori")[:3]:
         if isinstance(s, dict) and isinstance(s.get("nome"), str):
             righe.append(("look_through", f"settore_{s['nome']}", f"Settore {s['nome']}", "percento",
                           lambda b, n=s["nome"]: _da_lista(b, ("look_through", "settori"), "nome", n, "peso")))
@@ -539,7 +556,7 @@ def _confronti_generati(prima, ora):
 def _obiettivi_per_nome(b):
     """{nome senza spazi ai bordi: [obiettivi]} nell'ordine del bundle."""
     per_nome = {}
-    for o in _via(b, "obiettivi", "obiettivi") or []:
+    for o in _lista(b, "obiettivi", "obiettivi"):
         if isinstance(o, dict) and isinstance(o.get("nome"), str):
             per_nome.setdefault(o["nome"].strip(), []).append(o)
     return per_nome
@@ -572,8 +589,8 @@ def _confronta_obiettivi(prima, ora):
 
 def confronta(prima, ora):
     """Il confronto tra due bundle (la revisione precedente e quella di oggi, di versione 1 o 2), con le sole
-    grandezze che sono un numero in entrambi: una sezione assente o a None in uno dei due lascia fuori le sue
-    righe, senza errori. Ritorna {data_precedente, plugin_precedente, versioni_diverse, voci, obiettivi}; una voce è
+    grandezze che sono un numero in entrambi: una sezione assente, a None o di un tipo sbagliato (una lista che non è una
+    lista) in uno dei due lascia fuori le sue righe, senza errori. Ritorna {data_precedente, plugin_precedente, versioni_diverse, voci, obiettivi}; una voce è
     {sezione, id, etichetta, formato, prima, ora, delta, delta_rel}: gli importi hanno delta in euro e delta_rel la
     variazione relativa (None se «prima» è zero), le quote hanno delta in frazione e delta_rel None."""
     righe = [*_confronti_generati(prima, ora), *CONFRONTI]
@@ -648,6 +665,7 @@ CAMPI_NON_EURO = frozenset({
     "versione",
     "allocazione.classi[].peso", "allocazione.classi[].target", "allocazione.classi[].tight", "allocazione.classi[].wide",
     "allocazione.classi[].risultante", "allocazione.obiettivi[].peso_az",
+    "allocazione.quote_target.azioni", "allocazione.quote_target.obbligazioni", "allocazione.quote_target.liquidita",
     "look_through.copertura.settori", "look_through.copertura.paesi", "look_through.copertura.titoli",
     "look_through.copertura.regioni", "look_through.copertura.valute",
     "look_through.settori[].peso", "look_through.regioni[].peso", "look_through.paesi[].peso",
@@ -856,8 +874,9 @@ def _elementi(b, *percorso):
 def anonimizza(bundle):
     """Una copia del bundle per la versione anonimizzata (spec §7.2, da cui si scosta togliendo anche i tassi lordi della
     pensione); l'argomento non cambia.
-    - Rifiuta il piano di ribilanciamento d'esempio (ribilanciamento.dati_esempio vero): i suoi importi sono costanti
-      pubbliche dello script e accanto all'indice rivelerebbero il fattore. ErroreDati.
+    - Rifiuta il piano di ribilanciamento e il capitale umano d'esempio (ribilanciamento.dati_esempio,
+      capitale_umano.dati_esempio veri): i loro importi sono costanti pubbliche degli script e accanto all'indice
+      rivelerebbero il fattore. ErroreDati.
     - Ogni importo in euro diventa un indice: importo × 100 / base, un solo fattore per tutta la pagina (la base la
       sceglie base_indice(), dichiarata in anonimo.base); senza importi la base è None e nulla cambia.
     - Azzerati (None): nessuna grandezza lorda della pensione, né importo né tasso (CAMPI_LORDI: importi lordi della
@@ -865,8 +884,9 @@ def anonimizza(bundle):
       importi del riscatto; pensione.tasso_lordo, con le foglie tutte a None, diventa None. Le voci del confronto di
       VOCI_CONFRONTO_TOLTE escono.
     - Nomi: «Obiettivo 1…n» e «Broker A, B…» per ordine di prima comparsa, gli stessi in ogni sezione (anche le chiavi di
-      CHIAVI_RINOMINATE, la nota dell'indicatore, il confronto); il segnaposto DA_FINANZIARE degli ordini resta com'è e
-      non si conta. Dalle fonti restano solo i tipi.
+      CHIAVI_RINOMINATE, la nota dell'indicatore, il confronto); gli obiettivi per nome senza spazi ai bordi, i broker per
+      nome esatto (due broker che differiscono per gli spazi restano due); il segnaposto DA_FINANZIARE degli ordini resta
+      com'è e non si conta. Dalle fonti restano solo i tipi.
     - Vocabolario del plugin (CAMPI_VOCABOLARIO): la priorità torna a essenziale, importante o desiderabile con
       priorita_del_plugin(), altrimenti None; un profilo resta se, senza maiuscole e spazi ai bordi, è uno di
       PROFILI_MODELLO (scritto nella forma del modello), altrimenti diventa «Profilo A, B…» per ordine di prima comparsa,
@@ -876,13 +896,23 @@ def anonimizza(bundle):
       il tipo degli obiettivi dell'allocatore.
     - Fallisce chiuso: un numero non dichiarato (classifica() None) e una stringa non dichiarata (classifica_testo() None)
       diventano None; un formato mancante o sconosciuto in CAMPI_EURO_SE_FORMATO vale importo.
+    - Ultimo passo: nessun numero porta più cifre di quelle che la pagina mostra. Gli importi in indice a un decimale da 10
+      in su e a due sotto (come euro() del template), ogni altro numero non intero a DECIMALI_QUOTE decimali
+      (_cifre_quota()); le variazioni del confronto si rifanno sui valori arrotondati (delta a due decimali per gli importi,
+      a quattro per le quote; delta_rel = delta / prima a quattro, None come prima). A piena precisione ogni indice/100
+      sarebbe la frazione esatta importo/base tra centesimi, e il denominatore comune restituirebbe la base.
     Il resto (percentuali, probabilità, tassi di sostituzione netti, anni, età, date, conteggi, esiti, aggregati del
-    look-through, i nomi delle classi e le chiavi di CHIAVI_CLASSI come li ha scritti l'utente) resta com'è.
+    look-through, i nomi delle classi e le chiavi di CHIAVI_CLASSI come li ha scritti l'utente) resta, con le cifre che
+    la pagina mostra. Il bundle scritto con --json è lo stesso oggetto incorporato nella pagina.
     anonimo = {base, obiettivi, broker}: l'etichetta della base e quanti nomi sono stati sostituiti."""
     if _via(bundle, "ribilanciamento", "dati_esempio") is True:
         raise ErroreDati("il piano di ribilanciamento è quello d'esempio dello script (dati_esempio): i suoi importi sono "
                          "pubblici e, accanto all'indice, rivelerebbero il fattore, cioè tutti gli altri importi. Togli quel "
                          "JSON dai --from, o rigenera il piano dai tuoi dati con ribilanciamento-multibroker.py --dati")
+    if _via(bundle, "capitale_umano", "dati_esempio") is True:
+        raise ErroreDati("il capitale umano è quello d'esempio dello script (dati_esempio): i suoi importi sono pubblici e, "
+                         "accanto all'indice, rivelerebbero il fattore, cioè tutti gli altri importi. Togli quel JSON dai --from, "
+                         "o rigenera il capitale umano dai tuoi dati con capitale-umano.py --dati")
     b = copy.deepcopy(bundle)
     # 0. fallisce chiuso: un numero che non è dichiarato non entra nella pagina
     for percorso, _, contenitore, chiave in list(_percorre(b)):
@@ -901,10 +931,10 @@ def anonimizza(bundle):
                                   if not (isinstance(v, dict) and v.get("id") in VOCI_CONFRONTO_TOLTE)]
     # 2. nomi: gli obiettivi (per nome senza spazi ai bordi, come nel confronto) e i broker, per ordine di prima comparsa
     obiettivi, broker, profili = {}, {}, {}
-    def etichetta(mappa, nome, modello):
-        chiave = nome.strip() if isinstance(nome, str) else nome
+    def etichetta(mappa, chiave, modello):
         return mappa.setdefault(chiave, modello(len(mappa)))
-    ob = lambda n: etichetta(obiettivi, n, lambda i: f"Obiettivo {i + 1}")        # noqa: E731
+    ob = lambda n: etichetta(obiettivi, n.strip() if isinstance(n, str) else n, lambda i: f"Obiettivo {i + 1}")   # noqa: E731
+    # i broker per nome esatto: due chiavi di per_broker che differiscono per gli spazi restano due etichette (e due importi)
     br = lambda n: n if n == DA_FINANZIARE else etichetta(broker, n, lambda i: f"Broker {_lettera(i)}")   # noqa: E731
     modello = {p.casefold(): p for p in PROFILI_MODELLO}
     def profilo(p):
@@ -966,8 +996,47 @@ def anonimizza(bundle):
         for percorso, valore, contenitore, chiave in list(_percorre(b)):
             if _e_importo(percorso, contenitore):
                 contenitore[chiave] = valore * 100 / base[1]
+    # 4. nessun numero porta più cifre di quelle che la pagina mostra: a piena precisione ogni indice/100 è la frazione
+    # esatta importo/base tra centesimi, e il denominatore comune degli indici restituisce la base (lo stesso fanno i rapporti
+    # tra importi, come i pesi delle classi). Le variazioni del confronto si rifanno sui valori arrotondati.
+    for percorso, valore, contenitore, chiave in list(_percorre(b)):
+        if isinstance(valore, float):
+            contenitore[chiave] = _cifre_indice(valore) if _e_importo(percorso, contenitore) else _cifre_quota(valore)
+    for v in _elementi(b, "confronto", "voci"):
+        if _e_numero(v.get("prima")) and _e_numero(v.get("ora")):
+            importo = _e_importo("confronto.voci[].delta", v)
+            v["delta"] = round(v["ora"] - v["prima"], 2 if importo else DECIMALI_QUOTE)
+            v["delta_rel"] = round(v["delta"] / v["prima"], DECIMALI_QUOTE) \
+                if _e_numero(v.get("delta_rel")) and importo and v["prima"] != 0 else None
+    for o in _elementi(b, "confronto", "obiettivi"):
+        for k, dec in (("gia", 2), ("versamento", 2), ("probabilita", DECIMALI_QUOTE)):
+            x = o.get(k)
+            if isinstance(x, dict) and _e_numero(x.get("prima")) and _e_numero(x.get("ora")):
+                x["delta"] = round(x["ora"] - x["prima"], dec)
     b["anonimo"] = {"base": base[0] if base else None, "obiettivi": len(obiettivi), "broker": len(broker)}
     return b
+
+
+# Le cifre che la versione anonimizzata tiene: quelle che la pagina mostra. Gli importi in indice come euro() del template
+# in versione anonima (un decimale da 10 in su, due sotto); ogni altro numero non intero (quote, probabilità, tassi, età,
+# anni) a quattro decimali, quanti ne servono a una percentuale con due decimali.
+DECIMALI_QUOTE = 4
+
+
+def _cifre_indice(x):
+    return round(x, 1) if abs(x) >= 10 else round(x, 2)
+
+
+def _cifre_quota(x):
+    """x a DECIMALI_QUOTE decimali. Se l'arrotondamento cade proprio a metà tra due valori che la pagina mostra con meno
+    cifre (0,5250 tra 52% e 53%, 0,1235 tra 12,3% e 12,4%), si sceglie il vicino dal lato del valore vero: la pagina
+    mostra lo stesso numero che mostrerebbe con x (0,52496 → 0,5249, cioè 52%, come 52,496%)."""
+    r = round(x, DECIMALI_QUOTE)
+    if r != x:
+        n = round(abs(r) * 10 ** DECIMALI_QUOTE)
+        if any(n % m == m // 2 for m in (10, 100, 1000)):
+            r = round(r + (10 ** -DECIMALI_QUOTE if x > r else -10 ** -DECIMALI_QUOTE), DECIMALI_QUOTE)
+    return r
 
 
 def incorpora(template, bundle):
@@ -976,7 +1045,7 @@ def incorpora(template, bundle):
     if template.count(SEGNAPOSTO) != 1:
         raise ErroreDati(f"il template deve contenere {SEGNAPOSTO} esattamente una volta "
                          f"(trovato {template.count(SEGNAPOSTO)} volte): reinstallare il plugin")
-    dati = json.dumps(bundle, ensure_ascii=False).replace("<", "\\u003c")
+    dati = json.dumps(bundle, ensure_ascii=False, allow_nan=False).replace("<", "\\u003c")
     return template.replace(SEGNAPOSTO, dati)
 
 
@@ -1033,17 +1102,41 @@ def _bundle_da_file(percorso):
     return nome, bundle
 
 
+def _data_dichiarata(percorso):
+    """Il generato_il di un bundle JSON se è una data AAAA-MM-GG valida, altrimenti None (anche se il file non si legge)."""
+    try:
+        with open(percorso, encoding="utf-8-sig") as f:
+            d = json.load(f)
+        g = d.get("generato_il") if isinstance(d, dict) else None
+        if isinstance(g, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", g):
+            datetime.date.fromisoformat(g)
+            return g
+    except (OSError, ValueError):
+        pass
+    return None
+
+
 def leggi_precedente(percorso, data_corrente):
     """(nome del file, bundle) della revisione precedente a data_corrente. `percorso` è un bundle JSON, una
     pagina del plugin o una cartella: tra i suoi cruscotto-*.json si prende la foto con il generato_il più
     recente tra quelli precedenti a data_corrente (la data è il generato_il, non il nome del file). Gli altri
-    file della cartella si ignorano; una foto illeggibile ferma la lettura e si nomina, senza saltare a una più
-    vecchia. ErroreDati se manca il percorso o la foto, o se la revisione non è utilizzabile."""
+    file della cartella si ignorano, e così una foto con un generato_il AAAA-MM-GG leggibile e non precedente a
+    data_corrente (per esempio un bundle anonimizzato salvato oggi), che non sarebbe mai scelta: si salta senza
+    validarla. Ogni altra foto illeggibile o non valida ferma la lettura e si nomina, senza saltare a una più
+    vecchia. ErroreDati se manca il percorso o la foto, se la cartella non si può elencare o se la revisione non è
+    utilizzabile."""
     if os.path.isdir(percorso):
-        foto = sorted(f for f in os.listdir(percorso)
+        try:
+            elenco = os.listdir(percorso)
+        except OSError as e:
+            raise ErroreDati(f"impossibile leggere la cartella «{percorso}»: {e}")
+        foto = sorted(f for f in elenco
                       if f.startswith("cruscotto-") and f.endswith(".json") and os.path.isfile(os.path.join(percorso, f)))
         precedenti = []
         for f in foto:
+            data = _data_dichiarata(os.path.join(percorso, f))
+            if data is not None and data >= data_corrente:
+                continue
             nome, bundle = _bundle_da_file(os.path.join(percorso, f))
             if str(bundle["generato_il"]) < data_corrente:
                 precedenti.append((str(bundle["generato_il"]), nome, bundle))
@@ -1070,38 +1163,60 @@ def archivia(bundle, cartella):
     try:
         os.makedirs(cartella, exist_ok=True)
         with open(percorso, "w", encoding="utf-8") as f:
-            f.write(json.dumps(bundle, ensure_ascii=False, indent=2))
+            f.write(json.dumps(bundle, ensure_ascii=False, indent=2, allow_nan=False))
     except OSError as e:
         raise ErroreDati(f"impossibile scrivere {percorso}: {e}")
     return percorso, sovrascritta
 
 
 def _controlla_scrivibile(percorso, crea_cartelle=False):
-    """Prima della prima scrittura: ErroreDati se `percorso` (un file) non si potrà scrivere, perché la sua
-    cartella è un file o un file esiste già al posto di una cartella, o il percorso è una cartella. Solo con
-    `crea_cartelle` (l'archivio) le cartelle mancanti vanno bene, perché le crea lo script; per -o e --json la
-    cartella deve già esistere."""
+    """Prima della prima scrittura: ErroreDati se `percorso` (un file) non si potrà scrivere. Un file che esiste già
+    (anche /dev/null o /dev/stdout) basta che sia scrivibile, qualunque sia la sua cartella. Se non esiste: errore se
+    la sua cartella è un file o un file esiste già al posto di una cartella, se il percorso è una cartella, se la
+    cartella non è scrivibile. Solo con `crea_cartelle` (l'archivio) le cartelle mancanti vanno bene, perché le crea
+    lo script; per -o e --json la cartella deve già esistere. Un'unità o una condivisione che non esiste (risalendo,
+    dirname non avanza più) è una cartella che non esiste."""
     p = os.path.abspath(percorso)
     if os.path.isdir(p):
         raise ErroreDati(f"impossibile scrivere {percorso}: è una cartella")
+    if os.path.exists(p):
+        if not os.access(p, os.W_OK):
+            raise ErroreDati(f"impossibile scrivere {percorso}: file non scrivibile")
+        return
     cartella = os.path.dirname(p)
     if not crea_cartelle and not os.path.exists(cartella):
         raise ErroreDati(f"impossibile scrivere {percorso}: la cartella «{cartella}» non esiste")
     while not os.path.exists(cartella):
-        cartella = os.path.dirname(cartella)
+        su = os.path.dirname(cartella)
+        if su == cartella:
+            raise ErroreDati(f"impossibile scrivere {percorso}: la cartella «{os.path.dirname(p)}» non esiste")
+        cartella = su
     if not os.path.isdir(cartella):
         raise ErroreDati(f"impossibile scrivere {percorso}: «{cartella}» non è una cartella")
     if not os.access(cartella, os.W_OK | os.X_OK):
         raise ErroreDati(f"impossibile scrivere {percorso}: «{cartella}» non è scrivibile")
-    if os.path.exists(p) and not os.access(p, os.W_OK):
-        raise ErroreDati(f"impossibile scrivere {percorso}: file non scrivibile")
 
 
 # ═══════════════════════════ RIGA DI COMANDO ═══════════════════════════
 
+def _senza_non_finiti(nodo):
+    """(copia di nodo con None al posto dei numeri non finiti, quanti erano). Gli script a monte possono scrivere NaN
+    (ponte-pensione.py, quando nessun capitale copre il ponte), che JSON.parse non legge e che il bundle non porta."""
+    if isinstance(nodo, float) and not math.isfinite(nodo):
+        return None, 1
+    if isinstance(nodo, dict):
+        coppie = {k: _senza_non_finiti(v) for k, v in nodo.items()}
+        return {k: v for k, (v, _) in coppie.items()}, sum(n for _, n in coppie.values())
+    if isinstance(nodo, list):
+        coppie = [_senza_non_finiti(v) for v in nodo]
+        return [v for v, _ in coppie], sum(n for _, n in coppie)
+    return nodo, 0
+
+
 def leggi_sorgenti(percorsi):
-    """{tipo: (nome del file, JSON)} dai --from, più l'elenco degli ignorati [(file, script)]."""
-    sorgenti, ignorati = {}, []
+    """{tipo: (nome del file, JSON)} dai --from, più l'elenco degli ignorati [(file, script)] e quello dei file con numeri
+    non finiti, letti come None [(file, tipo, quanti)]."""
+    sorgenti, ignorati, non_finiti = {}, [], []
     for percorso in percorsi:
         nome = os.path.basename(percorso)
         try:
@@ -1115,6 +1230,7 @@ def leggi_sorgenti(percorsi):
             raise ErroreDati(f"impossibile leggere «{percorso}»: {e}")
         if not isinstance(dati, dict):
             raise ErroreDati(f"«{nome}» non è un oggetto JSON: il cruscotto legge i --json degli script del plugin")
+        dati, n = _senza_non_finiti(dati)
         tipo = riconosci(dati)
         if tipo is None:
             raise ErroreDati(f"«{nome}» non è un output riconosciuto. Tipi accettati: {', '.join(ORDINE)} "
@@ -1128,7 +1244,9 @@ def leggi_sorgenti(percorsi):
             raise ErroreDati(f"«{sorgenti[tipo][0]}» e «{nome}» sono dello stesso tipo ({tipo}): passane uno solo, "
                              "il cruscotto non sceglie al posto tuo")
         sorgenti[tipo] = (nome, dati)
-    return sorgenti, ignorati
+        if n:
+            non_finiti.append((nome, tipo, n))
+    return sorgenti, ignorati, non_finiti
 
 
 def versione_plugin():
@@ -1179,6 +1297,9 @@ def main(argv=None):
         ap.error("--solo-dati non scrive la pagina: non si usa con -o")
     if args.solo_dati and not (args.json or args.archivia):
         ap.error("--solo-dati vuole --json o --archivia: altrimenti non scrive nulla")
+    for opzione, valore in (("--archivia", args.archivia), ("--precedente", args.precedente)):
+        if valore is not None and not valore.strip():
+            ap.error(f"{opzione} vuole una cartella o un file, non un testo vuoto")
     if args.anonimo and args.archivia:
         ap.error("--anonimo non si usa con --archivia: l'archivio serve al confronto e tiene gli importi veri")
     if not args.solo_dati and not args.output:
@@ -1190,7 +1311,7 @@ def main(argv=None):
                 data = datetime.date.fromisoformat(args.data).isoformat()
             except ValueError:
                 raise ErroreDati(f"--data {args.data}: data non valida, il formato è AAAA-MM-GG")
-        sorgenti, ignorati = leggi_sorgenti(args.sorgenti)
+        sorgenti, ignorati, non_finiti = leggi_sorgenti(args.sorgenti)
         if not sorgenti:
             raise ErroreDati("nessun JSON che il cruscotto sappia disegnare tra quelli passati")
         precedente = leggi_precedente(args.precedente, data) if args.precedente else None   # letta per intero prima di scrivere
@@ -1206,7 +1327,7 @@ def main(argv=None):
             with open(TEMPLATE, encoding="utf-8") as f:
                 html = incorpora(f.read(), bundle)
         # tutti i controlli prima della prima scrittura: un errore non lascia file a metà
-        testo_bundle = json.dumps(bundle, ensure_ascii=False, indent=2)
+        testo_bundle = json.dumps(bundle, ensure_ascii=False, indent=2, allow_nan=False)
         if args.archivia:
             _controlla_scrivibile(os.path.join(args.archivia, f"cruscotto-{bundle['generato_il']}.json"), crea_cartelle=True)
         for percorso in (args.output, args.json):
@@ -1232,6 +1353,9 @@ def main(argv=None):
         print(f"Archiviato: {archiviato[0]}" + (" (sovrascritta la foto dello stesso giorno)" if archiviato[1] else ""))
     for fonte in bundle["fonti"]:
         print(f"  {fonte['tipo']}" if args.anonimo else f"  {fonte['file']} → {fonte['tipo']}")
+    for nome, tipo, n in non_finiti:
+        print(f"  ⚠️  {tipo if args.anonimo else nome}: {n} {'numero non finito' if n == 1 else 'numeri non finiti'} "
+              f"(NaN o infiniti), {'letto' if n == 1 else 'letti'} come n/d")
     for nome, script in ignorati:
         if script == "cruscotto":
             print(f"  ℹ {'un file' if args.anonimo else nome} è un bundle del cruscotto: ignorato; per il confronto si passa "

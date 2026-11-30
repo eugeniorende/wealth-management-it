@@ -391,7 +391,8 @@ footer .fonti { color: var(--muto); }
     var totali = opz.x.map(function (_, i) {
       return opz.serie.reduce(function (a, s) { return a + (ok(s.valori[i]) ? s.valori[i] : 0); }, 0);
     });
-    var ymax = tetto(Math.max.apply(null, totali.concat([1])));
+    // importi: la scala è il massimo dei totali (gli indici della pagina anonima possono stare sotto 1)
+    var ymax = tetto(Math.max.apply(null, totali) || 1);
     var banda = (W - ml - mr) / n, lb = Math.min(24, banda - 2);
     var Y = function (v) { return mt + (H - mt - mb) * (1 - v / ymax); };
     var s = sv("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": opz.etichetta });
@@ -458,7 +459,8 @@ footer .fonti { color: var(--muto); }
     var righeNome = righe.map(function (r) { return aCapo(r.nome, largo); });
     var extra = (Math.max.apply(null, righeNome.map(function (n) { return n.length; }).concat([1])) - 1) * 14;
     var riga = (sopra ? 44 : 30) + extra, H = righe.length * riga + 4;
-    var max = Math.max.apply(null, righe.map(function (r) { return Math.abs(r.valore) || 0; }).concat([1]));
+    // le quote in scala fino ad almeno 1 (il 100%); gli importi fino al loro massimo, anche quando sono indici sotto 1
+    var max = Math.max.apply(null, righe.map(function (r) { return Math.abs(r.valore) || 0; }).concat(fmt === euro ? [] : [1])) || 1;
     var s = sv("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": etichetta });
     righe.forEach(function (r, i) {
       var y = i * riga + (sopra ? 20 + extra : 6), w = (W - ml - mr) * Math.abs(r.valore) / max, n = righeNome[i];
@@ -512,21 +514,38 @@ footer .fonti { color: var(--muto); }
   // ═══════════════════ SEZIONI ═══════════════════
 
   // Variazione tra due revisioni, neutra: segno e numero. Importi «+€10.000 (+7,7%)», quote «+1,4 punti».
-  // «invariato» si decide sul valore come si scrive: euro interi nella pagina normale, i decimali dell'indice in quella anonima.
+  // Si decide sui valori come si scrivono (euro interi nella pagina normale, i decimali dell'indice in quella anonima, le
+  // quote a un decimale di punto): «invariato» solo se «prima» e «ora» si mostrano uguali; se si mostrano diversi e la
+  // variazione arrotondata è zero, la variazione è la differenza dei due valori mostrati (€129.999 → €130.000: «+€1»).
+  function decimaliEuro(x) { return ANON ? (Math.abs(x) >= 10 ? 1 : 2) : 0; }
+  // il valore come la pagina lo scrive, riletto come numero (euro() e pct() arrotondano allo stesso modo)
+  function mostrato(formato, x) {
+    return Number(nfDec(formato === "euro" ? decimaliEuro(x) : 3).format(x).replace(/\./g, "").replace(",", "."));
+  }
   function zeroMostrato(x) {
     if (!ANON) return Math.round(x) === 0;
     return !/[1-9]/.test(nfDec(Math.abs(x) >= 10 ? 1 : 2).format(Math.abs(x)));
   }
   function variazione(v) {
-    if (v.formato === "euro") {
-      if (!ok(v.delta)) return "n/d";
-      if (zeroMostrato(v.delta)) return "invariato";
-      var d = (v.delta > 0 ? "+" : "") + euro(v.delta);
-      if (!ok(v.delta_rel)) return d;
-      var r = nfDec(1).format(Math.abs(v.delta_rel) * 100) + "%";
-      return d + " (" + (v.delta_rel > 0.0005 ? "+" : v.delta_rel < -0.0005 ? "-" : "") + r + ")";
+    var importo = v.formato === "euro";
+    if (!ok(v.delta)) return "n/d";
+    var delta = v.delta, rel = v.delta_rel;
+    var zero = importo ? zeroMostrato(delta) : Math.abs(delta * 100) < 0.05;
+    if (ok(v.prima) && ok(v.ora)) {
+      var a = mostrato(v.formato, v.prima), b = mostrato(v.formato, v.ora);
+      if (a === b) return "invariato";
+      if (zero) {
+        delta = b - a;
+        if (ok(rel) && a) rel = delta / a;
+      }
+    } else if (zero) {
+      return "invariato";
     }
-    return ok(v.delta) && Math.abs(v.delta * 100) < 0.05 ? "invariato" : punti(v.delta);
+    if (!importo) return punti(delta);
+    var d = (delta > 0 ? "+" : "") + euro(delta);
+    if (!ok(rel)) return d;
+    var r = nfDec(1).format(Math.abs(rel) * 100) + "%";
+    return d + " (" + (rel > 0.0005 ? "+" : rel < -0.0005 ? "-" : "") + r + ")";
   }
   function valoreVoce(formato, x) { return formato === "euro" ? euro(x) : pct(x); }
   function dataIt(d) { return String(d || "").split("-").reverse().join("/"); }
@@ -588,10 +607,11 @@ footer .fonti { color: var(--muto); }
       }
       var righe = [];
       presenti.forEach(function (o) {
-        [["probabilita", "Probabilità", "percento"], ["gia", "Già accumulato", "euro"], ["versamento", "Versamento mensile", "euro"]].forEach(function (q) {
+        // il versamento confrontato è quello con confidenza (nella sezione Obiettivi «Con confidenza»)
+        [["probabilita", "Probabilità", "percento"], ["gia", "Già accumulato", "euro"], ["versamento", "Versamento mensile con confidenza", "euro"]].forEach(function (q) {
           var x = o[q[0]];
           if (!x) { righe.push([o.nome, q[1], "n/d", "n/d", "n/d"]); return; }       // una grandezza non confrontabile si dice, non sparisce
-          righe.push([o.nome, q[1], valoreVoce(q[2], x.prima), valoreVoce(q[2], x.ora), variazione({ formato: q[2], delta: x.delta })]);
+          righe.push([o.nome, q[1], valoreVoce(q[2], x.prima), valoreVoce(q[2], x.ora), variazione({ formato: q[2], prima: x.prima, ora: x.ora, delta: x.delta })]);
         });
       });
       s.appendChild(tabella(["Obiettivo", "Quantità", "Prima", "Ora", "Variazione"], righe, [false, false, true, true, true], true));
@@ -652,10 +672,12 @@ footer .fonti { color: var(--muto); }
         }), [false, true, true, true, true, false])));
     }
     if (a.target_aggregato) {
-      var t = a.target_aggregato, tot = t.totale || 1;
+      // le quote le scrive lo script (un bundle di prima non le ha: si calcolano qui dagli importi)
+      var t = a.target_aggregato, tot = t.totale || 1, q = a.quote_target || {};
+      var quota = function (k) { return q[k] !== undefined ? q[k] : t[k] / tot; };
       if (a.classi) s.appendChild(el("h3", { testo: "Target dell'allocatore" }));
-      s.appendChild(barre([{ nome: "Azioni", valore: t.azioni / tot }, { nome: "Obbligazioni", valore: t.obbligazioni / tot },
-                           { nome: "Liquidità", valore: t.liquidita / tot }], function (v) { return pct(v); }, "Allocazione target"));
+      s.appendChild(barre([{ nome: "Azioni", valore: quota("azioni") }, { nome: "Obbligazioni", valore: quota("obbligazioni") },
+                           { nome: "Liquidità", valore: quota("liquidita") }], function (v) { return pct(v); }, "Allocazione target"));
       s.appendChild(inTabella("Obiettivi e capitale allocato" + IND, tabella(["Obiettivo", "Profilo", "Richiesto", "Allocato", "Azioni"],
         a.obiettivi.map(function (o) { return [o.nome, o.profilo, euro(o.richiesto), euro(o.allocato), pct(o.peso_az, 0)]; }),
         [false, false, true, true, true])));

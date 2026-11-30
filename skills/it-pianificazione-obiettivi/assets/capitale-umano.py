@@ -763,6 +763,8 @@ def main():
             "profilo_usato": {**{k: v for k, v in profilo.items() if k not in ("fonte", "natura")},
                               "eta_pensione": c["ETA_PENSIONE"], "pensione_netta": c["PENSIONE_NETTA"],
                               "eta_fine": c["ETA_FINE"], "origine": origine},
+            # vero senza --dati: il JSON può circolare da solo, e il cruscotto anonimo rifiuta gli importi d'esempio
+            "dati_esempio": esempio,
         })
 
 

@@ -315,9 +315,11 @@ def aggrega(posizioni, composizione, csv_path, avvisi):
     totale = sum(p["valore"] for p in posizioni)
     if not posizioni or totale <= 0:
         errore("controvalore totale zero: nessuna posizione con un valore positivo nei file di --posizioni")
+    for nome in ("N_TITOLI_REPORT", "N_PAESI_REPORT", "N_VALUTE_REPORT"):    # i tagli del report, anche da --set
+        valore = globals()[nome]
+        if isinstance(valore, bool) or not isinstance(valore, int) or valore < 1:
+            errore(f"{nome} = {valore!r}: serve un intero positivo")
     n_report = globals()["N_TITOLI_REPORT"]
-    if isinstance(n_report, bool) or not isinstance(n_report, int) or n_report < 1:
-        errore(f"N_TITOLI_REPORT = {n_report!r}: serve un intero positivo")
 
     con, senza = [], []
     for p in posizioni:

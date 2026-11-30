@@ -555,9 +555,19 @@ PAROLE_COPERTURA = ("hedged", "hedge", "copertura del cambio", "con copertura", 
 
 
 def _testo_cercabile(testo):
-    """Il testo normalizzato con il trattino basso (che normalizza() conserva) come separatore di parole: «world_eur_hedged»
-    contiene la parola «hedged» come «world-eur-hedged»."""
-    return " " + normalizza(testo).replace("_", " ")
+    """Il testo normalizzato con il trattino basso (che normalizza() conserva) come separatore di parole e uno spazio ai
+    bordi: «world_eur_hedged» contiene la parola « hedged » come «world-eur-hedged»."""
+    return " " + normalizza(testo).replace("_", " ") + " "
+
+
+def valuta_della_copertura(cercabile):
+    """Il codice di valuta scritto subito prima di una parola di copertura («USD Hedged», «eur-hedged»), o None."""
+    for parola in PAROLE_COPERTURA:
+        for m in re.finditer(rf" ([a-z]{{3}}) {re.escape(normalizza(parola))} ", cercabile):
+            codice = codice_valuta(m.group(1))
+            if codice:
+                return codice
+    return None
 
 
 def codice_valuta(valore):
@@ -887,10 +897,6 @@ def peso_numerico(valore, virgola):
 
 
 # ── Emittente e data delle posizioni ────────────────────────────────────────
-
-def _testo_cercabile(testo):
-    return " " + normalizza(testo).replace("_", " ") + " "
-
 
 def riconosci_emittente(preambolo, nome_file, forzato=None):
     """(chiave della scheda o None, come): da --emittente, dalle parole del preambolo, dal nome del file."""
@@ -1234,8 +1240,12 @@ def _finalizza(file, strumento, chiave, riconosciuto_da, scheda, col, testi, gre
     cercabile = _testo_cercabile(f"{testo_preambolo} {file}")
     coperta = any(f" {normalizza(parola)}" in cercabile for parola in PAROLE_COPERTURA)
     if coperta and not copertura:
+        # la valuta della copertura solo se è scritta subito prima della parola («USD Hedged»): altrimenti la sceglie l'utente
+        valuta = valuta_della_copertura(cercabile)
         avvisi.append("il file sembra di una classe con copertura del cambio: le valute dei titoli non sono "
-                      f"l'esposizione; se è così reimporta con --copertura {strumento}=EUR")
+                      + (f"l'esposizione; se è così reimporta con --copertura {strumento}={valuta}" if valuta else
+                         f"l'esposizione; se è così reimporta con --copertura {strumento}=VALUTA, con la valuta verso cui la "
+                         "classe è coperta (EUR per una classe «EUR Hedged», USD per una «USD Hedged»)"))
     return {"strumento": strumento, "emittente": chiave, "riconosciuto_da": riconosciuto_da, "file": file,
             "data_posizioni": data, "classificazione": classificazione,
             "colonne": {k: v for k, v in testi.items() if k != "nome"}, "titoli": n_titoli, "esclusi": esclusi,
