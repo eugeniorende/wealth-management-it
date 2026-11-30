@@ -1,0 +1,51 @@
+{
+ "branch": "claude/amazing-noether-l4w4u2",
+ "data": "2026-11-30",
+ "tema": "ondata 2: volatilità personale del reddito e secondo reddito del nucleo (T15)",
+ "spec": "docs/sviluppo/specs/2026-11-30-ondata-2-capitale-umano-design.md",
+ "piani": [
+  "docs/sviluppo/piani/2026-11-30-ondata-2-volatilita.md",
+  "docs/sviluppo/piani/2026-11-30-ondata-2-nucleo.md"
+ ],
+ "esecuzione": "dieci task, un esecutore e un revisore con contesto fresco per ciascuno; revisione finale dell'intero branch (7017b80..ff55b84); una passata di correzioni (commit bf0d966 e 6130d7a) e un riesame mirato",
+ "revisione_della_spec": [
+  "Lo stimatore della parte permanente della prima stesura, simulato dal revisore, dava zero nel 44-58% dei casi con 10-20 anni: sostituito dall'osservata moltiplicata per la quota permanente di letteratura (spec §4.1)",
+  "La versione anonimizzata ricalcola le differenze: le voci del capitale umano escono dal confronto quando cambia il numero dei redditi, invece di restare con «n/d» (spec §6.8)",
+  "La sovrapposizione settoriale resta sulla base di oggi, senza il fondo pensione (spec §6.5)"
+ ],
+ "revisione_finale": {
+  "gravi": 0,
+  "numeri_sbagliati": 0,
+  "importanti": [
+   "L'intervallo del bootstrap non era fissato da nessun test (quattro mutanti sopravvivevano): ora i quattro numeri della fixture sono letterali, con un caso con un anno mancante",
+   "HANDOFF non aggiornato: aggiornato allo stato di fine ondata",
+   "Un anno con NASpI arriva a 52 settimane per le settimane figurative e gonfiava la stima (prova: osservata da 2,8% a 6,5%): un anno con una riga di disoccupazione ora è escluso, riconosciuto dal testo del tipo di contribuzione"
+  ],
+  "minori_corretti": [
+   "blocchi del JSON scritti come numero o lista: errore chiaro al posto del traceback",
+   "controllo di MIN_COPPIE e N_SIM_STIMA",
+   "test dei flussi per persona e del confine delle 8 coppie",
+   "messaggio sull'età finale nel nucleo",
+   "JSON dell'importatore riconosciuto dal cruscotto anche senza il CSV del fondo",
+   "avviso sulla variazione annua più ampia",
+   "etichetta «prima del 1996», singolari e plurali, anni mancanti della tabella",
+   "«—» nella colonna dell'età oltre l'età finale",
+   "documenti: limite del cruscotto nella reference, chiavi del JSON nel CHANGELOG, regole degli anni validi"
+  ]
+ },
+ "verifiche_indipendenti_del_revisore": [
+  "dieci varianti di `persona`: report identico byte per byte alla 0.13.0, JSON identico salvo le chiavi nuove",
+  "percorso atteso del nucleo riscritto dalla spec: 38 righe uguali a 4e-16",
+  "osservata della fixture ricalcolata a mano; massimale ricavato contro le circolari; intervallo contro 20.000 simulazioni indipendenti",
+  "23 mutanti su 31 uccisi prima delle correzioni, compresi i sette della spec; dopo le correzioni cadono anche i sette nominati dalla revisione"
+ ],
+ "riesame_delle_correzioni": "accettate tutte e 23 le voci; nessuna rottura nuova grave o importante",
+ "non_applicati": [
+  "L'avviso sulla variazione più ampia scatta oltre |Δln| > ln 1,5, cioè +50% o −33%: i documenti dicono «oltre il 50%»",
+  "L'avviso sugli anni mancanti della tabella dei prezzi scrive un intervallo anche se gli anni non sono consecutivi",
+  "Le etichette vere delle righe di disoccupazione dell'estratto INPS non sono state verificate su un file reale: resta al proprietario",
+  "Gli altri minori lasciati sono nel § 3.1 dell'HANDOFF"
+ ],
+ "suite": "228 test su 228 con Chromium e LibreOffice obbligatori, sui commit delle correzioni",
+ "workflow": "review-tema-roadmap.js non lanciato"
+}
