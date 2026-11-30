@@ -551,6 +551,17 @@ def _modulo_previdenza(nome):
         sys.path.remove(cartella)
 
 
+def riga_estratto_in_coda(testo, anno, settimane, retribuzione):
+    """Copia di un estratto INPS con una RigaContributi in più in fondo all'elenco, sulla forma dell'ultima riga."""
+    inizio = testo.rindex("<RigaContributi>")
+    fine = testo.index("</RigaContributi>", inizio) + len("</RigaContributi>")
+    riga = testo[inizio:fine]
+    riga = re.sub(r"<Anno>\d{4}</Anno>", f"<Anno>{anno}</Anno>", riga)
+    riga = re.sub(r"(<ContributiUtiliCalcolo>)\d+", rf"\g<1>{settimane}", riga)
+    riga = re.sub(r"(<RetribuzioneEuro>)[\d.,]+", rf"\g<1>{retribuzione}", riga)
+    return testo[:fine] + "\n      " + riga + testo[fine:]
+
+
 def _per_etichetta(ws, testo, col="B"):
     """Valore della colonna col nella riga la cui etichetta in A contiene testo (layout-indipendente)."""
     for r in range(1, ws.max_row + 1):
@@ -928,6 +939,85 @@ def t_o2_recupero():
     assert abs(m.stima_volatilita(serie(sp, se))["indicata"] - sp) < 0.002
     s = m.stima_volatilita(serie(0.05, 0.03))            # quota vera del 58%
     assert abs(s["indicata"] - s["osservata"] * math.sqrt(0.20)) < 1e-12 and s["indicata"] < 0.04
+
+
+@test("O2 volatilità: sezione del report, parametri pronti e JSON sulla fixture di vent'anni")
+def t_o2_report():
+    P, X = asset("it-pianificazione", "importa-previdenza.py"), os.path.join(FIXTURES, "estratto-inps-volatilita.xml")
+    m = carica_modulo(P)
+    _, righe = m.leggi_estratto_inps(X)
+    retrib, sett = {}, {}
+    for r in righe:
+        retrib[r["al"].year] = retrib.get(r["al"].year, 0) + r["retribuzione"]
+        sett[r["al"].year] = sett.get(r["al"].year, 0) + r["settimane"]
+    reali, scarti = m.anni_validi(retrib, sett, 2026, False)
+    s = m.stima_volatilita(reali)
+    pct_it = m.pct                                       # lo stesso formato dello script (motore_bootstrap.pct)
+    assert s["coppie"] == 17 and scarti["parziali"] == [2012]
+    tmp = tempfile.mkdtemp()
+    try:
+        out_json = os.path.join(tmp, "dati.json")
+        rc, out = run_script(P, X, "--set", "ANNO_CORRENTE=2026", "--json", out_json)
+        assert rc == 0, out
+        assert "VOLATILITÀ DEL REDDITO (indicazione, da 17 variazioni annue reali)" in out
+        assert f"Variazioni annue osservate:   {pct_it(s['osservata'])}" in out
+        assert f"Indicazione per sigma_h:      {pct_it(s['indicata'])}   tra {pct_it(s['p10'])} e {pct_it(s['p90'])}" in out
+        assert "Anni esclusi: 1 parziali" in out and "persona.override.sigma_h" in out and "il 20% della loro" in out
+        assert f"override.sigma_h = {s['indicata']:.3f}" in out
+        assert "per capitale-umano.py (indicazione, il default resta il profilo):" in out
+        assert out.index("MONTANTE CONTRIBUTIVO RICOSTRUITO") < out.index("VOLATILITÀ DEL REDDITO") < out.index("PARAMETRI PRONTI")
+        d = json.load(open(out_json, encoding="utf-8"))
+        assert d["sigma_h_coppie"] == 17 and d["quota_permanente"] == 0.2
+        for k in ("osservata", "indicata", "p10", "p90"):
+            assert d[f"sigma_h_{k}"] == round(s[k], 4), k
+        assert {"montante_attuale", "ral_attuale", "anzianita_contributiva"} <= set(d)     # le chiavi di oggi restano
+        rc, out2 = run_script(P, X, "--set", "ANNO_CORRENTE=2026", "--set", "QUOTA_PERMANENTE=0.45")
+        assert f"Variazioni annue osservate:   {pct_it(s['osservata'])}" in out2 and "il 45% della loro" in out2
+        assert f"override.sigma_h = {s['osservata'] * math.sqrt(0.45):.3f}" in out2
+        rc, out3 = run_script(P, X, "--set", "ANNO_CORRENTE=2026", "--anonimo")
+        assert rc == 0 and "VOLATILITÀ DEL REDDITO" in out3
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test("O2 volatilità: non stimabile sugli estratti corti, tabella dei prezzi indietro, quota senza senso")
+def t_o2_non_stimabile():
+    P = asset("it-pianificazione", "importa-previdenza.py")
+    tmp = tempfile.mkdtemp()
+    try:
+        for fixture in ("estratto-inps-test.xml", "estratto-inps-xmlns.xml"):
+            out_json = os.path.join(tmp, "d.json")
+            rc, out = run_script(P, os.path.join(FIXTURES, fixture), "--json", out_json)
+            assert rc == 0 and "VOLATILITÀ DEL REDDITO" in out and "Non stimabile: servono almeno 8" in out, out[-600:]
+            assert "override.sigma_h" not in out
+            d = json.load(open(out_json, encoding="utf-8"))
+            assert all(d[k] is None for k in ("sigma_h_osservata", "sigma_h_indicata", "sigma_h_p10", "sigma_h_p90"))
+            assert isinstance(d["sigma_h_coppie"], int) and d["quota_permanente"] == 0.2
+        X = os.path.join(FIXTURES, "estratto-inps-volatilita.xml")
+        m = carica_modulo(P)
+        ultimo = max(m.VARIAZIONE_PREZZI)
+        # un anno pieno dopo l'ultimo della tabella: resta fuori, con l'avviso (il caso di gennaio)
+        dopo = os.path.join(tmp, "dopo.xml")
+        testo = open(X, encoding="utf-8").read()
+        open(dopo, "w", encoding="utf-8").write(riga_estratto_in_coda(testo, ultimo + 1, 52, 40000))
+        rc, out = run_script(P, dopo, "--set", f"ANNO_CORRENTE={ultimo + 2}")
+        assert rc == 0 and f"la tabella dei prezzi si ferma al {ultimo}" in out and "senza indice dei prezzi" in out, out[-900:]
+        assert "Anni esclusi: 1 parziali, 1 senza indice dei prezzi\n" in out, out[-900:]      # l'ordine dei motivi
+        # un anno al massimale esce dalla stima, ma non con contributi ante 1996 (il massimale non vale per loro)
+        alto = riga_estratto_in_coda(testo, ultimo, 52, 200000)
+        pieno = os.path.join(tmp, "alto.xml")
+        open(pieno, "w", encoding="utf-8").write(alto)
+        rc, out = run_script(P, pieno, "--set", f"ANNO_CORRENTE={ultimo + 2}")
+        assert rc == 0 and "Anni esclusi: 1 parziali, 1 al massimale\n" in out, out[-900:]
+        misto = os.path.join(tmp, "misto.xml")
+        open(misto, "w", encoding="utf-8").write(riga_estratto_in_coda(alto, 1990, 52, 20000))
+        rc, out = run_script(P, misto, "--set", f"ANNO_CORRENTE={ultimo + 2}")
+        assert rc == 0 and "al massimale" not in out and "Anni esclusi: 1 parziali, 1 senza indice dei prezzi\n" in out, out[-900:]   # il 1990 non ha indice
+        for valore in ("0", "1.5", "-0.2", "molta"):
+            rc, so, se = run_script_split(P, X, "--set", f"QUOTA_PERMANENTE={valore}")
+            assert rc != 0 and "Intestatario" not in so and "QUOTA_PERMANENTE" in se, (valore, rc)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 @test("importa-previdenza: con --anonimo non stampa intestatario né data di nascita")

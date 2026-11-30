@@ -13,6 +13,8 @@ e produce:
     con i tassi di capitalizzazione ufficiali ISTAT — variazione media quinquennale del PIL nominale)
   - montante del fondo pensione per comparto (quote nette × ultimo NAV), stima del mix azionario,
     versamenti per anno e per fonte (iscritto / azienda / TFR)
+  - un'INDICAZIONE di sigma_h, la volatilità annua del reddito da lavoro, dalle variazioni reali tra anni pieni
+    consecutivi dell'estratto, con intervallo P10-P90 (solo se ci sono almeno 8 variazioni)
   - un blocco di PARAMETRI PRONTI per proiezione-inps.py e montecarlo-pensione.py: con --json li leggono
     con --from, oppure si passano con --set
 
@@ -33,6 +35,14 @@ ONESTÀ METODOLOGICA
 - Solo il sistema contributivo: le retribuzioni prima del 1996 appartengono alla quota retributiva
   (L. 335/1995 art. 1 c. 12-13), che lo script non calcola; restano fuori dal montante e un avviso
   lo dice.
+- L'indicazione di sigma_h è una stima di massima, non una misura. Quanta parte delle variazioni resta e
+  quanta rientra non si ricava da un solo estratto: si assume la ripartizione media (QUOTA_PERMANENTE, 20%),
+  e l'intervallo non conta questa ipotesi. Chi ha pochi premi ha una parte permanente più alta, chi ne ha
+  molti più bassa. L'estratto dà il lordo, non il netto: l'indicazione è leggermente per eccesso. Il passaggio
+  a part-time con 52 settimane entra nella stima; due datori nello stesso anno si sommano; un cambio con un
+  periodo scoperto rende l'anno parziale ed esce, con le due variazioni che lo toccano. La contribuzione
+  figurativa entra con la retribuzione riportata, salvo l'anno anomalo. È il passato, non il futuro: dopo un
+  cambio di lavoro o di settore non descrive il reddito che ti aspetta.
 - La stima del mix azionario del fondo è EURISTICA (dal nome del comparto): verificala sulla
   nota informativa del fondo.
 """
@@ -406,6 +416,9 @@ def main():
     if isinstance(anno_corrente, bool) or not isinstance(anno_corrente, int) \
             or not INIZIO_CONTRIBUTIVO <= anno_corrente <= 2100:
         errore(f"ANNO_CORRENTE = {ANNO_CORRENTE!r}: serve un anno, per esempio {oggi.year}")
+    if isinstance(QUOTA_PERMANENTE, bool) or not isinstance(QUOTA_PERMANENTE, (int, float)) \
+            or not 0 < QUOTA_PERMANENTE <= 1:
+        errore(f"QUOTA_PERMANENTE = {QUOTA_PERMANENTE!r}: serve una quota tra 0 e 1, per esempio 0.2")
 
     # ------------------------------ INPS ------------------------------
     anag, righe = leggi_estratto_inps(path_xml)
@@ -470,6 +483,35 @@ def main():
         print("    per la pensione usa \"La mia pensione futura\" sul portale INPS, non proiezione-inps.py")
     print("  ⚠ ricostruzione ±qualche %: il valore esatto è ne \"La mia pensione futura\" (portale INPS)")
 
+    # ------------------------ VOLATILITÀ DEL REDDITO ------------------------
+    reali, scarti = anni_validi(retrib, sett, anno_corrente, bool(prima))
+    stima = stima_volatilita(reali)
+    esclusi = [f"{len(scarti[k])} {nome}" for k, nome in (
+        ("parziali", "parziali"), ("senza_indice", "senza indice dei prezzi"),
+        ("al_massimale", "al massimale"), ("anomali", "anomali")) if scarti[k]]
+    fuori_tabella = [a for a in scarti["senza_indice"] if a > max(VARIAZIONE_PREZZI)]
+    print()
+    if stima["indicata"] is None:
+        print("VOLATILITÀ DEL REDDITO")
+        print(f"  Non stimabile: servono almeno {MIN_COPPIE} variazioni tra anni pieni consecutivi, "
+              f"l'estratto ne ha {stima['coppie']}.")
+    else:
+        print(f"VOLATILITÀ DEL REDDITO (indicazione, da {stima['coppie']} variazioni annue reali)")
+        print(f"  Variazioni annue osservate:   {pct(stima['osservata'])}")
+        print(f"  Indicazione per sigma_h:      {pct(stima['indicata'])}   tra {pct(stima['p10'])} e "
+              f"{pct(stima['p90'])} (P10-P90 della stima)")
+    if esclusi:
+        print(f"  Anni esclusi: {', '.join(esclusi)}")
+    if fuori_tabella:
+        print(f"  ⚠ la tabella dei prezzi si ferma al {max(VARIAZIONE_PREZZI)}: l'anno {max(VARIAZIONE_PREZZI) + 1} "
+              "resta fuori dalla stima finché non si aggiorna VARIAZIONE_PREZZI")
+    if stima["indicata"] is not None:
+        print(f"  ⚠ L'indicazione è la parte delle variazioni che resta: si assume che sia il {pct(QUOTA_PERMANENTE, 0)} "
+              "della loro\n    varianza, la media misurata sulle famiglie (Carroll e Samwick 1997), non la tua. "
+              "L'intervallo\n    non conta questa ipotesi.")
+        print("  ⚠ La lente del capitale umano usa il valore del profilo. Per usare questa, scrivila in\n"
+              "    persona.override.sigma_h. Muove solo la fascia della proiezione.")
+
     # -------------------------- FONDO PENSIONE --------------------------
     fp_montante = None
     if path_csv:
@@ -521,6 +563,9 @@ def main():
         print(f"  ETA_ATTUALE      = {eta_stampata((oggi - anag['nascita']).days / 365.25, anonimo)}")
     print("per riscatto-laurea.py:")
     print(f"  ANZIANITA_ATTUALE = {anzianita}   # settimane utili / 52, al massimo 52 per anno")
+    if stima["indicata"] is not None:
+        print("per capitale-umano.py (indicazione, il default resta il profilo):")
+        print("  override.sigma_h = " + format(stima["indicata"], ".3f"))   # valore da incollare, col punto
     if fp_montante is not None:
         print("per montecarlo-pensione.py:")
         print(f"  FP_POT_ATTUALE      = {fp_montante:_.0f}")
@@ -532,6 +577,10 @@ def main():
     if args.json:   # mai nomi né date: solo i parametri (l'età come nei parametri pronti)
         dati = {"montante_attuale": round(montante, 2), "ral_attuale": round(ral_rif, 2),
                 "anzianita_contributiva": anzianita, "contributi_solo_dal_1996": bool(prima)}
+        for k in ("osservata", "indicata", "p10", "p90"):
+            dati[f"sigma_h_{k}"] = None if stima[k] is None else round(stima[k], 4)
+        dati["sigma_h_coppie"] = stima["coppie"]
+        dati["quota_permanente"] = QUOTA_PERMANENTE
         if "nascita" in anag:
             dati["eta_attuale"] = eta_stampata((oggi - anag["nascita"]).days / 365.25, anonimo)
         if fp_montante is not None:

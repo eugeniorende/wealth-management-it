@@ -1,0 +1,173 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<EstrattoConto>
+  <DatiAnagrafici>
+    <Cognome>ROSSI</Cognome>
+    <Nome>MARIO</Nome>
+    <DataNascita><Giorno>15</Giorno><Mese>03</Mese><Anno>1990</Anno></DataNascita>
+    <Sesso>Maschio</Sesso>
+  </DatiAnagrafici>
+  <RegimeGenerale>
+    <Contributi>
+      <RigaContributi>
+        <PeriodoDal><Giorno>01</Giorno><Mese>01</Mese><Anno>2005</Anno></PeriodoDal>
+        <PeriodoAl><Giorno>31</Giorno><Mese>12</Mese><Anno>2005</Anno></PeriodoAl>
+        <TipoContribuzione>Lavoro dipendente</TipoContribuzione>
+        <ContributiUtiliCalcolo>52</ContributiUtiliCalcolo>
+        <RetribuzioneEuro>24000</RetribuzioneEuro>
+        <Descrizione>AZIENDA TEST SRL</Descrizione>
+      </RigaContributi>
+      <RigaContributi>
+        <PeriodoDal><Giorno>01</Giorno><Mese>01</Mese><Anno>2006</Anno></PeriodoDal>
+        <PeriodoAl><Giorno>31</Giorno><Mese>12</Mese><Anno>2006</Anno></PeriodoAl>
+        <TipoContribuzione>Lavoro dipendente</TipoContribuzione>
+        <ContributiUtiliCalcolo>52</ContributiUtiliCalcolo>
+        <RetribuzioneEuro>25200</RetribuzioneEuro>
+        <Descrizione>AZIENDA TEST SRL</Descrizione>
+      </RigaContributi>
+      <RigaContributi>
+        <PeriodoDal><Giorno>01</Giorno><Mese>01</Mese><Anno>2007</Anno></PeriodoDal>
+        <PeriodoAl><Giorno>31</Giorno><Mese>12</Mese><Anno>2007</Anno></PeriodoAl>
+        <TipoContribuzione>Lavoro dipendente</TipoContribuzione>
+        <ContributiUtiliCalcolo>52</ContributiUtiliCalcolo>
+        <RetribuzioneEuro>26100</RetribuzioneEuro>
+        <Descrizione>AZIENDA TEST SRL</Descrizione>
+      </RigaContributi>
+      <RigaContributi>
+        <PeriodoDal><Giorno>01</Giorno><Mese>01</Mese><Anno>2008</Anno></PeriodoDal>
+        <PeriodoAl><Giorno>31</Giorno><Mese>12</Mese><Anno>2008</Anno></PeriodoAl>
+        <TipoContribuzione>Lavoro dipendente</TipoContribuzione>
+        <ContributiUtiliCalcolo>52</ContributiUtiliCalcolo>
+        <RetribuzioneEuro>27800</RetribuzioneEuro>
+        <Descrizione>AZIENDA TEST SRL</Descrizione>
+      </RigaContributi>
+      <RigaContributi>
+        <PeriodoDal><Giorno>01</Giorno><Mese>01</Mese><Anno>2009</Anno></PeriodoDal>
+        <PeriodoAl><Giorno>31</Giorno><Mese>12</Mese><Anno>2009</Anno></PeriodoAl>
+        <TipoContribuzione>Lavoro dipendente</TipoContribuzione>
+        <ContributiUtiliCalcolo>52</ContributiUtiliCalcolo>
+        <RetribuzioneEuro>27500</RetribuzioneEuro>
+        <Descrizione>AZIENDA TEST SRL</Descrizione>
+      </RigaContributi>
+      <RigaContributi>
+        <PeriodoDal><Giorno>01</Giorno><Mese>01</Mese><Anno>2010</Anno></PeriodoDal>
+        <PeriodoAl><Giorno>31</Giorno><Mese>12</Mese><Anno>2010</Anno></PeriodoAl>
+        <TipoContribuzione>Lavoro dipendente</TipoContribuzione>
+        <ContributiUtiliCalcolo>52</ContributiUtiliCalcolo>
+        <RetribuzioneEuro>28900</RetribuzioneEuro>
+        <Descrizione>AZIENDA TEST SRL</Descrizione>
+      </RigaContributi>
+      <RigaContributi>
+        <PeriodoDal><Giorno>01</Giorno><Mese>01</Mese><Anno>2011</Anno></PeriodoDal>
+        <PeriodoAl><Giorno>31</Giorno><Mese>12</Mese><Anno>2011</Anno></PeriodoAl>
+        <TipoContribuzione>Lavoro dipendente</TipoContribuzione>
+        <ContributiUtiliCalcolo>52</ContributiUtiliCalcolo>
+        <RetribuzioneEuro>30600</RetribuzioneEuro>
+        <Descrizione>AZIENDA TEST SRL</Descrizione>
+      </RigaContributi>
+      <RigaContributi>
+        <PeriodoDal><Giorno>01</Giorno><Mese>01</Mese><Anno>2012</Anno></PeriodoDal>
+        <PeriodoAl><Giorno>31</Giorno><Mese>12</Mese><Anno>2012</Anno></PeriodoAl>
+        <TipoContribuzione>Lavoro dipendente</TipoContribuzione>
+        <ContributiUtiliCalcolo>30</ContributiUtiliCalcolo>
+        <RetribuzioneEuro>24500</RetribuzioneEuro>
+        <Descrizione>AZIENDA TEST SRL</Descrizione>
+      </RigaContributi>
+      <RigaContributi>
+        <PeriodoDal><Giorno>01</Giorno><Mese>01</Mese><Anno>2013</Anno></PeriodoDal>
+        <PeriodoAl><Giorno>31</Giorno><Mese>12</Mese><Anno>2013</Anno></PeriodoAl>
+        <TipoContribuzione>Lavoro dipendente</TipoContribuzione>
+        <ContributiUtiliCalcolo>52</ContributiUtiliCalcolo>
+        <RetribuzioneEuro>31200</RetribuzioneEuro>
+        <Descrizione>AZIENDA TEST SRL</Descrizione>
+      </RigaContributi>
+      <RigaContributi>
+        <PeriodoDal><Giorno>01</Giorno><Mese>01</Mese><Anno>2014</Anno></PeriodoDal>
+        <PeriodoAl><Giorno>31</Giorno><Mese>12</Mese><Anno>2014</Anno></PeriodoAl>
+        <TipoContribuzione>Lavoro dipendente</TipoContribuzione>
+        <ContributiUtiliCalcolo>52</ContributiUtiliCalcolo>
+        <RetribuzioneEuro>30400</RetribuzioneEuro>
+        <Descrizione>AZIENDA TEST SRL</Descrizione>
+      </RigaContributi>
+      <RigaContributi>
+        <PeriodoDal><Giorno>01</Giorno><Mese>01</Mese><Anno>2015</Anno></PeriodoDal>
+        <PeriodoAl><Giorno>31</Giorno><Mese>12</Mese><Anno>2015</Anno></PeriodoAl>
+        <TipoContribuzione>Lavoro dipendente</TipoContribuzione>
+        <ContributiUtiliCalcolo>52</ContributiUtiliCalcolo>
+        <RetribuzioneEuro>32800</RetribuzioneEuro>
+        <Descrizione>AZIENDA TEST SRL</Descrizione>
+      </RigaContributi>
+      <RigaContributi>
+        <PeriodoDal><Giorno>01</Giorno><Mese>01</Mese><Anno>2016</Anno></PeriodoDal>
+        <PeriodoAl><Giorno>31</Giorno><Mese>12</Mese><Anno>2016</Anno></PeriodoAl>
+        <TipoContribuzione>Lavoro dipendente</TipoContribuzione>
+        <ContributiUtiliCalcolo>52</ContributiUtiliCalcolo>
+        <RetribuzioneEuro>33100</RetribuzioneEuro>
+        <Descrizione>AZIENDA TEST SRL</Descrizione>
+      </RigaContributi>
+      <RigaContributi>
+        <PeriodoDal><Giorno>01</Giorno><Mese>01</Mese><Anno>2017</Anno></PeriodoDal>
+        <PeriodoAl><Giorno>31</Giorno><Mese>12</Mese><Anno>2017</Anno></PeriodoAl>
+        <TipoContribuzione>Lavoro dipendente</TipoContribuzione>
+        <ContributiUtiliCalcolo>52</ContributiUtiliCalcolo>
+        <RetribuzioneEuro>35900</RetribuzioneEuro>
+        <Descrizione>AZIENDA TEST SRL</Descrizione>
+      </RigaContributi>
+      <RigaContributi>
+        <PeriodoDal><Giorno>01</Giorno><Mese>01</Mese><Anno>2018</Anno></PeriodoDal>
+        <PeriodoAl><Giorno>31</Giorno><Mese>12</Mese><Anno>2018</Anno></PeriodoAl>
+        <TipoContribuzione>Lavoro dipendente</TipoContribuzione>
+        <ContributiUtiliCalcolo>52</ContributiUtiliCalcolo>
+        <RetribuzioneEuro>34800</RetribuzioneEuro>
+        <Descrizione>AZIENDA TEST SRL</Descrizione>
+      </RigaContributi>
+      <RigaContributi>
+        <PeriodoDal><Giorno>01</Giorno><Mese>01</Mese><Anno>2019</Anno></PeriodoDal>
+        <PeriodoAl><Giorno>31</Giorno><Mese>12</Mese><Anno>2019</Anno></PeriodoAl>
+        <TipoContribuzione>Lavoro dipendente</TipoContribuzione>
+        <ContributiUtiliCalcolo>52</ContributiUtiliCalcolo>
+        <RetribuzioneEuro>37500</RetribuzioneEuro>
+        <Descrizione>AZIENDA TEST SRL</Descrizione>
+      </RigaContributi>
+      <RigaContributi>
+        <PeriodoDal><Giorno>01</Giorno><Mese>01</Mese><Anno>2020</Anno></PeriodoDal>
+        <PeriodoAl><Giorno>31</Giorno><Mese>12</Mese><Anno>2020</Anno></PeriodoAl>
+        <TipoContribuzione>Lavoro dipendente</TipoContribuzione>
+        <ContributiUtiliCalcolo>52</ContributiUtiliCalcolo>
+        <RetribuzioneEuro>36200</RetribuzioneEuro>
+        <Descrizione>AZIENDA TEST SRL</Descrizione>
+      </RigaContributi>
+      <RigaContributi>
+        <PeriodoDal><Giorno>01</Giorno><Mese>01</Mese><Anno>2021</Anno></PeriodoDal>
+        <PeriodoAl><Giorno>31</Giorno><Mese>12</Mese><Anno>2021</Anno></PeriodoAl>
+        <TipoContribuzione>Lavoro dipendente</TipoContribuzione>
+        <ContributiUtiliCalcolo>52</ContributiUtiliCalcolo>
+        <RetribuzioneEuro>39800</RetribuzioneEuro>
+        <Descrizione>AZIENDA TEST SRL</Descrizione>
+      </RigaContributi>
+      <RigaContributi>
+        <PeriodoDal><Giorno>01</Giorno><Mese>01</Mese><Anno>2022</Anno></PeriodoDal>
+        <PeriodoAl><Giorno>31</Giorno><Mese>12</Mese><Anno>2022</Anno></PeriodoAl>
+        <TipoContribuzione>Lavoro dipendente</TipoContribuzione>
+        <ContributiUtiliCalcolo>52</ContributiUtiliCalcolo>
+        <RetribuzioneEuro>38900</RetribuzioneEuro>
+        <Descrizione>AZIENDA TEST SRL</Descrizione>
+      </RigaContributi>
+      <RigaContributi>
+        <PeriodoDal><Giorno>01</Giorno><Mese>01</Mese><Anno>2023</Anno></PeriodoDal>
+        <PeriodoAl><Giorno>31</Giorno><Mese>12</Mese><Anno>2023</Anno></PeriodoAl>
+        <TipoContribuzione>Lavoro dipendente</TipoContribuzione>
+        <ContributiUtiliCalcolo>52</ContributiUtiliCalcolo>
+        <RetribuzioneEuro>43200</RetribuzioneEuro>
+        <Descrizione>AZIENDA TEST SRL</Descrizione>
+      </RigaContributi>
+      <RigaContributi>
+        <PeriodoDal><Giorno>01</Giorno><Mese>01</Mese><Anno>2024</Anno></PeriodoDal>
+        <PeriodoAl><Giorno>31</Giorno><Mese>12</Mese><Anno>2024</Anno></PeriodoAl>
+        <TipoContribuzione>Lavoro dipendente</TipoContribuzione>
+        <ContributiUtiliCalcolo>52</ContributiUtiliCalcolo>
+        <RetribuzioneEuro>44600</RetribuzioneEuro>
+        <Descrizione>AZIENDA TEST SRL</Descrizione>
+      </RigaContributi>
+    </Contributi>
+  </RegimeGenerale>
+</EstrattoConto>
