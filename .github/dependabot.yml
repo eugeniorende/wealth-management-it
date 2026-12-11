@@ -1,4 +1,4 @@
-# Tiene aggiornate le versioni delle GitHub Actions usate nei workflow.
+# Tiene aggiornate le versioni delle GitHub Actions usate nei workflow e le dipendenze Python dei test.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -6,3 +6,8 @@ updates:
     schedule:
       interval: weekly
     labels: [ci]
+  - package-ecosystem: pip
+    directory: /tests
+    schedule:
+      interval: weekly
+    labels: [dependencies]

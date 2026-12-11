@@ -1,0 +1,27 @@
+# Aggiunge al GitHub Project le issue e le PR appena aperte.
+# Si attiva solo se la variabile di repository PROJECT_NUMBER è impostata, e serve
+# il secret PROJECT_TOKEN (un token con scope `project`: il GITHUB_TOKEN non può
+# scrivere su un Project dell'utente). Istruzioni: docs/sviluppo/gestione-progetto.md.
+# Usa solo la CLI `gh`, senza action di terze parti. pull_request_target non esegue
+# codice della PR: nessun checkout.
+name: progetto
+
+on:
+  issues:
+    types: [opened, transferred]
+  pull_request_target:
+    types: [opened, reopened]
+
+permissions: {}
+
+jobs:
+  aggiungi:
+    if: ${{ vars.PROJECT_NUMBER != '' && github.actor != 'dependabot[bot]' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Aggiungi al Project
+        env:
+          GH_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+          PROJECT_NUMBER: ${{ vars.PROJECT_NUMBER }}
+          URL: ${{ github.event.issue.html_url || github.event.pull_request.html_url }}
+        run: gh project item-add "$PROJECT_NUMBER" --owner "${{ github.repository_owner }}" --url "$URL"
