@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Roadmap e decisioni prese
+    url: https://github.com/eugeniorende/wealth-management-it/blob/develop/ROADMAP.md
+    about: Prima di aprire una richiesta controlla se la voce è già in ROADMAP.md.

@@ -1,0 +1,37 @@
+name: Segnalazione (errore o dato normativo sbagliato)
+description: Un calcolo, un testo o un dato normativo che non torna.
+labels: [bug]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Pianificazione e capitale umano
+        - Pianificazione autonomi
+        - Obiettivi
+        - Ribilanciamento
+        - Revisione
+        - Fiscale e minusvalenze
+        - Cruscotto e look-through
+        - Dati normativi
+        - Packaging e CI
+    validations:
+      required: true
+  - type: textarea
+    id: cosa
+    attributes:
+      label: Cosa non torna
+      description: Cosa ti aspettavi e cosa è successo. Se è un numero, indica il valore atteso e la fonte.
+    validations:
+      required: true
+  - type: textarea
+    id: riproduzione
+    attributes:
+      label: Come riprodurlo
+      description: Comando o skill usati, input (senza dati personali), versione del plugin.
+  - type: input
+    id: fonte
+    attributes:
+      label: Fonte primaria
+      description: Normattiva, Gazzetta Ufficiale, circolare INPS o Agenzia delle Entrate, COVIP. Le fonti secondarie non bastano a chiudere un problema.

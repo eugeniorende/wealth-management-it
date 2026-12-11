@@ -1,0 +1,19 @@
+# Categorie delle note di release generate da `gh release create --generate-notes`
+# (workflow release.yml). Le PR si classificano per label.
+changelog:
+  exclude:
+    labels: [ignore-for-release]
+    authors: [dependabot]
+  categories:
+    - title: Dati normativi
+      labels: ["area:dati-normativi"]
+    - title: Correzioni
+      labels: [bug]
+    - title: Novità
+      labels: [enhancement]
+    - title: Documentazione
+      labels: [documentation]
+    - title: CI e dipendenze
+      labels: [ci, dependencies]
+    - title: Altro
+      labels: ["*"]
