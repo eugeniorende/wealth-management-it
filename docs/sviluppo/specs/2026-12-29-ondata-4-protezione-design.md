@@ -258,7 +258,7 @@ Lo stato «verificato» dell'Appendice A viene da una lettura del 29/12/2026 fat
 3. Art. 14 c. 2 e c. 3 D.Lgs. 252/2005 e art. 2122 c.c. (§5.4).
 4. Quali redditi contano per la Tabella F; art. 9 n. 2 RDL 636/1939 per l'alternativa dei 15 anni.
 5. Circolare 8/E/2016 sul perimetro del «rischio demografico»; circolare 17/E/2006 risp. 4 su contraente e assicurato; DM 22/12/2000 sulle polizze di non autosufficienza; circolare 6/E/2025 sul tetto alle spese.
-6. Riduzione di 440 euro: atto che l'ha introdotta e trattamento dei contratti fino al 2024 (nessuna prassi trovata).
+6. Riduzione di 440 euro: atto che l'ha introdotta e trattamento dei contratti fino al 2024 (alla stesura nessuna prassi trovata; l'esito è nel verbale delle fonti).
 7. Soglie 2026 della Tabella F e assegno sociale: sull'Allegato 2 della circolare INPS 153/2025 (qui sono ricalcolate dal trattamento minimo).
 8. Valori 2027: circolare INPS di rinnovo (trattamento minimo provvisorio +3,2%, non ancora pubblicata); legge di bilancio 2027 in Gazzetta, che nel testo approvato dalla Camera non tocca premi, superstiti e invalidità ma rivede uno scaglione IRPEF per il 2027. I valori 2027 entrano con l'ondata 3 (parametri 2027), non qui.
 
@@ -317,7 +317,16 @@ Lo stato «verificato» dell'Appendice A viene da una lettura del 29/12/2026 fat
 - capienza oltre l'IRPEF lorda: un avviso, senza calcolare l'imposta netta. Le detrazioni per lavoro o pensione vengono prima di quella dei premi: con un reddito basso la detrazione dei premi può essere in tutto o in parte inutilizzabile e il premio netto può essere pari al premio pagato. L'avviso esce quando l'IRPEF lorda meno 1.955 euro è sotto la detrazione (§7.1);
 - cruscotto: il picco si confronta tra due revisioni solo a perimetro invariato (`protezione_cambiata`) (§8.3);
 - cruscotto: nella versione anonimizzata il conto fiscale dei premi è tolto (§8.3);
-- cruscotto: durata e andamento si vedono nella pagina anche a gate chiuso; la frase sulla copertura la pagina non la scrive mai (§8.3).
+- cruscotto: durata e andamento si vedono nella pagina anche a gate chiuso; la frase sulla copertura la pagina non la scrive mai (§8.3);
+- capienza, seconda parte: `altri_oneri_detraibili` è una spesa, non una detrazione; nel solo controllo dell'avviso vale il 19%, entro il tetto alle spese. Con persone a carico l'avviso ricorda che le loro detrazioni non sono calcolate; nessun numero cambia (§7.1);
+- file d'esempio passati per percorso: `dati_esempio` è vero se i valori sono quelli dell'esempio distribuito, note libere escluse, nella lente come nel fabbisogno (§8.2);
+- `reddito_imponibile` di un partner a carico: riduce la pensione ai superstiti e non entra nei redditi di chi resta; il calcolo resta, un avviso lo dice (§5.3, §6.1);
+- tutti già in pensione: una riga al posto di tabella, forma e sensibilità; nella pagina, a picco zero senza il blocco `bisogni`, la frase non nomina la misura (§8.2, §8.3);
+- età di pensione oltre l'età finale: la lente non la rifiuta, quindi redditi e serie si fermano all'età finale, con un avviso; il reddito dell'ultimo anno, che la proiezione della lente non porta, è quello dell'anno prima con la crescita della persona (§5);
+- debiti non scontati e patrimonio fermo oltre l'ultima riga della proiezione: ipotesi scritte nel report, in `--help` e nella reference (§5.3, §5.4);
+- `capitale-umano.py --json -`: solo il JSON su stdout, come gli altri script che lo prevedono, e le note su stderr (§8.2);
+- motivi del gate: un elenco chiuso di testi senza cifre, perché arrivano nella pagina anonimizzata (§5.5, §8.3);
+- quota di spese per persona: l'avviso esce solo se le spese arrivano a zero mentre qualcuno dipende ancora da quel reddito (§5.3).
 
 ## 15. Cosa resta al proprietario
 
@@ -366,7 +375,7 @@ Stato: **P** fonte primaria (Normattiva, Gazzetta Ufficiale, INPS, Agenzia delle
 | Pagamento tracciabile | obbligatorio | art. 1 c. 679-680 L. 160/2019 | art. 14 c. 2-3 | P |
 | Riduzione oltre 120.000 euro | (240.000 − reddito) / 120.000; i premi non sono esentati | art. 15 c. 3-bis, 3-ter, 3-quater | art. 14 c. 8-10 | P |
 | Tetto alle spese oltre 75.000 euro | 14.000 o 8.000 euro × 0,50 / 0,70 / 0,85 / 1; premi solo dei contratti dal 1/1/2025 | art. 16-ter c. 1-5 | art. 18 c. 1-5 | P |
-| Riduzione oltre 200.000 euro | 440 euro sul totale degli oneri al 19%, dal periodo d'imposta 2026 | art. 16-ter c. 5-bis | art. 18 c. 6 | P; contratti fino al 2024 senza prassi |
+| Riduzione oltre 200.000 euro | 440 euro sul totale degli oneri al 19%, dal periodo d'imposta 2026 | art. 16-ter c. 5-bis | art. 18 c. 6 | P; contratti fino al 2024: solo istruzioni in bozza (verbale delle fonti) |
 | Polizze miste | detraibile la sola quota di premio del rischio | art. 13 c. 2 D.Lgs. 47/2000 | — | P |
 | Capitale in caso di morte | esente IRPEF, a copertura del rischio demografico | art. 34 ultimo comma DPR 601/1973 | invariato | P; perimetro da circ. 8/E/2016 NV |
 | Indennità assicurative e successione | fuori dall'attivo ereditario | art. 12 c. 1 lett. c) D.Lgs. 346/1990 | art. 97 c. 1 lett. c) D.Lgs. 123/2025 | P |

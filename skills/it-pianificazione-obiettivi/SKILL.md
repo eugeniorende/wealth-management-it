@@ -1,8 +1,8 @@
 ---
 name: it-pianificazione-obiettivi
-description: "Pianificazione finanziaria per obiettivi (goals-based) per investitori privati italiani: più obiettivi (casa, figli, pensione integrativa, obiettivi liberi), ciascuno con orizzonte, importo e priorità, profilo di allocazione e piano di accumulo. Usa questa skill quando l'utente parla di pianificare gli investimenti, da dove iniziare, quanto mettere da parte al mese, fondo di emergenza, risparmiare per casa o figli, asset allocation per obiettivo, orizzonte e rischio, «ho X € e non so come allocarli», PAC, bucket strategy, probabilità di raggiungere un obiettivo, Monte Carlo del piano, glide path, capitale umano (reddito da lavoro nella ricchezza totale, «sono un'azione o un'obbligazione?»), fabbisogno di protezione («polizza vita», «se muoio», «se divento invalido»). È a monte di `it-rebalance`, che mantiene l'allocazione target. Postura educativa: mostra allocazioni-tipo come esempi, NON raccomanda titoli specifici, NON sceglie l'allocazione al posto dell'utente e NON è consulenza di investimento."
+description: "Pianificazione finanziaria per obiettivi (goals-based) per investitori privati italiani: più obiettivi (casa, figli, pensione integrativa, obiettivi liberi), ciascuno con orizzonte, importo e priorità, profilo di allocazione e piano di accumulo. Usa questa skill quando l'utente parla di pianificare gli investimenti, da dove iniziare, quanto mettere da parte al mese, fondo di emergenza, risparmiare per casa, figli, università, asset allocation per obiettivo, orizzonte e rischio, «ho X € e non so come allocarli», PAC, bucket strategy, probabilità di raggiungere un obiettivo, Monte Carlo del piano, glide path, capitale umano (reddito da lavoro nella ricchezza totale, «sono un'azione o un'obbligazione?»), fabbisogno di protezione («polizza vita», «se muoio», «se divento invalido»). È a monte di `it-rebalance`, che mantiene l'allocazione target. Postura educativa: mostra allocazioni-tipo come esempi, NON raccomanda titoli specifici, NON sceglie l'allocazione al posto dell'utente e NON è consulenza di investimento."
 metadata:
-  version: "0.27"
+  version: "0.28"
 ---
 
 # it-pianificazione-obiettivi
@@ -262,25 +262,13 @@ python "${CLAUDE_SKILL_DIR}/assets/capitale-umano.py" --dati capitale-umano.json
 python "${CLAUDE_SKILL_DIR}/assets/fabbisogno-protezione.py" --from cu.json --dati protezione.json --json protezione-esito.json
 ```
 
-Un secondo `--from inps.json` (il `--json` di `importa-previdenza.py`) porta montante, anzianità, RAL e `contributi_solo_dal_1996` della **persona 1**; dove c'è la stessa chiave prevale `--dati`. Un `cu.json` scritto da una versione precedente va rigenerato. Con `--json -` esce il solo JSON. Senza argomenti lo script gira sull'esempio, lo dichiara e non mostra le letture.
+Un secondo `--from inps.json` (il `--json` di `importa-previdenza.py`) porta montante, anzianità, RAL e `contributi_solo_dal_1996` della **persona 1**; dove c'è la stessa chiave prevale `--dati`. Un `cu.json` scritto da una versione precedente va rigenerato. Con `--json -` esce il solo JSON. Senza argomenti, o con i file d'esempio non modificati, i dati valgono come d'esempio: lo script lo dichiara e non mostra le letture.
 
 **Lo schema di `protezione.json`.** Importi in euro di oggi; le chiavi che iniziano con `_` sono note libere, le altre non riconosciute sono ignorate con un avviso (un refuso vale zero). Importi, età, anni e percentuali non possono essere negativi.
 
 Blocco `legame`: `"coniugi"` (anche unione civile) o `"conviventi"`. Obbligatorio se nel nucleo c'è un partner (due persone nella lente, o un `partner` a carico), altrimenti non va indicato. Al convivente la pensione ai superstiti non spetta.
 
-Blocco `a_carico`, la lista di chi dipende dai redditi:
-
-| Chiave | Significato | Default |
-|---|---|---|
-| `tipo` | `partner` (solo con una persona nella lente), `figlio`, `altro` | obbligatoria |
-| `eta` | anni di oggi | obbligatoria |
-| `eta_fine` | età fino a cui si conta chi è a carico | `ETA_FINE_A_CARICO`, 90 |
-| `studi` | `scuola`, `universita`, `nessuno`: decide fino a quando il figlio ha la pensione ai superstiti (21, 26, 18 anni) | `nessuno` |
-| `inabile` | `true` o `false`: se inabile dipende fino a `eta_fine` | `false` |
-| `fino_a_eta` | per `altro`: l'età a cui smette di dipendere | `eta_fine` |
-| `reddito_imponibile` | per `partner`: il suo reddito imponibile IRPEF annuo | 0 |
-
-Un figlio che ha già l'età dell'autonomia (26 anni) e non è inabile non serve elencarlo.
+Blocco `a_carico`, la lista di chi dipende dai redditi: `tipo` ed `eta` obbligatorie, poi `eta_fine`, `studi`, `inabile`, `fino_a_eta` (per `altro`) e `reddito_imponibile` (per `partner`). Blocco `bisogni`, facoltativo (senza, la misura di controllo non si calcola): `spese_annue` obbligatoria, `quota_spese_persona`, `debiti` (lista di `residuo` e `anni_residui`) e `spese_una_tantum`. Significati, valori ammessi e default di questi due blocchi in `references/fabbisogno-protezione.md`, «Lo schema di `a_carico` e `bisogni`». Un figlio che ha già l'età dell'autonomia (26 anni) e non è inabile non serve elencarlo.
 
 Blocco `persone`, una voce per ciascuna persona della lente e **nello stesso ordine**:
 
@@ -290,7 +278,7 @@ Blocco `persone`, una voce per ciascuna persona della lente e **nello stesso ord
 | `montante_contributivo` | montante dall'estratto contributivo, euro | assente: prestazioni INPS a zero |
 | `anzianita_contributiva` | anni di contributi (servono almeno 5) | assente: prestazioni INPS a zero |
 | `ral` | retribuzione lorda annua, euro | assente: prestazioni INPS a zero |
-| `gestione` | `fpld` (dipendenti, computo al 33%) o `separata` | `fpld` |
+| `gestione` | `fpld` (dipendenti, computo al 33%) o `separata` (25%; gli altri casi nella reference, «Le prestazioni INPS») | `fpld` |
 | `contributi_solo_dal_1996` | ha il senso di `importa-previdenza.py`: `true` se l'estratto ha retribuzioni **prima** del 1996 e il montante conta solo i contributi successivi (chi lavora dal 1992: `true`; chi ha iniziato nel 2003: `false`). Con `true` le prestazioni sono sottostimate, con un avviso | `false` |
 | `reddito_imponibile` | reddito imponibile IRPEF annuo: serve quando è la persona che resta (imposta e riduzione per cumulo sulla pensione ai superstiti) | 0, con un avviso |
 | `reddito_complessivo` | reddito complessivo annuo, al netto dell'abitazione principale: serve al conto della detrazione | assente: detrazione non calcolata |
@@ -298,17 +286,6 @@ Blocco `persone`, una voce per ciascuna persona della lente e **nello stesso ord
 | `figlio_con_disabilita` | `true` se un figlio a carico ha una disabilità: coefficiente 1 nel tetto alle spese | `false` |
 | `altri_oneri_detraibili` | solo le spese dell'anno che **contano nel tetto** oltre 75.000 euro: senza spese sanitarie, investimenti in start-up e PMI innovative, detrazioni forfetarie, mutui e prestiti fino al 2024, rate di spese fino al 2024 (vedi `polizze-rischio.md`) | 0 |
 | `costi_assistenza_annui` | costi annui di assistenza in caso di invalidità | 0, con un avviso |
-
-`gestione: separata` usa il 25%, il computo dei professionisti con partita IVA: per i collaboratori senza altra copertura è il 33% (prestazioni sottostimate), per chi ha un'altra copertura o una pensione il 24%.
-
-Blocco `bisogni`, facoltativo: senza, la misura di controllo non si calcola.
-
-| Chiave | Significato | Default |
-|---|---|---|
-| `spese_annue` | spese annue del nucleo | obbligatoria |
-| `quota_spese_persona` | quota delle spese che se ne va con chi muore, da 0 a 1 | 1 / (componenti + 1): con due adulti e un figlio 25% |
-| `debiti` | lista di `{"residuo": euro, "anni_residui": anni}`, con `anni_residui` maggiore di zero, ammortizzati in linea retta; un mutuo coperto da una polizza resta qui e la polizza va tra le `coperture` | nessuno |
-| `spese_una_tantum` | spese da pagare una volta, alla morte o all'invalidità | 0 |
 
 Blocco `coperture`, le polizze che ci sono già, una voce per contratto:
 
@@ -327,17 +304,9 @@ Blocco `coperture`, le polizze che ci sono già, una voce per contratto:
 | `pagamento_tracciabile` | pagamento tracciabile: senza, niente detrazione | `true` |
 | `tutela_disabilita_grave` | contratto a tutela di persone con disabilità grave: tetto di 750 euro, solo per il caso morte | `false` |
 
-**Le convenzioni** si cambiano con `--set NOME=VALORE`: `QUOTA_CONSUMO_PROPRIO` (0,25), `ETA_AUTONOMIA` (26), `QUOTA_PATRIMONIO_DISPONIBILE` (1: tutto il portafoglio conta contro il fabbisogno), `SOGLIA_FABBISOGNO` (un anno di reddito netto), `ETA_FINE_A_CARICO` (90).
+**Convenzioni e ipotesi** si cambiano con `--set NOME=VALORE`: quali sono, i default e le costanti che invece sono norme stanno nella reference, «I parametri e la loro natura» e «I dati e come lanciarlo».
 
-`--help` elenca anche delle **ipotesi**, che non sono norme e si cambiano allo stesso modo: `ADDIZIONALE_REGIONALE` (0,0173) e `ADDIZIONALE_COMUNALE` (0,005), addizionali IRPEF medie e indicative sulle pensioni, da sostituire con quelle della propria regione e del proprio comune; `PIL_REALE` (0,005), rendimento reale annuo del montante; `RIDUZIONE_COEFF_ANNUA` (0,007), riduzione relativa annua attesa dei coefficienti di trasformazione; `TOLLERANZA_ANDAMENTO` (0,05), risalita o discesa in quota del picco che non cambia l'andamento. Soglie, aliquote, tetti, massimali, età, requisiti e importi di legge previdenziali e fiscali che restano in `--help` sono norme: si cambiano solo per provare un valore diverso da quello di legge. Il resto (elenchi di chiavi, testi, percorsi) è interno allo script e non si tocca.
-
-**Come leggere il risultato.**
-
-- **Prima gli avvisi** in testa: dicono che cosa manca. Senza i dati previdenziali il fabbisogno è al lordo delle prestazioni INPS.
-- **Le due misure** rispondono a due domande diverse. Il *reddito perso* chiede quanto serve per conservare il tenore di vita costruito su quel reddito, risparmio compreso; i *bisogni di chi resta* quanto serve per pagare le spese dichiarate. Possono differire molto: il nucleo spende molto meno di quanto guadagna o chi resta ha un buon reddito (perso più alto), oppure ci sono debiti, spese una tantum o spese che oggi si reggono anche sul patrimonio (bisogni più alti). Si presentano entrambe: non si fa la media e non si sceglie la più alta. Oltre il 30% di differenza conviene ricontrollare `spese_annue`.
-- **Il gate**: la frase su durata e forma esce solo se è aperto. I motivi che lo chiudono sono dati d'esempio, nessuna persona a carico (per la morte), fabbisogno sotto la soglia. Con il gate chiuso non sostituire la frase con una tua.
-- **Il fisco**: `detrazione` è quella teorica, `detrazione_utilizzabile` non supera l'IRPEF lorda, e il premio al netto si calcola su quest'ultima. Nel tetto alle spese oltre 75.000 euro i premi sono contati **per ultimi**: la detrazione è quanto il premio aggiunge alle altre.
-- **La sensibilità** dice quanto il picco dipende dalle ipotesi: se si dimezza cambiando una sola voce, il numero singolo vale poco.
+**Come leggere il risultato** (il resto nella reference). Prima gli **avvisi** in testa: dicono che cosa manca. Le **due misure** si presentano entrambe: non si fa la media e non si sceglie la più alta. Il **gate**: la frase su durata e forma esce solo se è aperto, e a gate chiuso il report dice perché; non sostituirla con una tua. Il **fisco**: `detrazione` è quella teorica, `detrazione_utilizzabile` non supera l'IRPEF lorda e il premio al netto si calcola su questa.
 
 **La regola della risposta.** Riporta le grandezze con le loro ipotesi, **mai un prodotto, una compagnia, un premio stimato**. Non trasformare i numeri in una raccomandazione di stipulare, cambiare, tenere o disdire una polizza, né in un capitale da assicurare: nemmeno se l'utente lo chiede, e in quel caso si rinvia a un consulente abilitato. In fondo va il disclaimer dello script: strumento educativo, non è consulenza finanziaria, assicurativa o fiscale.
 

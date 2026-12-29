@@ -40,6 +40,18 @@ Ogni skill ha anche una versione propria (`metadata.version` nel frontmatter di 
   - spese oltre il tetto dei 75.000 euro: premi contati per ultimi, dopo gli altri oneri dichiarati, quindi la detrazione è quella marginale del premio; un avviso dà quella con i premi per primi;
   - Gestione Separata: computo al 25%, con avviso sugli altri due casi.
 
+- **Protezione, rilievi minori dell'ondata 4** (issue #77). Con dati che non toccano i casi qui sotto nessun numero cambia.
+  - Un file d'esempio passato per percorso, senza cambiarne i valori, vale come dati d'esempio in `fabbisogno-protezione.py` e in `capitale-umano.py`: niente lettura, e la versione anonimizzata del cruscotto lo rifiuta. Un JSON già scritto così va rigenerato. Le note libere (chiavi con «_») non contano, a qualunque livello.
+  - Con l'età di pensione all'età finale o oltre, il fabbisogno conta anche il reddito dell'ultimo anno, prima perso, e non va oltre l'età finale: in quel caso sale. Se la pensione è oltre l'età finale un avviso lo dice.
+  - Cruscotto: un JSON di protezione con un motivo del gate o un andamento che lo script non scrive (ritoccato a mano) è rifiutato, con il nome del campo; prima il testo finiva nella pagina, anche anonimizzata.
+  - Avvisi: quello sulla capienza tiene conto di `altri_oneri_detraibili` e, con persone a carico, ricorda che le loro detrazioni non sono calcolate; due nuovi per il reddito di un partner a carico: non entra nei redditi di chi resta (anche per i conviventi e senza prestazioni INPS stimate) e, per il coniuge, riduce la pensione ai superstiti; quello su `quota_spese_persona` esce solo se le spese si azzerano mentre qualcuno dipende ancora da quel reddito, anche senza partner.
+  - Il report dichiara le ipotesi su debiti (non scontati) e patrimonio, anche in `--help`; per chi è già in pensione una riga dice perché non ci sono tabelle.
+  - Cruscotto: a picco zero, senza la misura dei bisogni, la frase non nomina più una misura che la pagina non mostra.
+  - `capitale-umano.py --json -` scrive il JSON su stdout, senza report; prima creava un file di nome «-».
+  - `capitale-umano.py`: con l'età di pensione oltre l'età finale il reddito da lavoro, e i versamenti che ne vengono, si fermano all'età finale; prima contavano fino alla pensione. Il report lo dice e il JSON ha la chiave `avvisi`, presente solo in quel caso. **Cambiano** capitale umano, proiezione e sensibilità in quel solo caso, in cui il capitale umano scende.
+
+- **Fonti dell'ondata 4 rilette** (issue #77): nessun numero cambia. Per chi legge le reference: per le polizze di non autosufficienza il decreto 22/12/2000, letto in Gazzetta, aggiunge le funzioni fisiologiche agli atti della vita quotidiana e chiede una durata (di regola l'intera vita), citata anche nell'avviso dello script; le pensioni ai superstiti e di inabilità sono pensioni, non redditi «assimilati a pensione»; senza eredi né designati la posizione resta al fondo pensione collettivo, o va a finalità sociali nelle forme individuali, e il convivente si può designare (si ricava dalla norma); nelle polizze collettive detrae l'assicurato che paga il premio. Verbale in `docs/sviluppo/revisioni/verifica-fonti-ondata-4.md`.
+
 ## v0.14.0 (01/12/2026)
 
 L'ondata 2 del programma di completamento, voci 2.1 e 2.2; la 0.14.0 esce con la sola ondata 2 (decisione del proprietario, 30/11/2026: l'ondata 3 va nella 0.15.0) (spec `docs/sviluppo/specs/2026-11-30-ondata-2-capitale-umano-design.md`, piano `docs/sviluppo/piani/2026-11-30-ondata-2-volatilita.md`).
@@ -446,6 +458,10 @@ Le note di ogni iterazione, fino alla 0.10.0 tenute in fondo a ciascun `SKILL.md
 
 ### it-pianificazione-obiettivi
 
+#### v0.28 (plugin 0.16.0)
+- `fabbisogno-protezione.py` e `capitale-umano.py`: file d'esempio riconosciuti anche per percorso; redditi fino all'età finale quando la pensione è oltre, anche nel capitale umano della lente; avvisi su capienza, partner a carico e quota di spese più precisi; ipotesi nel report; `capitale-umano.py --json -`.
+- Step 9 alleggerito: schema di `a_carico` e `bisogni`, convenzioni e lettura delle misure nella reference `fabbisogno-protezione.md`, con i nuovi limiti dichiarati. La description nomina di nuovo l'università.
+
 #### v0.27 (plugin 0.16.0)
 - Step 9, il fabbisogno di protezione: `fabbisogno-protezione.py` con `esempio-protezione.json`, reference `fabbisogno-protezione.md`, comando `/protezione`, schema di `protezione.json`; `capitale-umano.py --json` con costanti, dati per persona e flussi annui; limiti di `capitale-umano.md` con il rimando.
 
@@ -696,6 +712,9 @@ Roadmap:
 - ✅ Modulazione della banda per la volatilità della classe: fatta in v0.5 (fattore clampato sulla 5/25, con la tensione teorica documentata onestamente), oltre l'allargamento cost-aware
 
 ### it-revisione
+
+#### v0.13 (plugin 0.16.0)
+- `cruscotto.html`: nella sezione «Protezione», a picco zero senza la misura dei bisogni, la frase non nomina la misura del reddito perso.
 
 #### v0.12 (plugin 0.16.0)
 - Contratto di input, passo 5 e template del report con il fabbisogno di protezione (`fabbisogno-protezione.py`); confronto del picco solo a perimetro invariato (`confronto.protezione_cambiata`); un anti-pattern: dai numeri della protezione non si ricava una raccomandazione su una polizza.

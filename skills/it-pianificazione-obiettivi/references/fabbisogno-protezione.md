@@ -92,11 +92,11 @@ La stima parte da `montante_contributivo`, `anzianita_contributiva` e `ral`. Sen
 
 1. **La pensione ai superstiti si conta fino al minore tra l'orizzonte di dipendenza e l'età finale di chi muore.** Oltre quell'età il partner avrebbe avuto comunque la reversibilità: non è una prestazione in più dovuta alla morte precoce.
 2. **Il netto con un altro reddito** è la pensione meno l'imposta in più che provoca. La pensione non può alzare la detrazione da lavoro di chi resta, e il trattamento integrativo non è modellato: sotto 15.000 euro di reddito un avviso lo ricorda.
-3. **Il diritto di un figlio si guarda a fine anno**: l'anno in cui compie 18, 21 o 26 anni non conta. È prudente.
+3. **Il diritto di un figlio si guarda a fine anno**: l'anno in cui compie 18, 21 o 26 anni non conta. È prudente. Il limite dipende da `studi`: 21 anni con `scuola`, 26 con `universita`, 18 con `nessuno`.
 4. **Il reddito imponibile di chi resta è fermo** in euro di oggi, anche dopo la sua pensione.
 5. **Le quote dei figli sono al lordo**: sono redditi loro, di solito sotto la soglia d'imposta. Oltre 8.500 euro l'anno a figlio un avviso dice che la stima è alta.
 6. **`contributi_solo_dal_1996: true`** ha il senso che gli dà `importa-previdenza.py`: ci sono retribuzioni **prima** del 1996 e il montante conta solo i contributi successivi. Le prestazioni sono quindi sottostimate. Non vuol dire che la carriera è iniziata nel 1996.
-7. **`gestione: separata`** usa il 25%, l'aliquota di computo dei professionisti con partita IVA. Per i collaboratori iscritti in via esclusiva è il 33%, per chi ha un'altra copertura il 24%.
+7. **`gestione: separata`** usa il 25%, l'aliquota di computo dei professionisti con partita IVA. Per i collaboratori iscritti in via esclusiva è il 33% (con le eccezioni dette in `superstiti-e-invalidita.md`), per chi ha un'altra copertura o una pensione il 24%.
 
 La RAL cresce come il reddito nella lente. I coefficienti futuri scendono come in `proiezione-inps.py`.
 
@@ -148,13 +148,36 @@ python "${CLAUDE_SKILL_DIR}/assets/fabbisogno-protezione.py" --from cu.json --fr
 
 - `--from` legge il JSON della lente e, per la persona 1, quello di `importa-previdenza.py`; `--dati` prevale.
 - `--dati` porta `legame`, `a_carico`, `persone`, `bisogni` e `coperture`; `assets/esempio-protezione.json` è un esempio completo.
-- Senza argomenti gira sull'esempio, lo dichiara e non mostra le letture.
+- Senza argomenti gira sull'esempio, lo dichiara e non mostra le letture. Lo stesso vale se i file d'esempio, della lente o di `--dati`, sono passati per percorso senza cambiarne i valori.
 - `--set NOME=VALORE` cambia le convenzioni scritte in maiuscolo nella tabella sopra: `QUOTA_CONSUMO_PROPRIO`, `ETA_AUTONOMIA`, `QUOTA_PATRIMONIO_DISPONIBILE`, `SOGLIA_FABBISOGNO`, `ETA_FINE_A_CARICO`. `--help` elenca anche le altre costanti. Alcune sono ipotesi o convenzioni, e si cambiano allo stesso modo: `ADDIZIONALE_REGIONALE` (0,0173) e `ADDIZIONALE_COMUNALE` (0,005), medie indicative da sostituire con quelle della propria regione e del proprio comune; `PIL_REALE` (0,005), rendimento reale del montante; `RIDUZIONE_COEFF_ANNUA` (0,007), riduzione attesa dei coefficienti; `TOLLERANZA_ANDAMENTO` (0,05). Soglie, aliquote, tetti, massimali, età, requisiti e importi di legge previdenziali e fiscali sono norme: si cambiano solo per provare un valore diverso da quello di legge.
 - Sono chiavi di `--dati`: `quota_spese_persona` (in `bisogni`), `consumo_proprio` (in `persone`, al posto di `QUOTA_CONSUMO_PROPRIO`) e `eta_fine` (in `a_carico`, al posto di `ETA_FINE_A_CARICO`). `R_F` e la crescita del reddito vengono dalla lente. L'ordine dei premi non è un parametro.
 
-**Il conto fiscale.** Per chi paga i premi il report dà la detrazione. Tre punti da sapere:
+### Lo schema di `a_carico` e `bisogni`
 
-- `detrazione` è quella teorica; `detrazione_utilizzabile` è il minore tra quella e l'IRPEF lorda, e il **premio al netto** si calcola su questa. Le detrazioni per lavoro o pensione vengono prima di quella dei premi: con un reddito basso la detrazione dei premi può essere in tutto o in parte inutilizzabile e il premio netto può essere pari al premio pagato. Lo script lo avvisa quando l'IRPEF lorda meno 1.955 euro (art. 13 c. 1 lett. a) e c. 3 lett. a) TUIR; dal 2027 art. 13 D.Lgs. 117/2026) è sotto la detrazione; il numero non lo cambia, perché non conosce il tipo di reddito;
+`persone` e `coperture` sono descritte nello Step 9 della skill.
+
+| `a_carico` | Significato | Default |
+|---|---|---|
+| `tipo` | `partner` (solo con una persona nella lente), `figlio`, `altro` | obbligatoria |
+| `eta` | anni di oggi | obbligatoria |
+| `eta_fine` | età fino a cui si conta chi è a carico | `ETA_FINE_A_CARICO`, 90 |
+| `studi` | `scuola`, `universita`, `nessuno`: decide fino a quando il figlio conta per la pensione ai superstiti (vedi «Le prestazioni INPS») | `nessuno` |
+| `inabile` | `true` o `false`: se inabile dipende fino a `eta_fine` | `false` |
+| `fino_a_eta` | per `altro`: l'età a cui smette di dipendere | `eta_fine` |
+| `reddito_imponibile` | per `partner`: il suo reddito imponibile annuo | 0 |
+
+| `bisogni` | Significato | Default |
+|---|---|---|
+| `spese_annue` | spese annue del nucleo | obbligatoria |
+| `quota_spese_persona` | quota delle spese che se ne va con chi muore, da 0 a 1 | 1 / (componenti + 1): con due adulti e un figlio 25% |
+| `debiti` | lista di `{"residuo": euro, "anni_residui": anni}`, con `anni_residui` maggiore di zero | nessuno |
+| `spese_una_tantum` | spese da pagare una volta, alla morte o all'invalidità | 0 |
+
+### Il conto fiscale
+
+Per chi paga i premi il report dà la detrazione. Tre punti da sapere:
+
+- `detrazione` è quella teorica; `detrazione_utilizzabile` è il minore tra quella e l'IRPEF lorda, e il **premio al netto** si calcola su questa. Le detrazioni per lavoro o pensione vengono prima di quella dei premi: con un reddito basso la detrazione dei premi può essere in tutto o in parte inutilizzabile e il premio netto può essere pari al premio pagato. Lo script lo avvisa quando l'IRPEF lorda, meno la detrazione da lavoro a quel reddito (1.955 euro fino a 15.000, art. 13 c. 1 lett. a) e c. 3 lett. a) TUIR; dal 2027 art. 13 D.Lgs. 117/2026) e meno il 19% degli `altri_oneri_detraibili`, è sotto la detrazione; il numero non lo cambia, perché non conosce il tipo di reddito;
 - `premio_detratto_dal_datore` è **in più** rispetto a `premio_annuo` e occupa il tetto per primo;
 - il tetto di 750 euro vale solo per le coperture del caso morte.
 
@@ -167,9 +190,13 @@ python "${CLAUDE_SKILL_DIR}/assets/fabbisogno-protezione.py" --from cu.json --fr
 - Invalidità solo totale e permanente: quella parziale, l'inabilità temporanea e la non autosufficienza in età anziana non sono eventi del modello.
 - Prestazioni INPS con una carriera continua e con il solo montante dichiarato. Integrazione al minimo, indennità una tantum, indennità per morte ed esenzioni degli orfani non sono calcolate.
 - Casse professionali, invalidità civile e rendite INAIL sono fuori.
+- Il `reddito_imponibile` di un partner a carico riduce la pensione ai superstiti stimata, ma non entra nei redditi di chi resta: un avviso lo dice. Un partner con un reddito proprio si descrive meglio come seconda persona della lente.
+- I debiti non sono scontati: conta il capitale residuo di ogni anno, senza interessi.
+- Oltre l'ultima riga della proiezione della lente il patrimonio disponibile resta fermo a quel valore.
+- Se l'età di pensione è oltre l'età finale, redditi e serie si fermano all'età finale e un avviso lo dice.
 - Chi resta può cambiare lavoro, orario o casa: il modello tiene fermi i suoi redditi.
 - Addizionali regionali e comunali ai valori medi di `netto-pensione.py`.
-- Il conto fiscale conosce solo i premi e gli `altri_oneri_detraibili` dichiarati, per l'anno in corso: non ricostruisce il 730.
+- Il conto fiscale conosce solo i premi e gli `altri_oneri_detraibili` dichiarati, per l'anno in corso: non ricostruisce il 730. L'avviso sulla capienza conta anche gli `altri_oneri_detraibili`, al 19% come i premi; le detrazioni per familiari a carico non sono calcolate, e con persone a carico l'avviso lo ricorda. Quando l'avviso non esce, quelle detrazioni possono comunque togliere posto ai premi.
 
 ## Bibliografia
 

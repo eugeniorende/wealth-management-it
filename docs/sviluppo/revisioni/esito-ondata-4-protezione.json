@@ -239,5 +239,25 @@
     "O4 lente: il JSON porta costanti, dati per persona e flussi annui; report e numeri di prima invariati"
    ]
   }
- ]
+ ],
+ "seguito": {
+  "issue": 77,
+  "data": "2026-12-29",
+  "fonti": {
+   "confermate": 20,
+   "corrette": 6,
+   "non_raggiungibili": 1,
+   "non_raggiungibile": "tabella dei coefficienti di trasformazione 2027-2028 su lavoro.gov.it (decreto, data e decorrenza confermati dal comunicato in Gazzetta Ufficiale)"
+  },
+  "minori_chiusi": 19,
+  "correzione_in_piu": "capitale-umano.py: il reddito da lavoro si ferma all'età finale",
+  "restano": [
+   "440 euro sui contratti fino al 2024: solo istruzioni in bozza",
+   "tabella dei coefficienti 2027-2028 da rileggere su fonte primaria",
+   "avviso di capienza assente con le sole detrazioni per familiari a carico",
+   "comunicato in Gazzetta da aggiungere nei due Excel",
+   "«plugin 0.16.0» nella storia delle skill da ricontrollare al rilascio",
+   "19% degli altri oneri nel controllo di capienza: scelta da confermare al proprietario"
+  ]
+ }
 }
