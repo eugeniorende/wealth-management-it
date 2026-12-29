@@ -615,7 +615,7 @@ def t_o4_documentazione():
     readme, changelog, roadmap = L("README.md"), L("CHANGELOG.md"), L("ROADMAP.md")
     assert "/protezione" in readme and "fabbisogno-protezione.py" in readme
     assert "fabbisogno-protezione.py" in changelog.split("## v0.14.0")[0]
-    assert re.search(r"\[x\] \*\*Ondata 4[^\n]*|polizza vita[^\n]*fatt", roadmap) or "4.1" in roadmap
+    assert re.search(r"\[x\][^\n]*[Pp]olizza vita[^\n]*fabbisogno-protezione\.py|\[x\][^\n]*fabbisogno-protezione\.py", roadmap), "ROADMAP: voce della polizza vita non spuntata"
 ```
 
 - [ ] **Step 2:** FAIL.
