@@ -136,7 +136,8 @@ Il picco si ricalcola cambiando un'ipotesi per volta: consumo proprio ±10 punti
 | crescita del montante e coefficienti futuri | da `proiezione-inps.py` | **stima** |
 | quote ai superstiti, cumulo, maggiorazione, coefficienti vigenti | — | **norma** |
 | tetti di premio, 19%, riduzioni per reddito | — | **norma** |
-| ordine dei premi nei tetti, riparto del tetto alle spese | in proporzione | **convenzione**: la norma lascia aperto il primo, il secondo lo sceglie il contribuente |
+| ordine dei premi nei tetti di premio | prima il tetto più basso, poi in proporzione | **convenzione**: la norma non fissa un ordine |
+| posto dei premi nel tetto alle spese oltre 75.000 euro | per ultimi | **convenzione**: lo sceglie il contribuente; così la detrazione è quanto il premio aggiunge |
 
 ## I dati e come lanciarlo
 

@@ -89,7 +89,7 @@ tetto = importo base × coefficiente
 - **Dentro**: i premi dei contratti stipulati **dal 1° gennaio 2025**, con le altre spese detraibili (per i lavori in casa conta la rata dell'anno).
 - **Fuori**: i premi dei contratti stipulati **fino al 31 dicembre 2024**, le spese sanitarie, gli interessi dei mutui contratti fino al 2024, le rate di spese sostenute fino al 2024.
 
-**Se le spese superano il tetto, quali contare lo sceglie il contribuente** (circolare AdE 6/E/2025): può mettere per prime quelle con la detrazione più alta, come i lavori in casa al 50%. Il premio, al 19%, è allora tra gli ultimi, e può restare fuori del tutto. Lo script non conosce le altre spese una per una: attribuisce ai premi una quota del tetto **in proporzione**, che è una convenzione, e nell'avviso dà i due estremi, premi contati per ultimi e premi contati per primi.
+**Se le spese superano il tetto, quali contare lo sceglie il contribuente** (circolare AdE 6/E/2025): può mettere per prime quelle con la detrazione più alta, come i lavori in casa al 50%. Il premio, al 19%, è allora tra gli ultimi, e può restare fuori del tutto. Lo script conta i premi **per ultimi**, nel posto che lasciano gli `altri_oneri_detraibili`: la detrazione che stampa è quanto il premio **aggiunge** a quella delle altre spese. È una convenzione, ed è la più prudente; un avviso dà anche la detrazione con i premi contati per primi. Tra spese al 19% l'ordine non cambia il totale: contare prima il premio toglie posto a un'altra.
 
 ## Oltre 120.000 e 200.000 euro
 
@@ -100,7 +100,7 @@ tetto = importo base × coefficiente
 
 - **Premio di €800, caso morte, reddito di €40.000**: contano €530, detrazione €100,70, costo netto €699,30. I €270 oltre il tetto non danno nulla.
 - **Premio di €400, di cui il datore ha già detratto altri €300**: restano 530 − 300 = €230 di tetto, detrazione €43,70.
-- **Premio di €530, contratto del 2025, reddito di €80.000, nessun figlio, €7.000 di altre spese**: il tetto è €7.000 e le spese sono €7.530. In proporzione contano 530 × 7.000 / 7.530 = €492,70, detrazione €93,61; se il contribuente conta prima le altre spese è zero, se conta prima il premio è €100,70. Con lo stesso contratto stipulato nel 2024 sarebbe €100,70 in ogni caso.
+- **Premio di €530, contratto del 2025, reddito di €80.000, nessun figlio, €7.000 di altre spese**: il tetto è €7.000 e le spese sono €7.530. Le altre spese lo riempiono: il premio non aggiunge detrazione e costa €530 netti (contato per primo darebbe €100,70, al posto di altre spese). Con €6.800 di altre spese restano €200 di posto: detrazione €38,00, costo netto €492,00. Con lo stesso contratto stipulato nel 2024 sarebbe €100,70 in ogni caso.
 - **Premio di €530, reddito di €180.000, contratto del 2024**: 100,70 × (240.000 − 180.000) / 120.000 = €50,35.
 
 ## Nel 730

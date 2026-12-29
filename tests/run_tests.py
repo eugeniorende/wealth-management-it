@@ -6484,10 +6484,15 @@ def t_o4_fisco():
     assert any("a carico" in x for x in conto([cop(400, assicurato=2)])["letture"])                         # la regola, detta
     assert conto([cop(400, contraente=2, assicurato=2)])["premio_pagato"] == 0                             # detrae l'altro contribuente
     # tetto alle spese oltre 75.000: 14.000 × 0,50 = 7.000 (Tabella 11 delle istruzioni del 730/2026)
-    assert round(conto([cop(530, stipulata_dal_2025=True)], 80_000, altri_oneri_detraibili=7_000)["detrazione"], 2) == 93.61   # 530 × 7.000/7.530
+    # i premi si contano dopo le altre spese (è quanto il premio aggiunge): di 7.000 non resta nulla per i 530
+    r = conto([cop(530, stipulata_dal_2025=True)], 80_000, altri_oneri_detraibili=7_000)
+    assert (r["premio_dopo_tetto_spese"], r["detrazione"], r["detrazione_utilizzabile"], r["premio_netto"]) == (0, 0, 0, 530)
+    r = conto([cop(530, stipulata_dal_2025=True)], 80_000, altri_oneri_detraibili=6_800)   # restano 200: 200 × 19% = 38
+    assert r["premio_dopo_tetto_spese"] == 200 and (round(r["detrazione"], 2), round(r["premio_netto"], 2)) == (38.00, 492.00)
+    assert conto([cop(530, stipulata_dal_2025=True)], 80_000, altri_oneri_detraibili=20_000)["premio_dopo_tetto_spese"] == 0   # mai negativo
     assert round(conto([cop(530)], 80_000, altri_oneri_detraibili=7_000)["detrazione"], 2) == 100.70       # contratto del 2024: fuori
     assert round(conto([cop(530, stipulata_dal_2025=True)], 80_000, altri_oneri_detraibili=7_000, figli_a_carico=3)["detrazione"], 2) == 100.70
-    assert round(conto([cop(530, stipulata_dal_2025=True)], 110_000, altri_oneri_detraibili=7_000, figli_a_carico=1)["detrazione"], 2) == 74.89  # 8.000 × 0,70 = 5.600
+    assert round(conto([cop(530, stipulata_dal_2025=True)], 110_000, altri_oneri_detraibili=7_000, figli_a_carico=1)["detrazione"], 2) == 0  # 8.000 × 0,70 = 5.600, già superati
     assert round(conto([cop(530)], 180_000)["detrazione"], 2) == 50.35 and conto([cop(530)], 240_000)["detrazione"] == 0
     assert any("440" in a for a in conto([cop(530)], 210_000)["avvisi"])
     assert any("capienza" in a for a in conto([cop(530)], 400)["avvisi"])    # IRPEF lorda 92 euro
@@ -6504,7 +6509,7 @@ def t_o4_fisco():
     assert r["premio_nel_tetto"] == 530 and any("750" in a for a in r["avvisi"])
     # contratti di date diverse sotto lo stesso tetto: quota in proporzione ai premi, e solo quella entra nel tetto alle spese
     r = conto([cop(530), cop(530, stipulata_dal_2025=True)], 80_000, altri_oneri_detraibili=7_000)
-    assert abs(r["premio_dopo_tetto_spese"] - (265 + 265 * 7_000 / 7_265)) < 1e-9
+    assert r["premio_dopo_tetto_spese"] == 265                               # i 265 del 2024; per quelli del 2025 non resta posto
     r = conto([cop(530, stipulata_dal_2025=True)], 80_000, altri_oneri_detraibili=7_000, figlio_con_disabilita=True)
     assert r["premio_dopo_tetto_spese"] == 530
     # soglie esatte: a 75.000 niente tetto alle spese, a 100.000 la base è ancora 14.000, a 120.000 e 200.000 nessuna riduzione
@@ -6534,31 +6539,32 @@ def t_o4_fisco():
         r = conto(coperture, reddito, altri_oneri_detraibili=altri)
         return round(r["detrazione"], 2), any("non fissa un ordine" in a for a in r["avvisi"])
     misti = [cop(530), nuovo]
-    assert riparto(misti) == (67.74, True)                                   # (265 + 265 × 7.000/20.265) × 19%
+    assert riparto(misti) == (50.35, True)                                   # restano i soli 265 del 2024: 265 × 19%
     assert riparto(misti, altri=6_000) == (100.70, False)                    # 6.000 + 530 < 7.000: nessun ordine cambia nulla
     assert riparto(misti, altri=6_600) == (100.70, True)                     # 6.865 < 7.000, ma con il 2025 per primo 7.130
     assert riparto([cop(200), cop(300, stipulata_dal_2025=True)])[1] is False   # 500 < 530: ci stanno tutti
     assert riparto([nuovo, nuovo])[1] is False                               # una sola epoca
     assert riparto(misti, 70_000) == (100.70, False)                         # sotto 75.000 nessun tetto alle spese
     assert riparto(misti, 240_000) == (0, False)                             # detrazione azzerata comunque
-    # epoche diverse sotto tetti annidati: 530 del 2024, poi 761,14 del 2025: (530 + 761,14 × 7.000/20.761,14) × 19% = 149,46
-    assert riparto([cop(530), cop(1_291.14, "non_autosufficienza", stipulata_dal_2025=True)]) == (149.46, True)
-    # il contrario: 530 del 2025 entrano per intero, con quelli del 2024 per primi resterebbero fuori:
-    # (761,14 + 530 × 7.000/20.530) × 19% = 178,95
-    assert riparto([nuovo, cop(1_291.14, "non_autosufficienza")]) == (178.95, True)
-    # oltre il tetto alle spese sceglie il contribuente (circolare AdE 6/E/2025): l'avviso dà i due estremi del conto
+    # epoche diverse sotto tetti annidati: 530 del 2024, poi 761,14 del 2025 che le altre spese lasciano fuori: 530 × 19%
+    assert riparto([cop(530), cop(1_291.14, "non_autosufficienza", stipulata_dal_2025=True)]) == (100.70, True)
+    # il contrario: i 530 del 2025 restano fuori dal tetto alle spese, contano i 761,14 del 2024: 761,14 × 19% = 144,62
+    assert riparto([nuovo, cop(1_291.14, "non_autosufficienza")]) == (144.62, True)
+    # oltre il tetto alle spese sceglie il contribuente (circolare AdE 6/E/2025): il conto mette i premi per ultimi,
+    # l'avviso dà la detrazione con i premi per primi
     def scelta(coperture, reddito=80_000, altri=7_000):
-        return [a for a in conto(coperture, reddito, altri_oneri_detraibili=altri)["avvisi"] if "6/E/2025" in a]
-    a, = scelta([nuovo])                                                     # 7.000 di altre spese: 0 euro o 530 × 19%
-    assert "€0,00" in a and "€100,70" in a, a
-    a, = scelta([nuovo], altri=6_800)                                        # restano 200 × 19% = 38
-    assert "€38,00" in a and "€100,70" in a, a
-    a, = scelta([nuovo], 180_000, altri=4_000)                               # tetto 8.000 × 0,50 = 4.000; metà detrazione: 50,35
-    assert "€0,00" in a and "€50,35" in a, a
-    a, = scelta(misti)                                                       # i 265 del 2024 restano comunque: 265 × 19%
-    assert "€50,35" in a and "€100,70" in a, a
-    assert not scelta([nuovo], altri=6_000) and not scelta([cop(530)]) and not scelta([nuovo], 70_000)
-    assert not scelta([nuovo], 240_000)
+        r = conto(coperture, reddito, altri_oneri_detraibili=altri)
+        return round(r["detrazione"], 2), [a for a in r["avvisi"] if "6/E/2025" in a]
+    for coperture, reddito, altri, ultimi, primi in (
+            ([nuovo], 80_000, 7_000, 0, "€100,70"),                          # 530 × 19%
+            ([nuovo], 80_000, 6_800, 38.00, "€100,70"),                      # restano 200 × 19%
+            ([nuovo], 180_000, 4_000, 0, "€50,35"),                          # tetto 8.000 × 0,50 = 4.000; metà detrazione
+            (misti, 80_000, 7_000, 50.35, "€100,70")):                       # i 265 del 2024 restano comunque: 265 × 19%
+        valore, avvisi = scelta(coperture, reddito, altri)
+        assert valore == ultimi and len(avvisi) == 1 and primi in avvisi[0] and "per ultimi" in avvisi[0], (valore, avvisi)
+    # il tetto non morde, il contratto è del 2024, il reddito è sotto la soglia o azzera la detrazione: nessun avviso
+    assert scelta([nuovo], altri=6_470) == (100.70, [])                      # 6.470 + 530 = 7.000 esatti
+    assert not scelta([cop(530)])[1] and not scelta([nuovo], 70_000)[1] and not scelta([nuovo], 240_000)[1]
     assert any("spese sanitarie" in a for a in conto([cop(530)], 210_000)["avvisi"])   # fuori dal taglio di 440 euro
     vuoto = conto([])
     assert (vuoto["detrazione"], vuoto["tetto_residuo"], vuoto["letture"]) == (0, 530, [])

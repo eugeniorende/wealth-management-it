@@ -947,15 +947,15 @@ def conto_fiscale(k, n, coperture):
         if limite is not None and dal_2025:
             altri = p.get("altri_oneri_detraibili", 0)
             if altri + dal_2025 > limite:
-                # quali spese stanno nel tetto lo sceglie il contribuente (circolare AdE 6/E/2025): la quota in
-                # proporzione è una convenzione, l'avviso dà gli estremi
-                dopo_spese = nel_tetto - dal_2025 + dal_2025 * limite / (altri + dal_2025)
+                # quali spese stanno nel tetto lo sceglie il contribuente (circolare AdE 6/E/2025): qui i premi vanno
+                # dopo le altre, quindi la detrazione è quanto il premio aggiunge; l'avviso dà l'altro estremo
+                di_prima = nel_tetto - dal_2025
+                dopo_spese = di_prima + max(0, min(dal_2025, limite - altri))
                 if riduzione:
-                    ultimi, primi = (euro((nel_tetto - dal_2025 + x) * ALIQUOTA_DETRAZIONE * riduzione, 2)
-                                     for x in (max(0, limite - altri), min(dal_2025, limite)))
+                    primi = (di_prima + min(dal_2025, limite)) * ALIQUOTA_DETRAZIONE * riduzione
                     avvisi.append("spese oltre il tetto: quali contare lo sceglie il contribuente (circolare AdE 6/E/2025); "
-                                  "qui i premi dei contratti dal 2025 entrano in proporzione. Contati dopo le altre spese "
-                                  f"la detrazione è {ultimi}, contati per primi {primi}")
+                                  "qui i premi dei contratti dal 2025 sono contati per ultimi, dopo altri_oneri_detraibili: "
+                                  f"contati per primi la detrazione sarebbe {euro(primi, 2)}")
             if not altri:
                 avvisi.append("tetto alle spese calcolato con altri_oneri_detraibili a zero: con altre spese detraibili la "
                               "detrazione può essere più bassa")
