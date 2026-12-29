@@ -73,7 +73,7 @@ Il testo in vigore dal 2027 dice «persone con necessità di sostegno intensivo�
 4. 19%.
 5. Riduzione se il reddito supera 120.000 euro.
 6. Taglio di 440 euro se supera 200.000 euro.
-7. Capienza: la detrazione non supera l'IRPEF lorda; l'eccedenza si perde. Le detrazioni per lavoro o pensione vengono prima di quella dei premi: con un reddito basso la detrazione dei premi può essere in tutto o in parte inutilizzabile e il premio netto può essere pari al premio pagato. Lo script lo avvisa quando l'IRPEF lorda meno 1.955 euro (art. 13 c. 1 lett. a) e c. 3 lett. a) TUIR; dal 2027 art. 13 D.Lgs. 117/2026) è sotto la detrazione; il numero non lo cambia, perché non conosce il tipo di reddito.
+7. Capienza: la detrazione non supera l'IRPEF lorda; l'eccedenza si perde. Le detrazioni per lavoro o pensione vengono prima di quella dei premi: con un reddito basso la detrazione dei premi può essere in tutto o in parte inutilizzabile e il premio netto può essere pari al premio pagato. Lo script lo avvisa quando l'IRPEF lorda, meno la detrazione da lavoro a quel reddito (1.955 euro fino a 15.000, art. 13 c. 1 lett. a) e c. 3 lett. a) TUIR; dal 2027 art. 13 D.Lgs. 117/2026) e meno il 19% degli `altri_oneri_detraibili`, è sotto la detrazione; il numero non lo cambia, perché non conosce il tipo di reddito.
 
 Per i passi 3, 5 e 6 il reddito complessivo è al netto dell'abitazione principale e delle sue pertinenze.
 

@@ -6188,8 +6188,18 @@ def t_o4_superstiti():
             {"tipo": "partner", "eta": 40, "eta_fine": 50, "reddito_imponibile": reddito}]})
         return mod.flussi_superstiti(0, 0, n)[0], sum("non entra nei redditi di chi resta" in a for a in mod.avvisi_prestazioni(n))
     assert partner_a_carico("coniugi", 25_000)[1] == 1 and abs(partner_a_carico("coniugi", 25_000)[0] - 1_226.27) < 0.01
-    assert partner_a_carico("coniugi", 0)[1] == 0 and partner_a_carico("conviventi", 25_000)[1] == 0
+    assert partner_a_carico("coniugi", 0)[1] == 0 and partner_a_carico("conviventi", 0)[1] == 0
+    # l'avviso non dipende dal legame né dalle prestazioni INPS; la riduzione della pensione riguarda solo il coniuge
+    assert partner_a_carico("conviventi", 25_000)[1] == 1
     assert "non entra nei redditi" not in avvisi(reddito_imponibile=25_000)      # la persona 2 della lente porta i suoi redditi
+
+    def testo_partner(legame, persona):
+        n = mod.nucleo(solo, {"legame": legame, "persone": [persona], "a_carico": [
+            {"tipo": "partner", "eta": 40, "eta_fine": 50, "reddito_imponibile": 25_000}]})
+        return " | ".join(mod.avvisi_prestazioni(n))
+    senza_montante = testo_partner("coniugi", {})
+    assert "non entra nei redditi di chi resta" in senza_montante and "cumulo" not in senza_montante, senza_montante
+    assert "cumulo" in testo_partner("coniugi", prev) and "cumulo" not in testo_partner("conviventi", prev)
     vuoti = " | ".join(mod.avvisi_prestazioni(mod.nucleo(cu, {"legame": "coniugi"})))
     assert "montante_contributivo" in vuoti and "al lordo delle prestazioni INPS" in vuoti and "è una stima" not in vuoti
 
@@ -7024,6 +7034,10 @@ def t_o4_esempio_per_percorso():
     assert lente(A("esempio-capitale-umano.json"), "uno.json") is True and lente(nucleo, "due.json") is True
     assert lente(mio, "mio.json") is False                                   # basta un valore cambiato
     assert lente(dict(nucleo, _nota="copiato"), "nota.json") is True         # le note libere non sono dati
+    annidata = copy.deepcopy(nucleo); annidata["persone"][0]["_nota"] = "copiato"
+    assert lente(annidata, "annidata.json") is True                          # neanche dentro un oggetto di una lista
+    con_nota = copy.deepcopy(protezione); con_nota["bisogni"]["_nota"] = "copiato"
+    assert fabbisogno("mio.json", con_nota) is True
     assert fabbisogno("due.json", protezione) is True and fabbisogno("due.json", mia) is True      # il JSON della lente d'esempio
     assert fabbisogno("mio.json", protezione) is True and fabbisogno("mio.json", mia) is False     # il --dati d'esempio
     # il cruscotto anonimizzato lo rifiuta come quello generato senza argomenti
@@ -7057,6 +7071,20 @@ def t_o4_motivi_gate():
     assert rc == 0, se[-300:]
     motivi = {m for p in b["protezione"]["persone"] for e in ("morte", "invalidita") for m in p[e]["motivi_gate"]}
     assert motivi == {"fabbisogno sotto la soglia"} and "987654" not in html and "987.654" not in html, motivi
+    # il generatore tiene una copia degli elenchi chiusi (non può importare lo script dell'altra skill): sono uguali
+    gen = carica_modulo(asset("it-revisione", "genera-cruscotto.py"))
+    assert sorted(gen.MOTIVI_GATE) == sorted(elenco), gen.MOTIVI_GATE
+    andamenti = {mod.forma([{"eta": 40 + t, "fabbisogno": v} for t, v in enumerate(valori)], [0] * len(valori))["andamento"]
+                 for valori in ((0, 0), (10, 5, 0), (10, 50, 30, 0), (10, 20, 30))}
+    assert set(gen.ANDAMENTI) == andamenti and len(gen.ANDAMENTI) == len(andamenti) == 4, andamenti
+    # un JSON ritoccato a mano con un testo fuori elenco si ferma, con il campo, e il testo non arriva alla pagina
+    for campo_, valore, atteso in (("motivi", ["picco €123.456 di Mario"], "persone[0].morte.gate.motivi"),
+                                   ("andamento", "irregolare €98.765", "persone[0].morte.forma.andamento")):
+        ritocco = json.load(open(os.path.join(tmp, "p.json"), encoding="utf-8"))
+        ritocco["persone"][0]["morte"]["gate" if campo_ == "motivi" else "forma"][campo_] = valore
+        for extra in ((), ("--anonimo",)):
+            rc, _, se, _, html = _cruscotto(_scrivi_json(os.path.join(tmp, "ritocco.json"), ritocco), extra=extra)
+            assert rc == 1 and atteso in se and "Traceback" not in se and not html, (rc, se[-300:])
 
 
 @test("O4 protezione: con l'età di pensione all'età finale o oltre i redditi arrivano all'ultimo anno, valori chiusi")
@@ -7125,6 +7153,14 @@ def t_o4_lente_reddito_fino_alla_fine():
     assert oltre["bilancio"] == alla_fine["bilancio"] and oltre["proiezione"] == alla_fine["proiezione"]
     dopo = oltre["proiezione"][11]["persone"][0]
     assert dopo["reddito"] == 0 and dopo["HC"] == 0, dopo
+    # e lo dice, nel report e nel JSON; con la pensione all'età finale o prima non c'è nulla da dire
+    nota = "l'età di pensione (67) è oltre l'età finale (50): il reddito da lavoro si ferma all'età finale, senza pensione"
+    assert d["avvisi"] == [nota] and oltre["avvisi"] == [f"persona 1: {nota}"] and "avvisi" not in alla_fine
+    rc, out = run_script(CU, "--dati", _scrivi_json(os.path.join(tmp, "in.json"), {
+        "persona": persona, "pensione": {"netta_annua": 20_000, "eta_fine": 50}, "liquidita": 100_000}), cwd=tmp)
+    assert rc == 0 and out.count(nota) == 1, out[:800]
+    rc, out = run_script(CU)
+    assert rc == 0 and "oltre l'età finale" not in out, out[:800]
 
 
 @test("O4 documentazione: comando, Step 9, schema dei dati, rimandi, README, CHANGELOG e ROADMAP allineati")

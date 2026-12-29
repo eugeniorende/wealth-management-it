@@ -326,6 +326,19 @@ def _n_persone(d, f):
     return n
 
 
+# Gli elenchi chiusi di fabbisogno-protezione.py, copiati (lo script resta autosufficiente; un test li lega alla fonte):
+# MOTIVI_GATE e ANDAMENTI arrivano così come sono nella pagina anonimizzata, quindi un testo diverso ferma tutto.
+MOTIVI_GATE = ("dati d'esempio", "nessuna persona a carico", "fabbisogno sotto la soglia")
+ANDAMENTI = ("nessuno", "decrescente", "crescente poi decrescente", "irregolare")
+
+
+def _nell_elenco(valore, elenco, file, campo_):
+    """`valore` se è uno dell'elenco chiuso; altrimenti ErroreDati con il campo, senza ripetere il testo."""
+    if valore not in elenco:
+        raise ErroreDati(f"«{file}»: {campo_} non è tra i valori che scrive fabbisogno-protezione.py: rigenera il JSON")
+    return valore
+
+
 def _protezione(pr):
     """Il fabbisogno di protezione: solo numeri, età, eventi e stati del gate. Avvisi, letture e motivi del conto fiscale
     sono testi e restano fuori: passa il numero degli avvisi e quello dei premi non ammessi."""
@@ -351,10 +364,10 @@ def _protezione(pr):
             "picco": numero_di(e, "forma.picco", f, dove=dove),
             "eta_picco": numero_di(e, "forma.eta_picco", f, dove=dove),
             "eta_esaurimento": numero_di(e, "forma.eta_esaurimento", f, nullo=True, dove=dove),
-            "andamento": campo(e, "forma.andamento", f, dove),
+            "andamento": _nell_elenco(campo(e, "forma.andamento", f, dove), ANDAMENTI, f, f"{dove}forma.andamento"),
             "costante": campo(e, "forma.costante", f, dove) is True,
             "gate_aperto": campo(e, "gate.aperto", f, dove) is True,
-            "motivi_gate": [str(m) for m in motivi],
+            "motivi_gate": [_nell_elenco(m, MOTIVI_GATE, f, f"{dove}gate.motivi") for m in motivi],
             "serie": [{k: numero_di(r, k, f, dove=f"{dove}serie[{j}].") for k in ("eta", "fabbisogno", "coperto")}
                       for j, r in enumerate(serie)],
         }

@@ -1063,6 +1063,14 @@ def main():
             verifica_eta(persona, cp, f"persone[{i}]", due=len(persone) == 2)
     else:
         verifica_eta(persone[0], c)
+    # il reddito da lavoro si ferma all'età finale anche se la pensione è dopo: si dice, nel report e nel JSON
+    avvisi = []
+    for i, cp in enumerate(c["persone"] if forma_persone else [c]):
+        if cp["ETA_PENSIONE"] > cp["ETA_FINE"]:
+            chi = f"persona {i + 1}: " if len(persone) == 2 else ""
+            avvisi.append(f"{chi}l'età di pensione ({cp['ETA_PENSIONE']}) è oltre l'età finale ({cp['ETA_FINE']}): il reddito "
+                          "da lavoro si ferma all'età finale, senza pensione")
+    note.extend(avvisi)
     if QUOTE_GLIDE is not None:
         if not isinstance(QUOTE_GLIDE, list) or not all(isinstance(x, (int, float)) and 0 <= x <= 1 for x in QUOTE_GLIDE):
             errore("QUOTE_GLIDE: serve una lista di quote tra 0 e 1 (il campo «portafoglio» del JSON del glide path)")
@@ -1136,6 +1144,8 @@ def main():
         "eta_sorpasso_2": p["eta_sorpasso_2"],
         "costanti": {"R_F": c["R_F"], "NU_PENSIONE": c["NU_PENSIONE"]},
     }
+    if avvisi:                            # la chiave c'è solo quando c'è qualcosa da dire
+        risultati["avvisi"] = avvisi
     if args.json == "-":
         print(json.dumps(risultati, ensure_ascii=False, indent=2))
         for n in note:                    # nel JSON le note non ci sono: su stdout romperebbero il JSON

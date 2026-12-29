@@ -637,6 +637,11 @@ def avvisi_prestazioni(n, c=None):
         if p["eta_pensione"] > p["eta_fine"]:
             avvisi.append(f"{nome}: l'età di pensione ({int(p['eta_pensione'])}) è oltre l'età finale ({int(p['eta_fine'])}): "
                           "redditi e serie si fermano all'età finale, senza pensione")
+        partner = n["partner_di"][i]
+        # un partner a carico (in `persone` c'è solo chi porta i suoi redditi): vale con o senza prestazioni INPS
+        partner_a_carico = bool(partner) and len(n["persone"]) == 1 and partner["reddito_imponibile"] > 0
+        if partner_a_carico:
+            avvisi.append(f"{nome}: il reddito_imponibile del partner a carico non entra nei redditi di chi resta")
         if not p.get("costi_assistenza_annui"):
             avvisi.append(f"{nome}: costi_assistenza_annui assente o a zero: i costi di assistenza non sono contati nel "
                           "fabbisogno in caso di invalidità")
@@ -655,7 +660,6 @@ def avvisi_prestazioni(n, c=None):
         if p.get("contributi_solo_dal_1996"):
             avvisi.append(f"{nome}: ci sono retribuzioni prima del 1996 e il montante conta solo i contributi "
                           "successivi: le prestazioni INPS sono sottostimate")
-        partner = n["partner_di"][i]
         if partner and n["legame"] == "conviventi":
             avvisi.append(f"{nome}: al convivente la pensione ai superstiti non spetta; restano le quote dei figli")
         elif partner and len(n["persone"]) == 2 and "reddito_imponibile" not in n["persone"][1 - i]:
@@ -664,9 +668,9 @@ def avvisi_prestazioni(n, c=None):
         if partner and n["legame"] == "coniugi" and 0 < partner["reddito_imponibile"] < 15_000:
             avvisi.append(f"{nome}: chi resta ha un reddito sotto 15.000 euro: il netto della pensione ai superstiti è "
                           "stimato senza il trattamento integrativo")
-        if partner and n["legame"] == "coniugi" and len(n["persone"]) == 1 and partner["reddito_imponibile"] > 0:
+        if partner_a_carico and n["legame"] == "coniugi":
             avvisi.append(f"{nome}: il reddito_imponibile del partner a carico riduce la pensione ai superstiti (imposta e "
-                          "riduzione per cumulo), ma non entra nei redditi di chi resta")
+                          "riduzione per cumulo)")
         if not partner and n["a_carico"] and all(a["tipo"] == "altro" for a in n["a_carico"]):
             avvisi.append(f"{nome}: a carico non ci sono né coniuge né figli: nessuna pensione ai superstiti nel calcolo")
         if any(figli and quota / figli > SOGLIA_QUOTA_FIGLIO

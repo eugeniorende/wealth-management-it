@@ -92,7 +92,7 @@ La stima parte da `montante_contributivo`, `anzianita_contributiva` e `ral`. Sen
 
 1. **La pensione ai superstiti si conta fino al minore tra l'orizzonte di dipendenza e l'età finale di chi muore.** Oltre quell'età il partner avrebbe avuto comunque la reversibilità: non è una prestazione in più dovuta alla morte precoce.
 2. **Il netto con un altro reddito** è la pensione meno l'imposta in più che provoca. La pensione non può alzare la detrazione da lavoro di chi resta, e il trattamento integrativo non è modellato: sotto 15.000 euro di reddito un avviso lo ricorda.
-3. **Il diritto di un figlio si guarda a fine anno**: l'anno in cui compie 18, 21 o 26 anni non conta. È prudente.
+3. **Il diritto di un figlio si guarda a fine anno**: l'anno in cui compie 18, 21 o 26 anni non conta. È prudente. Il limite dipende da `studi`: 21 anni con `scuola`, 26 con `universita`, 18 con `nessuno`.
 4. **Il reddito imponibile di chi resta è fermo** in euro di oggi, anche dopo la sua pensione.
 5. **Le quote dei figli sono al lordo**: sono redditi loro, di solito sotto la soglia d'imposta. Oltre 8.500 euro l'anno a figlio un avviso dice che la stima è alta.
 6. **`contributi_solo_dal_1996: true`** ha il senso che gli dà `importa-previdenza.py`: ci sono retribuzioni **prima** del 1996 e il montante conta solo i contributi successivi. Le prestazioni sono quindi sottostimate. Non vuol dire che la carriera è iniziata nel 1996.
@@ -177,7 +177,7 @@ python "${CLAUDE_SKILL_DIR}/assets/fabbisogno-protezione.py" --from cu.json --fr
 
 Per chi paga i premi il report dà la detrazione. Tre punti da sapere:
 
-- `detrazione` è quella teorica; `detrazione_utilizzabile` è il minore tra quella e l'IRPEF lorda, e il **premio al netto** si calcola su questa. Le detrazioni per lavoro o pensione vengono prima di quella dei premi: con un reddito basso la detrazione dei premi può essere in tutto o in parte inutilizzabile e il premio netto può essere pari al premio pagato. Lo script lo avvisa quando l'IRPEF lorda meno 1.955 euro (art. 13 c. 1 lett. a) e c. 3 lett. a) TUIR; dal 2027 art. 13 D.Lgs. 117/2026) è sotto la detrazione; il numero non lo cambia, perché non conosce il tipo di reddito;
+- `detrazione` è quella teorica; `detrazione_utilizzabile` è il minore tra quella e l'IRPEF lorda, e il **premio al netto** si calcola su questa. Le detrazioni per lavoro o pensione vengono prima di quella dei premi: con un reddito basso la detrazione dei premi può essere in tutto o in parte inutilizzabile e il premio netto può essere pari al premio pagato. Lo script lo avvisa quando l'IRPEF lorda, meno la detrazione da lavoro a quel reddito (1.955 euro fino a 15.000, art. 13 c. 1 lett. a) e c. 3 lett. a) TUIR; dal 2027 art. 13 D.Lgs. 117/2026) e meno il 19% degli `altri_oneri_detraibili`, è sotto la detrazione; il numero non lo cambia, perché non conosce il tipo di reddito;
 - `premio_detratto_dal_datore` è **in più** rispetto a `premio_annuo` e occupa il tetto per primo;
 - il tetto di 750 euro vale solo per le coperture del caso morte.
 
