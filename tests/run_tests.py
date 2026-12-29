@@ -7098,6 +7098,35 @@ def t_o4_pensione_oltre_fine():
     assert not any(pensioni)
 
 
+@test("O4 lente: con l'età di pensione oltre l'età finale il reddito da lavoro si ferma all'età finale, valori chiusi")
+def t_o4_lente_reddito_fino_alla_fine():
+    CU = asset("it-pianificazione-obiettivi", "capitale-umano.py")
+    tmp = tempfile.mkdtemp()
+    persona = {"profilo": "pubblico", "eta": 40, "eta_pensione": 67, "netto_annuo": 30_000, "crescita_reale": 0.0,
+               "contributo_datore_fp": 0}
+
+    def lente(ingresso, nome):
+        rc, out = run_script(CU, "--dati", _scrivi_json(os.path.join(tmp, "in.json"), ingresso), "--json", nome, cwd=tmp)
+        assert rc == 0, out[-300:]
+        return json.load(open(os.path.join(tmp, nome), encoding="utf-8"))
+    d = lente({"persona": persona, "pensione": {"netta_annua": 20_000, "eta_fine": 50}, "liquidita": 100_000}, "uno.json")
+    # pubblico: frazione lavorata 0,9975, tasso 1% + ν 1%; dai 40 ai 50 anni 29.925 × (1 − 1,02^-10) / 0,02
+    assert abs(d["bilancio"]["HC"] - 268_803.86) < 0.01 and d["bilancio"]["PP"] == 0, d["bilancio"]["HC"]
+    ultima = d["proiezione"][-1]
+    assert ultima["eta"] == 49 and abs(ultima["HC"] - 29_925 / 1.02) < 0.01, ultima
+    # in due, chi ha passato la sua età finale non porta più redditi né versamenti: è come andare in pensione lì
+    altra = dict(persona, eta_pensione=67, pensione={"netta_annua": 15_000, "eta_fine": 90})
+
+    def due(eta_pensione):
+        prima = dict(persona, eta_pensione=eta_pensione, contributo_datore_fp=1_000, tfr_annuo=2_000,
+                     pensione={"netta_annua": 20_000, "eta_fine": 50})
+        return lente({"persone": [prima, altra], "liquidita": 50_000, "risparmio_annuo": 6_000}, f"due{eta_pensione}.json")
+    oltre, alla_fine = due(67), due(50)
+    assert oltre["bilancio"] == alla_fine["bilancio"] and oltre["proiezione"] == alla_fine["proiezione"]
+    dopo = oltre["proiezione"][11]["persone"][0]
+    assert dopo["reddito"] == 0 and dopo["HC"] == 0, dopo
+
+
 @test("O4 documentazione: comando, Step 9, schema dei dati, rimandi, README, CHANGELOG e ROADMAP allineati")
 def t_o4_documentazione():
     L = lambda *p: open(os.path.join(ROOT, *p), encoding="utf-8").read()

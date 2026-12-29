@@ -36,7 +36,7 @@ Ricchezza totale W = capitale finanziario F + capitale umano HC + capitale pensi
 HC = Σ_{t=1..N} E[h_t] / (1 + r_f + ν)^t                         (Ibbotson et al. 2007, eq. 2.1)
 h_t    = (netto annuo + TFR annuo + contributo del datore al fondo) × (1 + g)^t
 E[h_t] = h_t × (1 − p_u × durata × (1 − sostituzione NASpI))
-N      = anni alla pensione
+N      = anni alla pensione, e comunque non oltre T
 
 PP = Σ_{t=N+1..T} pensione netta / (1 + r_f + ν_pens)^t          T = anni all'età finale (default 90)
 

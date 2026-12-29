@@ -47,6 +47,7 @@ Ogni skill ha anche una versione propria (`metadata.version` nel frontmatter di 
   - Il report dichiara le ipotesi su debiti (non scontati) e patrimonio, anche in `--help`; per chi è già in pensione una riga dice perché non ci sono tabelle.
   - Cruscotto: a picco zero, senza la misura dei bisogni, la frase non nomina più una misura che la pagina non mostra.
   - `capitale-umano.py --json -` scrive il JSON su stdout, senza report; prima creava un file di nome «-».
+  - `capitale-umano.py`: con l'età di pensione oltre l'età finale il reddito da lavoro, e i versamenti che ne vengono, si fermano all'età finale; prima contavano fino alla pensione. **Cambiano** capitale umano, proiezione e sensibilità in quel solo caso, in cui il capitale umano scende.
 
 - **Fonti dell'ondata 4 rilette** (issue #77): nessun numero cambia. Per chi legge le reference: per le polizze di non autosufficienza il decreto 22/12/2000, letto in Gazzetta, aggiunge le funzioni fisiologiche agli atti della vita quotidiana e chiede una durata (di regola l'intera vita), citata anche nell'avviso dello script; le pensioni ai superstiti e di inabilità sono pensioni, non redditi «assimilati a pensione»; senza eredi né designati la posizione resta al fondo pensione collettivo, o va a finalità sociali nelle forme individuali, e il convivente si può designare (si ricava dalla norma); nelle polizze collettive detrae l'assicurato che paga il premio. Verbale in `docs/sviluppo/revisioni/verifica-fonti-ondata-4.md`.
 
@@ -457,7 +458,7 @@ Le note di ogni iterazione, fino alla 0.10.0 tenute in fondo a ciascun `SKILL.md
 ### it-pianificazione-obiettivi
 
 #### v0.28 (plugin 0.16.0)
-- `fabbisogno-protezione.py` e `capitale-umano.py`: file d'esempio riconosciuti anche per percorso; redditi fino all'età finale quando la pensione è oltre; avvisi su capienza, partner a carico e quota di spese più precisi; ipotesi nel report; `capitale-umano.py --json -`.
+- `fabbisogno-protezione.py` e `capitale-umano.py`: file d'esempio riconosciuti anche per percorso; redditi fino all'età finale quando la pensione è oltre, anche nel capitale umano della lente; avvisi su capienza, partner a carico e quota di spese più precisi; ipotesi nel report; `capitale-umano.py --json -`.
 - Step 9 alleggerito: schema di `a_carico` e `bisogni`, convenzioni e lettura delle misure nella reference `fabbisogno-protezione.md`, con i nuovi limiti dichiarati. La description nomina di nuovo l'università.
 
 #### v0.27 (plugin 0.16.0)

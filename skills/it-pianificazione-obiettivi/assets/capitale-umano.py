@@ -393,7 +393,8 @@ def bilancio(dati, profilo, c):
     for p in v["persone"]:
         pers, prof = p["persona"], p["profilo"]
         eta = pers["eta"]
-        anni_lavoro = max(int(p["eta_pensione"] - eta), 0)
+        # il lavoro finisce con la pensione, e comunque all'età finale
+        anni_lavoro = max(int(min(p["eta_pensione"], p["eta_fine"]) - eta), 0)
         reddito0 = pers.get("netto_annuo", 0) + pers.get("tfr_annuo", 0) + pers.get("contributo_datore_fp", 0)
         frazione = frazione_del_profilo(prof)
         HC_i = valore_capitale_umano(reddito0, crescita_reale(pers), anni_lavoro, R_F, prof["nu"], frazione)
@@ -522,6 +523,7 @@ def proiezione(dati, profilo, c, quote_glide, n_sim, seed):
         tfr_annuo, contributo = pers.get("tfr_annuo", 0), pers.get("contributo_datore_fp", 0)
         persone.append({
             "eta0": pers["eta"], "ep": x["eta_pensione"], "ef": x["eta_fine"], "pensione": x["pensione_netta"],
+            "stop": min(x["eta_pensione"], x["eta_fine"]),     # età a cui finisce il reddito da lavoro
             "g": crescita_reale(pers), "tfr_annuo": tfr_annuo, "contributo": contributo,
             "nel_fondo": bool(pers.get("tfr_nel_fondo", False)),
             "reddito0": pers.get("netto_annuo", 0) + tfr_annuo + contributo,
@@ -538,7 +540,7 @@ def proiezione(dati, profilo, c, quote_glide, n_sim, seed):
     H0 = sum(x["reddito0"] for x in persone)
     # parte del risparmio legata al reddito di ciascuno (1 con una persona: il calcolo di oggi)
     peso = [x["reddito0"] / H0 if H0 else 0.0 for x in persone]
-    t_max = max(min(max(max(int(x["ep"]), x["eta0"]) + 5 - x["eta0"] for x in persone),
+    t_max = max(min(max(max(int(x["stop"]), x["eta0"]) + 5 - x["eta0"] for x in persone),
                     max(int(x["ef"]) - 1 - x["eta0"] for x in persone)), 0)
     anni = t_max + 1
     avvisi = []
@@ -565,7 +567,7 @@ def proiezione(dati, profilo, c, quote_glide, n_sim, seed):
         eta = [x["eta0"] + t for x in persone]
         HC_i, HC_sim_i, PP_i, PP = [], [], [], 0.0
         for x, e, hs in zip(persone, eta, h_sim):
-            anni_lavoro = max(int(x["ep"] - e), 0)
+            anni_lavoro = max(int(x["stop"] - e), 0)
             fattore_hc = valore_capitale_umano(1.0, x["g"], anni_lavoro, R_F, x["nu"], x["frazione"])
             HC_i.append(x["reddito0"] * (1 + x["g"]) ** t * fattore_hc if anni_lavoro > 0 else 0.0)
             HC_sim_i.append(hs * fattore_hc if anni_lavoro > 0 else np.zeros(n_sim))
@@ -592,7 +594,7 @@ def proiezione(dati, profilo, c, quote_glide, n_sim, seed):
             # all'anno 0 il capitale umano è quello del bilancio, senza la differenza di arrotondamento del fattore
             {"HC": float(b0["persone"][i]["HC"] if t == 0 else HC_i[i]), "PP": float(PP_i[i]),
              "reddito": float(x["reddito0"] * (1 + x["g"]) ** t * x["frazione"])
-                        if 1 <= t <= int(x["ep"] - x["eta0"]) else 0.0,
+                        if 1 <= t <= int(x["stop"] - x["eta0"]) else 0.0,
              "fondo": FP[i], "tfr": TFR[i]} for i, x in enumerate(persone)]
         righe.append(riga)
         sopra = F > HC
@@ -601,7 +603,7 @@ def proiezione(dati, profilo, c, quote_glide, n_sim, seed):
             sorpasso_2 = eta[1] if due else None
         sopra_prima = sopra
         # anno successivo: rendimenti, poi i flussi di chi lavora ancora
-        lavora = [e < x["ep"] and x["reddito0"] > 0 for x, e in zip(persone, eta)]
+        lavora = [e < x["stop"] and x["reddito0"] > 0 for x, e in zip(persone, eta)]
         crescita = [(1 + x["g"]) ** t for x in persone]
         P = P * (1 + q * REND_AZ_REALE + (1 - q) * REND_OBB_REALE)
         for i, x in enumerate(persone):
