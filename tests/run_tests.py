@@ -8450,6 +8450,20 @@ def t_o4_cruscotto_pagina():
             page, testo = apri(html)
             assert "bisogni di chi resta" in testo and "Detrazione dei premi" in testo and "€420" in testo, testo[-900:]
             assert page.locator("#sez-protezione tbody tr").count() == 1     # solo chi paga premi
+            page.set_viewport_size({"width": 375, "height": 800})           # la tabella fiscale a sette colonne
+            page.wait_for_timeout(300)
+            assert page.evaluate("document.documentElement.scrollWidth <= 375")
+            ricco = _cu_sintetico(due=False)                                 # reddito perso coperto dal patrimonio, bisogni no
+            for r in ricco["proiezione"]:
+                r["portafoglio"] += 400_000
+            b0, html = pagina(ricco, {"a_carico": [{"tipo": "figlio", "eta": 5}], "bisogni": {"spese_annue": 150_000}})
+            morte = b0["protezione"]["persone"][0]["morte"]
+            assert morte["picco"] == 0 and morte["oggi_bisogni"] > 0, morte
+            _, testo = apri(html)
+            bisogni = f"€{round(morte['oggi_bisogni']):,}".replace(",", ".")
+            assert "Con la misura del reddito perso non c'è fabbisogno in nessun anno." in testo, testo[:900]
+            assert "bisogni di chi resta" in testo and bisogni in testo, (bisogni, testo[:900])
+            assert "Nessun fabbisogno in nessun anno" not in testo
             _, testo = apri(_cruscotto(js["protezione.json"])[4])            # dati d'esempio: gate chiuso, avvisi contati
             assert "Lettura non mostrata: dati d'esempio" in testo and "Lettura: il" not in testo
             assert "resoconto a terminale" in testo

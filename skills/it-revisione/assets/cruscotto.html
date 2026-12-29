@@ -932,18 +932,18 @@ footer .fonti { color: var(--muto); }
   // Un evento (morte o invalidità) di una persona: valori di oggi e di picco, durata, gate e curve per età.
   function riquadroEvento(s, titolo, e) {
     s.appendChild(el("h3", { testo: titolo }));
+    var tile = function (nome, valore, sotto) {
+      return el("div", { class: "tile" }, el("div", { class: "etichetta", testo: nome }), el("div", { class: "valore", testo: valore }),
+                el("div", { class: "fonte", testo: frasi([IND.trim(), sotto], " · ") }));
+    };
+    var due = e.oggi_bisogni !== null, bisogni = due ? tile("Fabbisogno oggi, bisogni di chi resta", euro(e.oggi_bisogni)) : null;
     if (!(e.picco > 0)) {
-      // senza fabbisogno non c'è una curva né un'età di esaurimento
-      s.appendChild(el("p", { class: "nota", testo: "Nessun fabbisogno in nessun anno." }));
+      // picco, età di esaurimento e curva sono della sola misura del reddito perso: quella dei bisogni resta
+      s.appendChild(el("p", { class: "nota", testo: "Con la misura del reddito perso non c'è fabbisogno in nessun anno." }));
+      if (due) s.appendChild(el("div", { class: "indicatori" }, bisogni));
     } else {
-      var tile = function (nome, valore, sotto) {
-        return el("div", { class: "tile" }, el("div", { class: "etichetta", testo: nome }), el("div", { class: "valore", testo: valore }),
-                  el("div", { class: "fonte", testo: frasi([IND.trim(), sotto], " · ") }));
-      };
-      var due = e.oggi_bisogni !== null;
       s.appendChild(el("div", { class: "indicatori" },
-        tile("Fabbisogno oggi" + (due ? ", reddito perso" : ""), euro(e.oggi)),
-        due ? tile("Fabbisogno oggi, bisogni di chi resta", euro(e.oggi_bisogni)) : null,
+        tile("Fabbisogno oggi" + (due ? ", reddito perso" : ""), euro(e.oggi)), bisogni,
         tile("Picco", euro(e.picco), "a " + anni(e.eta_picco) + " anni")));
     }
     var andamento = e.costante ? "all'incirca costante" : S(e.andamento);
