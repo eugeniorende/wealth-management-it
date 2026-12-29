@@ -1,6 +1,6 @@
 # Ondata 4 — protezione: fabbisogno in caso di morte e di invalidità, forma e fisco della copertura (design)
 
-Stato: bozza del 29/12/2026, riletta da un revisore con contesto fresco (venti scelte del progettista al §14), da approvare dal proprietario. Issue #73 (milestone 0.16.0). Programma: `docs/sviluppo/specs/2026-11-14-completamento-roadmap-design.md`, voce 4.1. La voce 4.2 (aggiustamento dei target, issue #74) resta fuori: aspetta la decisione sulla postura.
+Stato: approvata dal proprietario il 29/12/2026, dopo la lettura di un revisore con contesto fresco (venti scelte del progettista al §14). Issue #73 (milestone 0.16.0). Programma: `docs/sviluppo/specs/2026-11-14-completamento-roadmap-design.md`, voce 4.1. La voce 4.2 (aggiustamento dei target, issue #74) resta fuori: aspetta la decisione sulla postura.
 
 ## 1. Intento
 
