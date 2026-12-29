@@ -5890,6 +5890,70 @@ def t_o4_lente_campi():
         assert all(abs(sum(x["HC"] for x in r["persone"]) - r["HC"]) < 0.01 for r in d["proiezione"])
 
 
+# ── O4 protezione ──────────────────────────────────────────────────────────
+FP = asset("it-pianificazione-obiettivi", "fabbisogno-protezione.py")
+
+
+def _cu_sintetico(due=True):
+    """JSON del capitale umano a tassi zero: persona 1 di 40 anni, pensione a 45, fine a 50, reddito 30.000 (netto 28.000),
+    pensione 10.000; persona 2 uguale con reddito 20.000 (netto 19.000) e pensione 8.000. Portafoglio 20.000 oggi, +10.000 l'anno."""
+    def persona(reddito, netto, pensione):
+        return {"eta": 40, "eta_pensione": 45, "eta_fine": 50, "pensione_netta": pensione, "netto_annuo": netto,
+                "crescita_reale": 0.0, "nu": 0.0, "frazione_lavorata": 1.0, "_reddito": reddito}
+    pp = [persona(30_000, 28_000, 10_000)] + ([persona(20_000, 19_000, 8_000)] if due else [])
+    righe = []
+    for k in range(11):
+        righe.append({"eta": 40 + k, "portafoglio": 20_000 + 10_000 * k, "persone": [
+            {"HC": p["_reddito"] * max(5 - k, 0), "PP": p["pensione_netta"] * min(5, 10 - k),
+             "reddito": p["_reddito"] if 1 <= k <= 5 else 0, "fondo": 5_000, "tfr": 5_000} for p in pp]})
+    return {"dati_esempio": False, "costanti": {"R_F": 0.0, "NU_PENSIONE": 0.0}, "n_persone": len(pp),
+            "persone": [{k: v for k, v in p.items() if k != "_reddito"} for p in pp],
+            "bilancio": {}, "esposizione_totale": 0.0, "proiezione": righe}
+
+
+def _n(mod, a_carico=(), legame=None, due=False, persone=None):
+    dati = {"a_carico": list(a_carico)} | ({"legame": legame} if legame else {}) | ({"persone": persone} if persone else {})
+    return mod.nucleo(mod.leggi_capitale_umano(_cu_sintetico(due)), dati)
+
+
+@test("O4 protezione: orizzonte di dipendenza per partner, figli, inabile, altro; nessuno a carico")
+def t_o4_orizzonte():
+    mod = carica_modulo(FP)
+    assert mod.orizzonte_morte(0, _n(mod)) is None                                              # sola, nessuno a carico
+    assert mod.orizzonte_morte(0, _n(mod, due=True, legame="coniugi")) == 10                    # partner della lente: 50 − 40
+    assert mod.orizzonte_morte(0, _n(mod, [{"tipo": "partner", "eta": 38}], "conviventi")) == 52  # 90 − 38
+    assert mod.orizzonte_morte(0, _n(mod, [{"tipo": "partner", "eta": 38, "eta_fine": 60}], "coniugi")) == 22
+    assert mod.orizzonte_morte(0, _n(mod, [{"tipo": "figlio", "eta": 20}, {"tipo": "figlio", "eta": 10}])) == 16
+    assert mod.orizzonte_morte(0, _n(mod, [{"tipo": "figlio", "eta": 30}])) == 0                # già autonomo
+    assert mod.orizzonte_morte(0, _n(mod, [{"tipo": "figlio", "eta": 30, "inabile": True}])) == 60
+    assert mod.orizzonte_morte(0, _n(mod, [{"tipo": "altro", "eta": 70, "fino_a_eta": 85}])) == 15
+    assert mod.orizzonte_morte(0, _n(mod, [{"tipo": "altro", "eta": 70}])) == 20
+
+
+@test("O4 protezione: ingresso validato, JSON della lente di prima rifiutato con il rimedio, nessuna data di oggi")
+def t_o4_ingresso():
+    tmp = tempfile.mkdtemp()
+    cu = _scrivi_json(os.path.join(tmp, "cu.json"), _cu_sintetico())
+    vecchio = _cu_sintetico(); del vecchio["costanti"]
+    for r in vecchio["proiezione"]:
+        del r["persone"]
+    rc, out = run_script(FP, "--from", _scrivi_json(os.path.join(tmp, "v.json"), vecchio), cwd=tmp)
+    assert rc == 1 and "ERRORE:" in out and "capitale-umano.py --json" in out and "Traceback" not in out, out[-300:]
+    for cattivo, atteso in (({"a_carico": []}, "legame"),                                       # due persone senza legame
+                            ({"legame": "sposati"}, "legame"),
+                            ({"legame": "coniugi", "a_carico": [{"tipo": "partner", "eta": 40}]}, "partner"),
+                            ({"legame": "coniugi", "a_carico": [{"tipo": "nonno", "eta": 80}]}, "tipo"),
+                            ({"legame": "coniugi", "a_carico": [{"tipo": "figlio", "eta": 5, "studi": "liceo"}]}, "studi"),
+                            ({"legame": "coniugi", "persone": [{}, {}, {}]}, "persone")):
+        rc, out = run_script(FP, "--from", cu, "--dati", _scrivi_json(os.path.join(tmp, "d.json"), cattivo), cwd=tmp)
+        assert rc == 1 and "ERRORE:" in out and atteso in out and "Traceback" not in out, (cattivo, out[-300:])
+    rc, out = run_script(FP, "--from", cu, "--dati", _scrivi_json(os.path.join(tmp, "d.json"), {"legame": "coniugi", "polizze": []}), cwd=tmp)
+    assert rc == 0 and "polizze" in out and "non riconosciut" in out, out[-400:]
+    assert run_script(FP, "--help")[0] == 0 and run_script(FP, "--boh")[0] == 2
+    sorgente = open(FP, encoding="utf-8").read()
+    assert "datetime" not in sorgente
+
+
 @test("T16 composizione ETF: lettura della tabella (intestazione, preambolo, fine, numeri, formati di file)")
 def t_ce_lettura():
     m = carica_modulo(asset(*CE))

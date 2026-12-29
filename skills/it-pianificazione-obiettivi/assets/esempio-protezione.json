@@ -1,0 +1,38 @@
+{
+  "_nota": "Dati di fantasia, cifre tonde inventate per provare lo script: non sono di nessuna persona. Si usano insieme a esempio-capitale-umano-nucleo.json.",
+  "legame": "coniugi",
+  "a_carico": [
+    {"tipo": "figlio", "eta": 6, "studi": "universita"}
+  ],
+  "persone": [
+    {
+      "montante_contributivo": 100000,
+      "anzianita_contributiva": 10,
+      "ral": 45000,
+      "gestione": "fpld",
+      "reddito_imponibile": 40000,
+      "reddito_complessivo": 40000,
+      "figli_a_carico": 1
+    },
+    {
+      "montante_contributivo": 110000,
+      "anzianita_contributiva": 13,
+      "ral": 32000,
+      "gestione": "fpld",
+      "reddito_imponibile": 29000,
+      "reddito_complessivo": 29000,
+      "figli_a_carico": 1
+    }
+  ],
+  "bisogni": {
+    "spese_annue": 36000,
+    "debiti": [{"residuo": 120000, "anni_residui": 20}],
+    "spese_una_tantum": 10000
+  },
+  "coperture": [
+    {"evento": "morte", "capitale": 150000, "anni_residui": 15, "premio_annuo": 420,
+     "contraente": 1, "assicurato": 1, "stipulata_dal_2025": true},
+    {"evento": "morte", "capitale": 100000, "anni_residui": 15, "premio_annuo": 300,
+     "contraente": 2, "assicurato": 1, "stipulata_dal_2025": true}
+  ]
+}
