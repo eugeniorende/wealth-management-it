@@ -503,7 +503,8 @@ def componi_bundle(sorgenti, data, versione_plugin):
     - ribilanciamento: totale, totale_post, imposta, prelievo, drift {classe: {peso, target, drift, tight, wide,
       fuori_banda, esito, motivo}}, risultante, zainetto, ordini [{broker, operazione, classe,
       categoria_fiscale, importo_eur, imposta_eur, nota}], dati_esempio (il piano gira sull'esempio dello script).
-    - confronto: None, o con --precedente {data_precedente, plugin_precedente, versioni_diverse, nucleo_cambiato, voci [{sezione, id,
+    - confronto: None, o con --precedente {data_precedente, plugin_precedente, versioni_diverse, nucleo_cambiato,
+      protezione_cambiata, voci [{sezione, id,
       etichetta, formato, prima, ora, delta, delta_rel}], obiettivi [{nome, stato, probabilita, gia, versamento}]}
       (vedi confronta());
     - anonimo: None, o nella versione anonimizzata {base, obiettivi, broker}: l'etichetta della base dell'indice (None se la
@@ -580,8 +581,8 @@ def _scenario_mediana(b):
 
 
 # Le grandezze scalari del confronto (spec §7.1): (sezione, id, etichetta, formato, estrai(bundle) -> numero | None).
-# Le famiglie che dipendono dai dati (i cinque indicatori, il peso di ogni classe, i primi tre settori) le genera
-# _confronti_generati(). L'ordine della tabella è l'ordine delle sezioni nel bundle di confronto.
+# Le famiglie che dipendono dai dati (i cinque indicatori, il peso di ogni classe, i primi tre settori, il picco del
+# fabbisogno di protezione per persona ed evento) le genera _confronti_generati(). L'ordine della tabella è l'ordine delle sezioni nel bundle di confronto.
 CONFRONTI = [
     ("allocazione", "target_azioni", "Quota azionaria del target", "percento", _quota_azioni),
     ("glide_path", "quota_azionaria_anno_0", "Quota azionaria del glide path, oggi", "percento", _glide_anno_0),
@@ -608,12 +609,14 @@ CONFRONTI = [
     ("look_through", "quota_primi_titoli", "Quota dei primi titoli", "percento",
      lambda b: _via(b, "look_through", "quota_primi_titoli")),
 ]
-ORDINE_SEZIONI_CONFRONTO = ("indicatori", "allocazione", "glide_path", "pensione", "capitale_umano", "fiscalita", "look_through")
+ORDINE_SEZIONI_CONFRONTO = ("indicatori", "allocazione", "glide_path", "pensione", "capitale_umano", "protezione",
+                            "fiscalita", "look_through")
 
 
 def _confronti_generati(prima, ora):
     """Le righe che dipendono dai dati, nel formato di CONFRONTI: i cinque indicatori (per id), il peso di ogni
-    classe presente in entrambe le revisioni, i primi tre settori del look-through di oggi."""
+    classe presente in entrambe le revisioni, i primi tre settori del look-through di oggi, il picco del fabbisogno di
+    protezione per ogni persona di oggi ed evento."""
     righe = []
     for ind in _lista(ora, "indicatori"):
         if isinstance(ind, dict) and isinstance(ind.get("id"), str):
@@ -629,6 +632,13 @@ def _confronti_generati(prima, ora):
         if isinstance(s, dict) and isinstance(s.get("nome"), str):
             righe.append(("look_through", f"settore_{s['nome']}", f"Settore {s['nome']}", "percento",
                           lambda b, n=s["nome"]: _da_lista(b, ("look_through", "settori"), "nome", n, "peso")))
+    for p in _lista(ora, "protezione", "persone"):
+        if isinstance(p, dict) and _e_numero(p.get("persona")):
+            for evento, nome in (("morte", "morte"), ("invalidita", "invalidità")):
+                righe.append(("protezione", f"protezione_picco_{evento}_{p['persona']}",
+                              f"Fabbisogno in caso di {nome}, persona {p['persona']} (picco)", "euro",
+                              lambda b, n=p["persona"], e=evento:
+                                  _via({"e": _da_lista(b, ("protezione", "persone"), "persona", n, e)}, "e", "picco")))
     return righe
 
 
@@ -679,17 +689,36 @@ NUCLEO_NON_CONFRONTATO = ("Capitale umano: non confrontato, perché tra le due r
                           "del nucleo.")
 
 
+def _protezione_cambiata(prima, ora):
+    """Vero se tutti e due i bundle hanno la protezione e il perimetro è diverso: legame, numero delle persone a carico,
+    prestazioni INPS o numero delle persone. Due perimetri diversi non sono grandezze confrontabili; un archivio senza la
+    sezione non ha un perimetro da confrontare."""
+    p, o = prima.get("protezione"), ora.get("protezione")
+    if not (isinstance(p, dict) and isinstance(o, dict)):
+        return False
+    return any(p.get(k) != o.get(k) for k in ("legame", "n_a_carico", "prestazioni_inps")) or \
+        len(_lista(p, "persone")) != len(_lista(o, "persone"))
+
+
+PROTEZIONE_NON_CONFRONTATA = ("Protezione: non confrontata, perché tra le due revisioni è cambiato il perimetro (legame, "
+                              "persone a carico, numero delle persone o prestazioni INPS).")
+
+
 def confronta(prima, ora):
     """Il confronto tra due bundle (la revisione precedente e quella di oggi, di versione 1 o 2), con le sole
     grandezze che sono un numero in entrambi: una sezione assente, a None o di un tipo sbagliato (una lista che non è una
     lista) in uno dei due lascia fuori le sue righe, senza errori. Ritorna {data_precedente, plugin_precedente, versioni_diverse,
-    nucleo_cambiato, voci, obiettivi}; una voce è
+    nucleo_cambiato, protezione_cambiata, voci, obiettivi}; una voce è
     {sezione, id, etichetta, formato, prima, ora, delta, delta_rel}: gli importi hanno delta in euro e delta_rel la
     variazione relativa (None se «prima» è zero), le quote hanno delta in frazione e delta_rel None. Con nucleo_cambiato
     (il numero dei redditi del capitale umano è diverso, vedi _nucleo_cambiato()) le righe del capitale umano non entrano
-    in voci: così nemmeno la versione anonimizzata ne ricalcola la differenza."""
+    in voci: così nemmeno la versione anonimizzata ne ricalcola la differenza. Lo stesso vale per le righe della protezione
+    con protezione_cambiata (vedi _protezione_cambiata())."""
     nucleo_cambiato = _nucleo_cambiato(prima, ora)
-    righe = [r for r in [*_confronti_generati(prima, ora), *CONFRONTI] if not (nucleo_cambiato and r[0] == "capitale_umano")]
+    protezione_cambiata = _protezione_cambiata(prima, ora)
+    fuori = {sezione for sezione, cambiata in (("capitale_umano", nucleo_cambiato), ("protezione", protezione_cambiata))
+             if cambiata}
+    righe = [r for r in [*_confronti_generati(prima, ora), *CONFRONTI] if r[0] not in fuori]
     righe.sort(key=lambda r: ORDINE_SEZIONI_CONFRONTO.index(r[0]))      # stabile: dentro la sezione, l'ordine di generazione
     voci = []
     for sezione, id_, etichetta, formato, estrai_valore in righe:
@@ -701,7 +730,8 @@ def confronta(prima, ora):
                      "delta": delta, "delta_rel": delta / v_prima if formato == "euro" and v_prima != 0 else None})
     plugin_prima, plugin_ora = str(prima.get("plugin", "?")), str(ora.get("plugin", "?"))
     return {"data_precedente": str(prima["generato_il"]), "plugin_precedente": plugin_prima,
-            "versioni_diverse": plugin_prima != plugin_ora, "nucleo_cambiato": nucleo_cambiato, "voci": voci,
+            "versioni_diverse": plugin_prima != plugin_ora, "nucleo_cambiato": nucleo_cambiato,
+            "protezione_cambiata": protezione_cambiata, "voci": voci,
             "obiettivi": _confronta_obiettivi(prima, ora)}
 
 
@@ -1016,7 +1046,7 @@ def anonimizza(bundle):
       a quattro per le quote; delta_rel = delta / prima a quattro, None come prima). A piena precisione ogni indice/100
       sarebbe la frazione esatta importo/base tra centesimi, e il denominatore comune restituirebbe la base.
     Il resto (percentuali, probabilità, tassi di sostituzione netti, anni, età, date, conteggi, esiti, i booleani come
-    confronto.versioni_diverse e confronto.nucleo_cambiato, capitale_umano.n_persone, aggregati del look-through, i nomi delle classi e le chiavi di CHIAVI_CLASSI come li ha scritti l'utente) resta, con le cifre che
+    confronto.versioni_diverse, confronto.nucleo_cambiato e confronto.protezione_cambiata, capitale_umano.n_persone, aggregati del look-through, i nomi delle classi e le chiavi di CHIAVI_CLASSI come li ha scritti l'utente) resta, con le cifre che
     la pagina mostra. Il bundle scritto con --json è lo stesso oggetto incorporato nella pagina.
     anonimo = {base, obiettivi, broker}: l'etichetta della base e quanti nomi sono stati sostituiti."""
     if _via(bundle, "ribilanciamento", "dati_esempio") is True:
@@ -1504,6 +1534,8 @@ def main(argv=None):
                   f"{bundle['plugin']}: parte delle differenze può venire da dati normativi e metodi aggiornati (vedi CHANGELOG).")
         if c.get("nucleo_cambiato"):
             print(f"  ⚠️  {NUCLEO_NON_CONFRONTATO}")
+        if c.get("protezione_cambiata"):
+            print(f"  ⚠️  {PROTEZIONE_NON_CONFRONTATA}")
     if args.anonimo:
         a = bundle["anonimo"]
         indice = f"importi come indice (base 100 = {a['base']})" if a["base"] else "nessun importo in euro nella pagina, quindi nessun indice"

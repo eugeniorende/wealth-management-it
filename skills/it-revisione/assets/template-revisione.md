@@ -2,7 +2,7 @@
 
 > Data della revisione: [gg/mm/aaaa] · Periodo coperto: [da] → [a] · Prossima revisione: [quando]
 
-*Template da compilare. Le parti tra [parentesi] vanno sostituite; le righe in corsivo sono promemoria di cosa inserire e si possono cancellare. Genera la parte quantitativa con il cruscotto (`cruscotto-patrimoniale.xlsx`) e tira l'avanzamento dei domini dagli strumenti delle skill specifiche: gli script con `--json` (`montecarlo-obiettivi.py`, `glidepath-obiettivi.py`, `allocatore-capitale.py`, la catena `proiezione-inps.py` → `montecarlo-pensione.py` → `netto-pensione.py`, `importa-estratto-broker.py`) scrivono i campi che il contratto di input di `SKILL.md` associa a ogni cella del cruscotto.*
+*Template da compilare. Le parti tra [parentesi] vanno sostituite; le righe in corsivo sono promemoria di cosa inserire e si possono cancellare. Genera la parte quantitativa con il cruscotto (`cruscotto-patrimoniale.xlsx`) e tira l'avanzamento dei domini dagli strumenti delle skill specifiche: gli script con `--json` (`montecarlo-obiettivi.py`, `glidepath-obiettivi.py`, `allocatore-capitale.py`, la catena `proiezione-inps.py` → `montecarlo-pensione.py` → `netto-pensione.py`, `importa-estratto-broker.py`, `fabbisogno-protezione.py`) scrivono i campi che il contratto di input di `SKILL.md` associa a ogni cella del cruscotto.*
 
 ---
 
@@ -62,6 +62,18 @@ Glide path: [qualche obiettivo richiede de-risking quest'anno? quale, di quanto]
 - Settore del lavoro nel portafoglio azionario: [—]% contro [—]% del mercato mondiale [sovrappeso sì/no]
 - Età in cui il patrimonio finanziario supera il capitale umano: [—] (oppure «già superato» o «non prima della pensione»)
 - Nota: è una lente per leggere il rischio complessivo, non un target; non cambia l'allocazione
+
+### Protezione *(da `it-pianificazione-obiettivi`, Step 9; facoltativo)*
+
+*Una riga per persona ed evento; togli gli eventi senza fabbisogno da calcolare, dicendo perché.*
+
+| Persona, evento | Fabbisogno oggi: reddito perso | Fabbisogno oggi: bisogni di chi resta | Picco (età) | Si azzera a | Primo anno scoperto |
+|---|---|---|---|---|---|
+| [persona 1, morte / invalidità] | € [—] | € [—] (oppure «spese non dichiarate») | € [—] ([—] anni) | [—] anni (oppure «non prima della pensione») | [anno, oppure «nessuno»] |
+
+- Detrazione dei premi utilizzabile, per contribuente: € [—] (solo chi paga premi)
+- Picco rispetto alla revisione del [data]: [variazione di ogni voce, da `confronto`] *(con `confronto.protezione_cambiata` scrivi che il perimetro è cambiato e non sottrarre; alla prima revisione togli la riga)*
+- Nota: è il capitale che mancherebbe secondo le ipotesi inserite, non un'indicazione a stipulare o cambiare una polizza; non è consulenza finanziaria, assicurativa o fiscale
 
 ### Fiscalità *(da `it-tax-optimization`)*
 Minusvalenze in scadenza al 31/12: **€ [—]** (anno di formazione [—]). Plusvalenze compensabili realizzabili: € [—]. [opportunità di harvesting / nessuna scadenza imminente]

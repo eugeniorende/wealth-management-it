@@ -71,7 +71,7 @@ La suite di test protegge la meccanica di calcolo di tutti gli script:
 python tests/run_tests.py
 ```
 
-La suite conta 252 test (il numero è l'unico nel README e un test di igiene lo confronta con i decoratori `@test` del runner) e gira in qualche minuto (i più lenti sono i test nel browser e quelli che ricalcolano gli Excel con LibreOffice), con le dipendenze dei Prerequisiti e, per quei test, Playwright con Chromium e LibreOffice. Coprono: igiene del repo e della CI (manifest, pipe nei workflow, disclaimer nei comandi, valori normativi superati), compilazione, parser previdenziali su fixture sintetiche, valori chiusi (proiezione INPS, netto pensione, detrazione pensionati nell'Excel), invarianti di allocatore, Monte Carlo e bootstrap, gli Excel ricalcolati in locale italiano (nessuna cella in errore, cache aggiornate), le regressioni dei bug trovati con l'uso e con l'audit, la lente del capitale umano (valori chiusi, Monte Carlo riproducibile, il caso di Ibbotson et al. 2007), il fabbisogno di protezione (valori chiusi, prestazioni ai superstiti e di inabilità, detrazione dei premi, nessuna raccomandazione nelle uscite), l'importatore della composizione degli ETF (layout sintetici dei cinque emittenti, esclusioni, fusione del CSV), il look-through del portafoglio (valori chiusi, chiave dei titoli, sezione del cruscotto) e la freshness dei dati normativi. Diverse regressioni sono state validate per mutazione: rompendo deliberatamente il codice, i test falliscono.
+La suite conta 253 test (il numero è l'unico nel README e un test di igiene lo confronta con i decoratori `@test` del runner) e gira in qualche minuto (i più lenti sono i test nel browser e quelli che ricalcolano gli Excel con LibreOffice), con le dipendenze dei Prerequisiti e, per quei test, Playwright con Chromium e LibreOffice. Coprono: igiene del repo e della CI (manifest, pipe nei workflow, disclaimer nei comandi, valori normativi superati), compilazione, parser previdenziali su fixture sintetiche, valori chiusi (proiezione INPS, netto pensione, detrazione pensionati nell'Excel), invarianti di allocatore, Monte Carlo e bootstrap, gli Excel ricalcolati in locale italiano (nessuna cella in errore, cache aggiornate), le regressioni dei bug trovati con l'uso e con l'audit, la lente del capitale umano (valori chiusi, Monte Carlo riproducibile, il caso di Ibbotson et al. 2007), il fabbisogno di protezione (valori chiusi, prestazioni ai superstiti e di inabilità, detrazione dei premi, nessuna raccomandazione nelle uscite), l'importatore della composizione degli ETF (layout sintetici dei cinque emittenti, esclusioni, fusione del CSV), il look-through del portafoglio (valori chiusi, chiave dei titoli, sezione del cruscotto) e la freshness dei dati normativi. Diverse regressioni sono state validate per mutazione: rompendo deliberatamente il codice, i test falliscono.
 
 ### Copertura degli strumenti
 
@@ -80,38 +80,38 @@ Per ogni strumento del plugin, i test che lo esercitano (contati dal runner: que
 <!-- generata con: python tests/run_tests.py --tabella-test -->
 | Strumento | Test che lo esercitano |
 |---|---|
-| `it-pianificazione/assets/importa-previdenza.py` | 52: O2 cruscotto ×4; O2 volatilità ×7; O4 cruscotto ×2; O4 cruscotto nel browser; O4 reference; T12 fixture realistiche … |
-| `it-pianificazione/assets/montecarlo-pensione.py` | 39: O2 cruscotto ×4; O4 cruscotto ×2; O4 cruscotto nel browser; T12 --json previdenziali; T16 look-through; T17 cruscotto ×16 … |
+| `it-pianificazione/assets/importa-previdenza.py` | 53: O2 cruscotto ×4; O2 volatilità ×7; O4 cruscotto ×3; O4 cruscotto nel browser; O4 reference; T12 fixture realistiche … |
+| `it-pianificazione/assets/montecarlo-pensione.py` | 40: O2 cruscotto ×4; O4 cruscotto ×3; O4 cruscotto nel browser; T12 --json previdenziali; T16 look-through; T17 cruscotto ×16 … |
 | `it-pianificazione/assets/motore_bootstrap.py` | 19: O2 nucleo ×6; T12 rami avanzati; T14 skill; T17 cruscotto; T9 formati; T9 lettore unico del pianificatore … |
-| `it-pianificazione/assets/netto-pensione.py` | 55: O2 cruscotto ×4; O2 volatilità; O4 coerenza; O4 cruscotto ×2; O4 cruscotto nel browser; O4 inabilità … |
-| `it-pianificazione/assets/ponte-pensione.py` | 44: O2 cruscotto ×4; O4 cruscotto ×2; O4 cruscotto nel browser; O4 reference; T12 --json previdenziali; T14 postura e fonti … |
-| `it-pianificazione/assets/proiezione-inps.py` | 52: O2 cruscotto ×4; O2 volatilità; O4 coerenza; O4 cruscotto ×2; O4 cruscotto nel browser; O4 reference … |
+| `it-pianificazione/assets/netto-pensione.py` | 56: O2 cruscotto ×4; O2 volatilità; O4 coerenza; O4 cruscotto ×3; O4 cruscotto nel browser; O4 inabilità … |
+| `it-pianificazione/assets/ponte-pensione.py` | 45: O2 cruscotto ×4; O4 cruscotto ×3; O4 cruscotto nel browser; O4 reference; T12 --json previdenziali; T14 postura e fonti … |
+| `it-pianificazione/assets/proiezione-inps.py` | 53: O2 cruscotto ×4; O2 volatilità; O4 coerenza; O4 cruscotto ×3; O4 cruscotto nel browser; O4 reference … |
 | `it-pianificazione/assets/proiezione-pensione.xlsx` | 37: Excel previdenziali; O2 nucleo ×3; O4 cruscotto; O4 cruscotto nel browser; O4 fisco ×2; O4 inabilità … |
 | `it-pianificazione/assets/rendimenti-storici.csv` | 7: obiettivi ×2; pensione; ponte-pensione; serie storica ×2; sincronia |
-| `it-pianificazione/assets/riscatto-laurea.py` | 41: O2 cruscotto ×4; O4 cruscotto ×2; O4 cruscotto nel browser; O4 reference; T13 riscatto della laurea ×3; T14 skill … |
+| `it-pianificazione/assets/riscatto-laurea.py` | 42: O2 cruscotto ×4; O4 cruscotto ×3; O4 cruscotto nel browser; O4 reference; T13 riscatto della laurea ×3; T14 skill … |
 | `it-pianificazione-autonomi/assets/proiezione-pensione-autonomi.xlsx` | 7: Excel previdenziali; T12 Excel; coerenza tra skill; proiezione-pensione-autonomi.xlsx ×4 |
-| `it-pianificazione-obiettivi/assets/allocatore-capitale.py` | 38: O2 cruscotto ×4; O4 cruscotto ×2; O4 cruscotto nel browser; T16 look-through; T17 cruscotto ×16; T17 cruscotto nel browser ×5 … |
+| `it-pianificazione-obiettivi/assets/allocatore-capitale.py` | 39: O2 cruscotto ×4; O4 cruscotto ×3; O4 cruscotto nel browser; T16 look-through; T17 cruscotto ×16; T17 cruscotto nel browser ×5 … |
 | `it-pianificazione-obiettivi/assets/asset-location-optimizer.py` | 9: T9 formati; T9 interfaccia ×2; T9 lettore unico del pianificatore; asset-location; obiettivi ×3; smoke |
-| `it-pianificazione-obiettivi/assets/capitale-umano.py` | 66: O2 cruscotto ×4; O2 nucleo ×9; O2 volatilità; O4 cruscotto ×2; O4 cruscotto nel browser; O4 lente … |
+| `it-pianificazione-obiettivi/assets/capitale-umano.py` | 67: O2 cruscotto ×4; O2 nucleo ×9; O2 volatilità; O4 cruscotto ×3; O4 cruscotto nel browser; O4 lente … |
 | `it-pianificazione-obiettivi/assets/decumulo-obiettivi.py` | 9: T12 rami avanzati; T9 formati; T9 interfaccia ×2; decumulo-obiettivi; obiettivi; serie storica ×2 … |
-| `it-pianificazione-obiettivi/assets/esempio-composizione.csv` | 33: O2 cruscotto ×4; O4 cruscotto ×2; O4 cruscotto nel browser; T15 capitale umano; T16 composizione ETF; T16 look-through ×2 … |
-| `it-pianificazione-obiettivi/assets/fabbisogno-protezione.py` | 54: O2 cruscotto ×4; O2 nucleo; O4 coerenza; O4 cruscotto ×2; O4 cruscotto nel browser; O4 documentazione … |
-| `it-pianificazione-obiettivi/assets/glidepath-obiettivi.py` | 41: O2 cruscotto ×4; O4 cruscotto ×2; O4 cruscotto nel browser; T12 rami avanzati; T16 look-through; T17 cruscotto ×16 … |
+| `it-pianificazione-obiettivi/assets/esempio-composizione.csv` | 34: O2 cruscotto ×4; O4 cruscotto ×3; O4 cruscotto nel browser; T15 capitale umano; T16 composizione ETF; T16 look-through ×2 … |
+| `it-pianificazione-obiettivi/assets/fabbisogno-protezione.py` | 55: O2 cruscotto ×4; O2 nucleo; O4 coerenza; O4 cruscotto ×3; O4 cruscotto nel browser; O4 documentazione … |
+| `it-pianificazione-obiettivi/assets/glidepath-obiettivi.py` | 42: O2 cruscotto ×4; O4 cruscotto ×3; O4 cruscotto nel browser; T12 rami avanzati; T16 look-through; T17 cruscotto ×16 … |
 | `it-pianificazione-obiettivi/assets/importa-composizione-etf.py` | 22: T16 composizione ETF ×14; T16 look-through ×5; T9 formati; T9 interfaccia ×2 |
-| `it-pianificazione-obiettivi/assets/look-through-portafoglio.py` | 42: O2 cruscotto ×4; O2 nucleo; O4 cruscotto ×2; O4 cruscotto nel browser; T16 look-through ×9; T17 cruscotto ×16 … |
-| `it-pianificazione-obiettivi/assets/montecarlo-obiettivi.py` | 45: O2 cruscotto ×4; O4 cruscotto ×2; O4 cruscotto nel browser; T16 look-through; T17 cruscotto ×16; T17 cruscotto nel browser ×5 … |
-| `it-pianificazione-obiettivi/assets/pianificatore-obiettivi.xlsx` | 47: O2 cruscotto ×4; O4 cruscotto ×2; O4 cruscotto nel browser; T12 Excel ×2; T16 look-through; T17 cruscotto ×16 … |
+| `it-pianificazione-obiettivi/assets/look-through-portafoglio.py` | 43: O2 cruscotto ×4; O2 nucleo; O4 cruscotto ×3; O4 cruscotto nel browser; T16 look-through ×9; T17 cruscotto ×16 … |
+| `it-pianificazione-obiettivi/assets/montecarlo-obiettivi.py` | 46: O2 cruscotto ×4; O4 cruscotto ×3; O4 cruscotto nel browser; T16 look-through; T17 cruscotto ×16; T17 cruscotto nel browser ×5 … |
+| `it-pianificazione-obiettivi/assets/pianificatore-obiettivi.xlsx` | 48: O2 cruscotto ×4; O4 cruscotto ×3; O4 cruscotto nel browser; T12 Excel ×2; T16 look-through; T17 cruscotto ×16 … |
 | `it-pianificazione-obiettivi/assets/profili-capitale-umano.csv` | 1: T15 capitale umano |
 | `it-pianificazione-obiettivi/assets/rendimenti-storici.csv` | 7: obiettivi ×2; pensione; ponte-pensione; serie storica ×2; sincronia |
-| `it-rebalance/assets/ribilanciamento-multibroker.py` | 49: O2 cruscotto ×4; O4 cruscotto ×2; O4 cruscotto nel browser; T1; T16 look-through; T17 cruscotto ×16 … |
+| `it-rebalance/assets/ribilanciamento-multibroker.py` | 50: O2 cruscotto ×4; O4 cruscotto ×3; O4 cruscotto nel browser; T1; T16 look-through; T17 cruscotto ×16 … |
 | `it-revisione/assets/cruscotto-patrimoniale.xlsx` | 6: T12 Excel ×2; bande di ribilanciamento; cruscotto; cruscotto TWR; scadenze di fine anno |
-| `it-revisione/assets/genera-cruscotto.py` | 36: O2 cruscotto ×4; O4 cruscotto ×2; O4 cruscotto nel browser; T16 look-through; T17 cruscotto ×19; T17 cruscotto nel browser ×6 … |
+| `it-revisione/assets/genera-cruscotto.py` | 37: O2 cruscotto ×4; O4 cruscotto ×3; O4 cruscotto nel browser; T16 look-through; T17 cruscotto ×19; T17 cruscotto nel browser ×6 … |
 | `it-revisione/assets/genera-ips.py` | 12: O4 reference; T14 postura e fonti; T15 capitale umano; T9 formati; T9 input esterno; T9 interfaccia ×2 … |
 | `it-revisione/assets/investment-policy-statement.xlsx` | 3: T12 Excel; bande di ribilanciamento; scadenze di fine anno |
 | `it-revisione/assets/tracker-secchielli.xlsx` | 4: T12 Excel ×2; bande di ribilanciamento; tracker-secchielli |
 | `it-tax-optimization/assets/esempio-estratto.csv` | 2: T2 importatore ×2 |
 | `it-tax-optimization/assets/esempio-zainetto.csv` | 2: T2 importatore ×2 |
-| `it-tax-optimization/assets/importa-estratto-broker.py` | 51: O2 cruscotto ×4; O4 cruscotto ×2; O4 cruscotto nel browser; T14 postura e fonti; T16 look-through ×7; T17 cruscotto ×17 … |
+| `it-tax-optimization/assets/importa-estratto-broker.py` | 52: O2 cruscotto ×4; O4 cruscotto ×3; O4 cruscotto nel browser; T14 postura e fonti; T16 look-through ×7; T17 cruscotto ×17 … |
 
 ### Freshness fiscale
 

@@ -589,7 +589,8 @@ footer .fonti { color: var(--muto); }
   }
 
   var SEZIONI_CONFRONTO = [["indicatori", "In sintesi"], ["allocazione", "Allocazione"], ["glide_path", "Glide path"], ["pensione", "Pensione"],
-                           ["capitale_umano", "Capitale umano"], ["fiscalita", "Fiscalità"], ["look_through", "Look-through"]];
+                           ["capitale_umano", "Capitale umano"], ["protezione", "Protezione"], ["fiscalita", "Fiscalità"],
+                           ["look_through", "Look-through"]];
 
   function sezioneConfronto(c) {
     if (!c) return null;
@@ -613,6 +614,9 @@ footer .fonti { color: var(--muto); }
     });
     if (c.nucleo_cambiato) {     // un confronto della 0.13.0 non ha il campo: falso
       s.appendChild(el("p", { class: "nota", testo: "Capitale umano: non confrontato, perché tra le due revisioni è cambiato il numero dei redditi del nucleo." }));
+    }
+    if (c.protezione_cambiata) {
+      s.appendChild(el("p", { class: "nota", testo: "Protezione: non confrontata, perché tra le due revisioni è cambiato il perimetro (legame, persone a carico, numero delle persone o prestazioni INPS)." }));
     }
     var presenti = c.obiettivi.filter(function (o) { return o.stato === "presente"; });
     if (presenti.length) {

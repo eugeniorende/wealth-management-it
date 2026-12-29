@@ -8492,6 +8492,23 @@ def t_o4_cruscotto_pagina():
             assert page.evaluate("document.documentElement.scrollWidth <= 375")
         finally:
             br.close()
+    # il confronto tra revisioni nella pagina: le voci del picco, o la riga del perimetro cambiato
+    rc, _, se, base, _ = _cruscotto(js["protezione.json"])
+    assert rc == 0, se[-300:]
+    cambiata = copy.deepcopy(base); cambiata["protezione"]["n_a_carico"] += 1
+    confronti = []
+    for bundle in (base, cambiata):
+        foto = _scrivi_json(os.path.join(tmp, "foto-prot.json"), dict(bundle, generato_il="2025-11-20"))
+        confronti.append(_cruscotto(js["protezione.json"], extra=("--precedente", foto))[4])
+    with sync_playwright() as pw:
+        br = lancia(pw)
+        try:
+            testi = [_apri_cruscotto(br, h)[0].inner_text("#sez-confronto") for h in confronti]
+        finally:
+            br.close()
+    riga = "Protezione: non confrontata, perché tra le due revisioni è cambiato il perimetro"
+    assert "Fabbisogno in caso di morte, persona 1 (picco)" in testi[0] and riga not in testi[0], testi[0]
+    assert "Fabbisogno in caso di" not in testi[1] and riga in testi[1], testi[1]
     rc, _, _, b, html = _cruscotto(js["alloc.json"])
     assert b["protezione"] is None
     with sync_playwright() as pw:
@@ -8500,6 +8517,62 @@ def t_o4_cruscotto_pagina():
             assert _apri_cruscotto(br, html)[0].locator("#sez-protezione").count() == 0
         finally:
             br.close()
+
+
+@test("O4 cruscotto: confronto del picco tra due revisioni, fuori se cambia il perimetro, archivio di prima senza la sezione; contratto di it-revisione")
+def t_o4_cruscotto_confronto():
+    mod, js = carica_modulo(asset("it-revisione", "genera-cruscotto.py")), _json_esempio()
+    rc, _, se, ora, _ = _cruscotto(js["protezione.json"])
+    assert rc == 0, se[-300:]
+    prima = copy.deepcopy(ora)
+    prima["protezione"]["persone"][0]["morte"]["picco"] = ora["protezione"]["persone"][0]["morte"]["picco"] + 10_000
+    c = mod.confronta(prima, ora)
+    voci = {v["id"]: v for v in c["voci"]}
+    assert voci["protezione_picco_morte_1"]["delta"] == -10_000 and c["protezione_cambiata"] is False
+    assert {i for i in voci if i.startswith("protezione_")} == {f"protezione_picco_{e}_{n}" for e in ("morte", "invalidita")
+                                                                for n in (1, 2)}
+    v = voci["protezione_picco_invalidita_2"]
+    assert v["sezione"] == "protezione" and v["formato"] == "euro" and \
+        v["etichetta"] == "Fabbisogno in caso di invalidità, persona 2 (picco)" and \
+        v["ora"] == ora["protezione"]["persone"][1]["invalidita"]["picco"], v
+    # un evento senza fabbisogno in una delle due revisioni non ha la voce
+    monco = copy.deepcopy(prima); monco["protezione"]["persone"][1]["morte"] = None
+    ids = {v["id"] for v in mod.confronta(monco, ora)["voci"]}
+    assert "protezione_picco_morte_2" not in ids and "protezione_picco_invalidita_2" in ids, ids
+    def cambia(chiave, valore):
+        b = copy.deepcopy(prima); b["protezione"][chiave] = valore
+        return b
+    for cambiato in (cambia("n_a_carico", 2), cambia("legame", "conviventi"), cambia("prestazioni_inps", False),
+                     cambia("persone", prima["protezione"]["persone"][:1])):
+        for c in (mod.confronta(cambiato, ora), mod.confronta(ora, cambiato)):
+            assert c["protezione_cambiata"] is True and not any(v["id"].startswith("protezione_") for v in c["voci"])
+    senza = copy.deepcopy(ora); senza["protezione"] = None                    # archivio di prima dell'ondata 4
+    vecchio = {k: v for k, v in ora.items() if k != "protezione"}
+    for a, b in ((senza, ora), (vecchio, ora), (ora, senza)):
+        c = mod.confronta(a, b)
+        assert not any(v["id"].startswith("protezione_") for v in c["voci"]) and c["protezione_cambiata"] is False
+        assert not c["obiettivi"], c["obiettivi"]
+    # anonimizzata: i picchi diventano indice come gli altri importi, il campo del perimetro passa
+    utente = copy.deepcopy(ora); utente["protezione"]["dati_esempio"] = False
+    anon = mod.anonimizza(dict(utente, confronto=mod.confronta(prima, utente)))["confronto"]
+    a = {v["id"]: v for v in anon["voci"]}["protezione_picco_morte_1"]
+    assert anon["protezione_cambiata"] is False and a["ora"] != voci["protezione_picco_morte_1"]["ora"] and a["delta"] < 0, a
+    # dalla riga di comando: lo stdout dice quando il perimetro è cambiato, e solo allora
+    tmp = tempfile.mkdtemp()
+    try:
+        riga = "Protezione: non confrontata, perché tra le due revisioni è cambiato il perimetro"
+        for nome, bundle, attesa in (("uguale", prima, False), ("cambiato", cambia("n_a_carico", 2), True)):
+            foto = _scrivi_json(os.path.join(tmp, nome + ".json"), dict(bundle, generato_il="2025-11-20"))
+            rc, so, se, b, _ = _cruscotto(js["protezione.json"], extra=("--precedente", foto))
+            assert rc == 0 and b["confronto"]["protezione_cambiata"] is attesa and (riga in so) is attesa, (so, se[-300:])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    skill = open(os.path.join(SKILLS, "it-revisione", "SKILL.md"), encoding="utf-8").read()
+    for atteso in ("fabbisogno-protezione.py", "protezione-esito.json", "eta_esaurimento", "primo_anno_scoperto",
+                   "detrazione_utilizzabile", "confronto.protezione_cambiata"):
+        assert atteso in skill, atteso
+    assert "### Protezione" in open(asset("it-revisione", "template-revisione.md"), encoding="utf-8").read()
+    assert "protezione" in open(os.path.join(ROOT, "commands", "cruscotto.md"), encoding="utf-8").read()
 
 
 @test("T17 cruscotto: ogni output reale riconosciuto con il suo tipo, nessuno con due firme")
@@ -8855,7 +8928,7 @@ def t_t17_confronto():
         # obiettivi come nel confronto senza la modifica, nessun errore (il bundle di oggi è completo)
         intero = mod.confronta(b, b)
         sezioni_con_voci = {v["sezione"] for v in intero["voci"]}
-        assert sezioni_con_voci == set(mod.ORDINE_SEZIONI_CONFRONTO), sorted(sezioni_con_voci)
+        assert sezioni_con_voci == set(mod.ORDINE_SEZIONI_CONFRONTO) - {"protezione"}, sorted(sezioni_con_voci)   # non c'è il JSON
         for sezione in (*mod.ORDINE_SEZIONI_CONFRONTO, "obiettivi"):
             vuoto = dict(b, **{sezione: None})
             for verso, k in (("prima", mod.confronta(vuoto, b)), ("ora", mod.confronta(b, vuoto))):
@@ -10495,7 +10568,7 @@ def t_o2_cruscotto_nucleo_cambiato():
         righe = [*mod._confronti_generati(b_una, b_nucleo), *mod._confronti_generati(b_nucleo, b_nucleo), *mod.CONFRONTI]
         voci_cu = {(r[0], r[1]) for r in righe if r[0] == "capitale_umano"}
         assert len(voci_cu) >= 4, voci_cu
-        altre = set(mod.ORDINE_SEZIONI_CONFRONTO) - {"capitale_umano"}
+        altre = set(mod.ORDINE_SEZIONI_CONFRONTO) - {"capitale_umano", "protezione"}   # qui nessun JSON di protezione
         c = mod.confronta(b_una, b_nucleo)
         assert c["nucleo_cambiato"] is True
         assert not [v for v in c["voci"] if v["sezione"] == "capitale_umano"], c["voci"]
