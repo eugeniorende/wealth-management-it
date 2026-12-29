@@ -5950,8 +5950,80 @@ def t_o4_ingresso():
     rc, out = run_script(FP, "--from", cu, "--dati", _scrivi_json(os.path.join(tmp, "d.json"), {"legame": "coniugi", "polizze": []}), cwd=tmp)
     assert rc == 0 and "polizze" in out and "non riconosciut" in out, out[-400:]
     assert run_script(FP, "--help")[0] == 0 and run_script(FP, "--boh")[0] == 2
+    # quote fuori da [0, 1]: errore, da --set come da --dati
+    fuori = _scrivi_json(os.path.join(tmp, "q.json"), {"legame": "coniugi", "persone": [{"consumo_proprio": 1.5}]})
+    for extra in (["--dati", fuori], ["--set", "QUOTA_CONSUMO_PROPRIO=1.5"], ["--set", "QUOTA_PATRIMONIO_DISPONIBILE=2"]):
+        rc, out = run_script(FP, "--from", cu, "--dati", _scrivi_json(os.path.join(tmp, "d.json"), {"legame": "coniugi"}),
+                             *extra, cwd=tmp)
+        assert rc == 1 and "ERRORE:" in out and "tra 0 e 1" in out and "Traceback" not in out, (extra, out[-300:])
+    # orizzonte 0: «nessuno dipende», non «0 anni»; una riga di fabbisogno per persona ed evento
+    autonomo = _scrivi_json(os.path.join(tmp, "a.json"), {"a_carico": [{"tipo": "figlio", "eta": 30}]})
+    solo = _scrivi_json(os.path.join(tmp, "s.json"), _cu_sintetico(due=False))
+    rc, out = run_script(FP, "--from", solo, "--dati", autonomo, cwd=tmp)
+    assert rc == 0 and "nessuna persona dipende" in out and "per 0 anni" not in out, out[-600:]
+    assert "invalidità: fabbisogno oggi" in out and "morte: fabbisogno" not in out, out[-600:]
     sorgente = open(FP, encoding="utf-8").read()
     assert "datetime" not in sorgente
+
+
+@test("O4 protezione: reddito perso e patrimonio a tassi zero, valori chiusi; taglio all'orizzonte; pensionati; tassi veri uguali alla lente")
+def t_o4_reddito_perso():
+    mod = carica_modulo(FP)
+    cu = mod.leggi_capitale_umano(_cu_sintetico())
+    n = mod.nucleo(cu, {"legame": "coniugi"})
+    c = {"QUOTA_CONSUMO_PROPRIO": 0.25, "QUOTA_PATRIMONIO_DISPONIBILE": 1.0, "ETA_AUTONOMIA": 26}
+    m = mod.serie_reddito_perso(0, "morte", n, cu, c)
+    assert [r["fabbisogno_segno"] for r in m] == [120_000, 87_500, 55_000, 22_500, -10_000]
+    assert [r["fabbisogno"] for r in m][-1] == 0 and [r["eta"] for r in m] == [40, 41, 42, 43, 44]
+    assert m[0]["perso"] == 150_000 and m[0]["patrimonio"] == 30_000 and m[0]["prestazioni"] == 0
+    v = mod.serie_reddito_perso(0, "invalidita", n, cu, c)
+    assert [r["fabbisogno_segno"] for r in v] == [170_000, 130_000, 90_000, 50_000, 10_000]
+    assert mod.serie_reddito_perso(0, "morte", n, cu, dict(c, QUOTA_PATRIMONIO_DISPONIBILE=0.5))[0]["patrimonio"] == 20_000
+    assert mod.serie_reddito_perso(0, "morte", n, cu, dict(c, QUOTA_CONSUMO_PROPRIO=1.0))[0]["perso"] == 0
+    # soli figli: un figlio di 23 anni tiene l'orizzonte a 3 anni, quindi si perdono 3 anni di reddito e nessuna pensione
+    solo = mod.leggi_capitale_umano(_cu_sintetico(due=False))
+    nf = mod.nucleo(solo, {"a_carico": [{"tipo": "figlio", "eta": 23}]})
+    assert mod.serie_reddito_perso(0, "morte", nf, solo, c)[0]["perso"] == 0.75 * 90_000
+    assert mod.serie_reddito_perso(0, "morte", nf, solo, c)[3]["perso"] == 0          # dal terzo anno nessuno dipende più
+    # invariante: un figlio in più non riduce il reddito perso al lordo delle prestazioni
+    n2 = mod.nucleo(solo, {"a_carico": [{"tipo": "figlio", "eta": 23}, {"tipo": "figlio", "eta": 12}]})
+    assert mod.serie_reddito_perso(0, "morte", n2, solo, c)[0]["perso"] >= mod.serie_reddito_perso(0, "morte", nf, solo, c)[0]["perso"]
+    # nessuno a carico: niente morte, invalidità sull'intera vita
+    n0 = mod.nucleo(solo, {})
+    assert mod.serie_reddito_perso(0, "morte", n0, solo, c) == []
+    assert mod.serie_reddito_perso(0, "invalidita", n0, solo, c)[0]["perso"] == 200_000
+    # costi di assistenza: 2.000 l'anno per 10 anni, a tasso zero
+    na = mod.nucleo(solo, {"persone": [{"costi_assistenza_annui": 2_000}]})
+    assert mod.serie_reddito_perso(0, "invalidita", na, solo, c)[0]["perso"] == 220_000
+    # già in pensione, e a un anno dalla pensione
+    vecchia = _cu_sintetico(due=False); vecchia["persone"][0]["eta_pensione"] = 40
+    assert mod.serie_reddito_perso(0, "invalidita", mod.nucleo(vecchia, {}), vecchia, c) == []
+    quasi = _cu_sintetico(due=False); quasi["persone"][0]["eta_pensione"] = 41
+    assert len(mod.serie_reddito_perso(0, "invalidita", mod.nucleo(quasi, {}), quasi, c)) == 1
+    # solo figli già autonomi (orizzonte 0): come se nessuno dipendesse
+    ng = mod.nucleo(solo, {"a_carico": [{"tipo": "figlio", "eta": 30}]})
+    assert mod.serie_reddito_perso(0, "morte", ng, solo, c) == []
+    # le prestazioni (Task 4) si sottraggono al fabbisogno
+    r = mod.serie_reddito_perso(0, "morte", n, cu, c, prestazioni=lambda i, evento, t: 1_000)[0]
+    assert r["prestazioni"] == 1_000 and r["fabbisogno_segno"] == 119_000
+    # proiezione più corta della vita attesa: le righe che mancano valgono zero reddito
+    corta = _cu_sintetico(due=False); del corta["proiezione"][3:]
+    assert mod.serie_reddito_perso(0, "invalidita", mod.nucleo(corta, {}), corta, c)[0]["perso"] == 110_000
+
+
+@test("O4 protezione: sul JSON vero della lente, senza taglio, capitale umano e pensione all'anno 0 sono quelli del bilancio")
+def t_o4_coerenza_lente():
+    mod = carica_modulo(FP)
+    tmp = tempfile.mkdtemp()
+    rc, out = run_script(asset("it-pianificazione-obiettivi", "capitale-umano.py"), "--dati",
+                         asset("it-pianificazione-obiettivi", "esempio-capitale-umano-nucleo.json"), "--json", "cu.json", cwd=tmp)
+    assert rc == 0, out[-300:]
+    cu = mod.leggi_capitale_umano(json.load(open(os.path.join(tmp, "cu.json"), encoding="utf-8")))
+    for i, p in enumerate(cu["persone"]):
+        lav, pens = mod.flussi_persona(p, cu["proiezione"])
+        b = cu["bilancio"]["persone"][i]
+        assert abs(mod.valore_da(lav, 0, cu["costanti"]["R_F"] + p["nu"]) - b["HC"]) < 0.01
+        assert abs(mod.valore_da(pens, 0, cu["costanti"]["R_F"] + cu["costanti"]["NU_PENSIONE"]) - b["PP"]) < 0.01
 
 
 @test("T16 composizione ETF: lettura della tabella (intestazione, preambolo, fine, numeri, formati di file)")

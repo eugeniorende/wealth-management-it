@@ -17,8 +17,9 @@ A i costi di assistenza. Il fabbisogno è max(0, F1). La misura di controllo (i 
 debiti e spese una tantum al netto di redditi, pensioni e patrimonio) richiede il blocco «bisogni».
 Per la morte redditi e pensione persi si contano solo finché qualcuno dipende da quel reddito.
 
-Questa versione legge e valida i dati e stampa il perimetro del nucleo: persone, legame, persone a carico e
-anni di dipendenza da ciascun reddito.
+Questa versione legge e valida i dati, stampa il perimetro del nucleo (persone, legame, persone a carico e
+anni di dipendenza da ciascun reddito) e, per ogni persona ed evento, il fabbisogno di oggi e il picco della
+misura del reddito perso, ancora al lordo delle prestazioni INPS.
 
 Uso:
     python fabbisogno-protezione.py --from cu.json [--from previdenza.json] [--dati protezione.json]
@@ -99,6 +100,11 @@ def _non_negativo(nome, valore):
         errore(f"{nome} = {valore}: valore negativo")
 
 
+def _quota(nome, valore):
+    if not _numero(valore) or not 0 <= valore <= 1:
+        errore(f"{nome} = {valore!r}: serve una quota tra 0 e 1")
+
+
 def _leggi_json(path, opzione):
     if not os.path.exists(path):
         errore(f"{opzione}: file non trovato: {path}")
@@ -138,6 +144,8 @@ def leggi_capitale_umano(d):
         if not isinstance(flussi, list) or len(flussi) != len(persone) or not all(
                 isinstance(x, dict) and all(_numero(x.get(k)) for k in CAMPI_FLUSSO) for x in flussi):
             manca(f"«proiezione[{t}].persone»")
+    for i, p in enumerate(persone):
+        p["indice"] = i          # la posizione della persona nelle righe della proiezione
     return d
 
 
@@ -176,6 +184,8 @@ def leggi_dati(path):
         for k in NUMERI_PERSONA:
             if k in p:
                 _non_negativo(f"persone[{i}].{k}", p[k])
+        if "consumo_proprio" in p:
+            _quota(f"persone[{i}].consumo_proprio", p["consumo_proprio"])
         for k in BOOLEANI_PERSONA:
             if not isinstance(p.get(k, False), bool):
                 errore(f"persone[{i}].{k} = {p[k]!r}: serve true o false")
@@ -209,7 +219,7 @@ def nucleo(cu, dati):
     lente, extra = cu["persone"], dati.get("persone", [])
     if len(extra) > len(lente):
         errore(f"--dati: «persone» ha {len(extra)} voci, il JSON del capitale umano ne ha {len(lente)}")
-    persone = [{**p, **(extra[i] if i < len(extra) else {})} for i, p in enumerate(lente)]
+    persone = [{**p, **(extra[i] if i < len(extra) else {}), "indice": i} for i, p in enumerate(lente)]
     a_carico = [{"studi": "nessuno", "inabile": False, "fino_a_eta": None, "eta_fine": ETA_FINE_A_CARICO, **a}
                 for a in dati.get("a_carico", [])]
     partner = [a for a in a_carico if a["tipo"] == "partner"]
@@ -256,6 +266,59 @@ def orizzonte_morte(i, n):
     return int(max(max(anni), 0)) if anni else None
 
 
+def flussi_persona(p, righe):
+    """Redditi da lavoro e pensioni della persona per anno da oggi, indice 0 … eta_fine − eta: i redditi dalle
+    righe della proiezione (dove mancano valgono zero), la pensione dall'anno dopo il pensionamento."""
+    anni = range(int(p["eta_fine"] - p["eta"]) + 1)
+    al_pensionamento = int(p["eta_pensione"] - p["eta"])
+    lavoro = [righe[k]["persone"][p["indice"]]["reddito"] if k < len(righe) else 0 for k in anni]
+    pensioni = [p["pensione_netta"] if k > al_pensionamento else 0 for k in anni]
+    return lavoro, pensioni
+
+
+def valore_da(flussi, t, tasso, fino_a=None):
+    """Valore all'inizio dell'anno t dei flussi degli anni successivi (flussi[k] a fine anno k), fino all'anno
+    `fino_a` compreso."""
+    ultimo = len(flussi) - 1 if fino_a is None else min(len(flussi) - 1, fino_a)
+    return sum(flussi[k] / (1 + tasso) ** (k - t) for k in range(t + 1, ultimo + 1))
+
+
+def patrimonio_disponibile(i, t, cu, quota):
+    """Patrimonio all'anno t contro il fabbisogno: la quota del portafoglio del nucleo, più fondo pensione e TFR
+    della persona colpita; zero se la proiezione non arriva all'anno t."""
+    if t >= len(cu["proiezione"]):
+        return 0
+    riga = cu["proiezione"][t]
+    return quota * riga["portafoglio"] + riga["persone"][i]["fondo"] + riga["persone"][i]["tfr"]
+
+
+def serie_reddito_perso(i, evento, n, cu, c, prestazioni=None):
+    """Il fabbisogno della persona i per `evento` («morte» o «invalidita») all'inizio di ogni anno t prima della
+    sua pensione. Per la morte si perdono redditi e pensione finché qualcuno ne dipende, al netto del consumo
+    proprio (lista vuota se nessuno dipende); per l'invalidità tutto, più i costi di assistenza.
+    `prestazioni(i, evento, t)` è il valore delle prestazioni INPS all'anno t (senza, zero)."""
+    p = n["persone"][i]
+    morte = evento == "morte"
+    orizzonte = orizzonte_morte(i, n) if morte else None
+    if morte and not orizzonte:
+        return []
+    r_f = cu["costanti"]["R_F"]
+    lavoro, pensioni = flussi_persona(p, cu["proiezione"])
+    assistenza = [0 if morte else p.get("costi_assistenza_annui", 0)] * len(lavoro)
+    resta = 1 - p.get("consumo_proprio", c["QUOTA_CONSUMO_PROPRIO"]) if morte else 1
+    serie = []
+    for t in range(int(p["eta_pensione"] - p["eta"])):
+        perso = resta * (valore_da(lavoro, t, r_f + p["nu"], orizzonte)
+                         + valore_da(pensioni, t, r_f + cu["costanti"]["NU_PENSIONE"], orizzonte))
+        perso += valore_da(assistenza, t, r_f)
+        inps = prestazioni(i, evento, t) if prestazioni else 0
+        patrimonio = patrimonio_disponibile(i, t, cu, c["QUOTA_PATRIMONIO_DISPONIBILE"])
+        segno = perso - inps - patrimonio
+        serie.append({"t": t, "eta": int(p["eta"]) + t, "perso": perso, "prestazioni": inps,
+                      "patrimonio": patrimonio, "fabbisogno_segno": segno, "fabbisogno": max(0, segno)})
+    return serie
+
+
 def leggi_da(percorsi):
     """I file di --from, riconosciuti dal contenuto: il JSON di capitale-umano.py (chiave «proiezione») e quello
     di importa-previdenza.py, i cui valori diventano i dati previdenziali della persona 1."""
@@ -297,10 +360,24 @@ def stampa_perimetro(n, orizzonti):
         inabile = ", inabile" if a["inabile"] else ""
         print(f"   A carico: {a['tipo']}, {int(a['eta'])} anni{inabile}")
     for i, anni in enumerate(orizzonti):
-        if anni is None:
+        if not anni:                   # anche 0: chi c'è è già autonomo
             print(f"   persona {i + 1}: nessuna persona dipende da questo reddito: nessun fabbisogno in caso di morte")
         else:
             print(f"   persona {i + 1}: dipendenza dal reddito per {anni} anni da oggi (caso di morte)")
+
+
+def stampa_fabbisogni(serie):
+    """Una riga per persona ed evento: il fabbisogno di oggi e il picco."""
+    print("\nFABBISOGNO (reddito perso, al lordo delle prestazioni INPS)")
+    for i, evento, righe in serie:
+        nome = f"persona {i + 1}, {'morte' if evento == 'morte' else 'invalidità'}"
+        if not righe:
+            print(f"   {nome}: già in pensione, nessun fabbisogno calcolato")
+            continue
+        picco = max(righe, key=lambda r: r["fabbisogno"])
+        quando = "oggi" if picco["t"] == 0 else f"tra {picco['t']} anni"
+        print(f"   {nome}: fabbisogno oggi {euro(righe[0]['fabbisogno'])}, "
+              f"picco {euro(picco['fabbisogno'])} ({quando})")
 
 
 def main():
@@ -309,9 +386,9 @@ def main():
                                          "help": "JSON di capitale-umano.py o di importa-previdenza.py (ripetibile)"}),
                           (("--dati",), {"metavar": "FILE",
                                          "help": "JSON di legame, persone a carico, bisogni e coperture"})])
-    _non_negativo("QUOTA_CONSUMO_PROPRIO", QUOTA_CONSUMO_PROPRIO)
+    _quota("QUOTA_CONSUMO_PROPRIO", QUOTA_CONSUMO_PROPRIO)
     _non_negativo("ETA_AUTONOMIA", ETA_AUTONOMIA)
-    _non_negativo("QUOTA_PATRIMONIO_DISPONIBILE", QUOTA_PATRIMONIO_DISPONIBILE)
+    _quota("QUOTA_PATRIMONIO_DISPONIBILE", QUOTA_PATRIMONIO_DISPONIBILE)
     _non_negativo("ETA_FINE_A_CARICO", ETA_FINE_A_CARICO)
     if SOGLIA_FABBISOGNO is not None:
         _non_negativo("SOGLIA_FABBISOGNO", SOGLIA_FABBISOGNO)
@@ -332,6 +409,10 @@ def main():
     n = nucleo(cu, dati)
     orizzonti = [orizzonte_morte(i, n) for i in range(len(n["persone"]))]
     dati_esempio = esempio or bool(cu.get("dati_esempio"))
+    c = {k: globals()[k] for k in ("QUOTA_CONSUMO_PROPRIO", "QUOTA_PATRIMONIO_DISPONIBILE", "ETA_AUTONOMIA")}
+    serie = [(i, evento, serie_reddito_perso(i, evento, n, cu, c))
+             for i in range(len(n["persone"])) for evento in ("morte", "invalidita")
+             if evento == "invalidita" or orizzonti[i]]
 
     print("=" * 74)
     print("FABBISOGNO DI PROTEZIONE — chi dipende da ciascun reddito")
@@ -341,6 +422,7 @@ def main():
     for a in avvisi:
         print(f"   ⚠️  {a}")
     stampa_perimetro(n, orizzonti)
+    stampa_fabbisogni(serie)
     print(f"\n{DISCLAIMER}")
 
     if args.json:
