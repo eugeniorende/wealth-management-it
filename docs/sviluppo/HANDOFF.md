@@ -4,7 +4,7 @@ Documento per riprendere lo sviluppo in un'altra sessione (Claude Code in cloud 
 
 ## 1. Dove siamo
 
-- **Stato al 29/12/2026, ondata 4, parte sulla protezione.** È completa sul branch di sessione `claude/dazzling-fermi-p2llx1`, **non ancora unita a `develop` e non rilasciata**: la 0.16.0 non è uscita, il manifest dice ancora 0.14.0 e le voci sono nella sezione «Non rilasciato» del changelog. **Nessuna pull request è aperta**: si apre quando il proprietario la chiede. L'ondata 3 (calibrazione e parametri 2027, da febbraio 2027) non è cominciata, e l'aggiustamento dei target dell'ondata 4 aspetta ancora la decisione sulla postura. Lo stesso giorno, con la PR #76 (merge commit `1627ac6`), è entrata su `develop` l'igiene della suite (issue #72).
+- **Stato al 29/12/2026, ondata 4, parte sulla protezione.** È **unita a `develop` con la PR #78** (merge commit `cd4873d`, 29/12/2026; issue #73 chiusa) e **non rilasciata**: la 0.16.0 non è uscita, il manifest dice ancora 0.14.0 e le voci sono nella sezione «Non rilasciato» del changelog. Il branch di sessione `claude/dazzling-fermi-p2llx1` è stato cancellato su GitHub dopo il merge e ricreato da `develop` per i rilievi rimandati (issue #77). L'ondata 3 (calibrazione e parametri 2027, da febbraio 2027) non è cominciata, e l'aggiustamento dei target dell'ondata 4 aspetta ancora la decisione sulla postura. Lo stesso giorno, con la PR #76 (merge commit `1627ac6`), è entrata su `develop` l'igiene della suite (issue #72).
   - **Che cosa è stato costruito**: `fabbisogno-protezione.py` in it-pianificazione-obiettivi (fabbisogno in caso di morte e di invalidità totale anno per anno, in due misure, con la forma della copertura, lo scoperto e il conto della detrazione dei premi); tre reference (`fabbisogno-protezione.md`, `superstiti-e-invalidita.md`, `polizze-rischio.md`) con il verbale delle fonti; il comando `/protezione`; lo Step 9 della skill; la sezione «Protezione» del cruscotto; il confronto del fabbisogno tra due revisioni, con il contratto di input e il template di it-revisione; la sezione nella versione anonimizzata, con gli importi in indice e senza il conto fiscale. Skill: it-pianificazione-obiettivi 0.27, it-pianificazione 0.16, it-revisione 0.12, it-tax-optimization 0.12.
   - **Come è stata eseguita**: spec `docs/sviluppo/specs/2026-12-29-ondata-4-protezione-design.md`, due piani (`docs/sviluppo/piani/2026-12-29-ondata-4-protezione-modello.md` e `docs/sviluppo/piani/2026-12-29-ondata-4-protezione-cruscotto.md`), quindici task, ognuno con un esecutore e un revisore con contesto fresco (la sola documentazione di chiusura è passata dalla revisione finale). Poi una revisione finale dell'intero branch (nessun rilievo critico, due importanti), una sola passata di correzioni e un riesame mirato, che le ha accettate. Il workflow `review-tema-roadmap.js` non è stato lanciato. Esito e mutanti in `docs/sviluppo/revisioni/esito-ondata-4-protezione.json`.
   - **Suite e branch**: 253 test in `tests/run_tests.py`. Il branch parte da `develop` a `1627ac6`; gli ultimi commit sono `7e901da` (correzioni dalla revisione finale), `d1b93b9` (verbale) e quello dei documenti finali che porta questo passaggio, non ancora caricato su origin quando è stato scritto.
@@ -204,33 +204,28 @@ Ondata 2 (dalla revisione finale del 30/11/2026: lasciati, senza effetto sui num
 
 Le altre (diritto dei figli a fine anno, 750 euro solo per il caso morte, Gestione Separata al 25% con avviso, premio del datore in più rispetto a `premio_annuo` e le restanti) sono nell'elenco «Scelte prese in esecuzione» della spec §14.
 
-**2. Fonti ancora da verificare.**
+**2. Fonti ancora da verificare** (dopo la seconda lettura della issue #77, in `verifica-fonti-ondata-4.md`).
 
-- Dal verbale `verifica-fonti-ondata-4.md`: il testo del DM 22/12/2000 (polizze di non autosufficienza, noto solo dalla guida dell'Agenzia); la riduzione di 440 euro sui premi di contratti fino al 2024 (nessuna prassi trovata); la circolare INPS 108/2022; i valori 2027 (ondata 3). Importi INAIL e soglie dell'invalidità civile sono fuori perimetro e non letti.
-- Non riaperte dal revisore finale (nel verbale risultano confermate alla prima lettura o erano già nel repository): D.Lgs. 117/2026 oltre gli artt. 14 e 18 (artt. 6, 13, 51, 259 e art. 18 c. 6); circolari INPS 180/1996, 184/2015, 140/2013 e 8/2026 (su queste poggiano il 25, 33 e 24% della Gestione Separata); circolari AdE 17/E/2006 e 8/E/2016; coefficienti di trasformazione 2027-2028; DM 282/1996, art. 2122 c.c., D.Lgs. 252/2005, art. 1923 c.c., D.Lgs. 346/1990, art. 34 DPR 601/1973, L. 76/2016.
+- La riduzione di 440 euro sui premi di contratti fino al 2024: solo istruzioni in bozza (730/2027 e Redditi PF 2027), nessun documento li nomina. Da riguardare sulle istruzioni definitive.
+- La tabella dei coefficienti di trasformazione 2027-2028: lavoro.gov.it non era raggiungibile; decreto, data e decorrenza sono confermati dal comunicato in Gazzetta, i valori restano quelli letti a novembre.
+- I valori 2027 (ondata 3). Importi INAIL e soglie dell'invalidità civile sono fuori perimetro e non letti.
 - Non controllato a occhio l'aspetto della pagina (tema scuro, 375 px) oltre il test nel browser.
 
-**3. Rilievi minori rimandati.**
+**3. Rilievi minori rimandati.** Chiusi con la issue #77; restano:
 
-- Sopra la soglia dell'avviso di capienza, le detrazioni per familiari a carico e gli altri oneri possono azzerare l'imposta senza avviso.
-- File d'esempio passati per percorso risultano dati veri (gate aperto, anonimizzata accettata).
-- Il reddito di un partner a carico (`reddito_imponibile`) riduce la pensione ai superstiti ma non entra nei redditi di chi resta.
-- Persona già in pensione: titoli senza righe nel report. A picco zero senza bisogni la pagina nomina una misura che non mostra.
-- L'avviso sui bisogni è impreciso con quota 1 senza partner e con il solo figlio inabile.
-- Calcolo: terza copia del default di `crescita_reale`; con `eta_pensione` oltre `eta_fine` si perde l'ultimo anno di reddito; taglio dell'orizzonte a metà pensione senza un valore chiuso nel test; patrimonio fermo all'ultima riga della proiezione; debiti non scontati.
-- Test e codice: `ALIQUOTA_COMPUTO_SEPARATA` non legata tra skill; due o più figli nei flussi senza test; helper per l'autonomia del figlio; parametro `misura`; una riga morta in un test; igiene senza un elenco di compagnie.
-- Testi dello script nel bundle anonimizzato senza vocabolario chiuso.
-- Documenti: la description della skill non dice più «università»; il `SKILL.md` di pianificazione-obiettivi è a 495 righe su 500, quindi il prossimo intervento deve prima alleggerirlo; «plugin 0.16.0» nella storia delle skill del changelog da ricontrollare al rilascio.
+- Sopra la soglia dell'avviso di capienza, con le sole detrazioni per familiari a carico, l'imposta può azzerarsi senza avviso: lo script non ha un importo su cui decidere, e la reference lo dice nei limiti.
+- Nel controllo dell'avviso di capienza gli `altri_oneri_detraibili` sono contati al 19%, come i premi: è una scelta da rivedere.
+- Un JSON già scritto dall'esempio passato con `--dati` resta marcato come dati veri finché non si rigenera.
+- Al prossimo intervento sui due Excel, aggiungere alla citazione del decreto del 16/10/2026 il comunicato in GU n. 252 del 29/10/2026.
+- «plugin 0.16.0» nella storia delle skill del changelog da ricontrollare al rilascio.
 
 **4. Cosa resta al proprietario.**
 
 - Provare `/protezione` sul proprio caso.
 - Leggere la spec §14: le venti scelte del progettista e quelle prese in esecuzione.
-- Chiedere la pull request su `develop` quando è pronto.
 - Decidere la postura per l'aggiustamento dei target (la voce che tiene aperta l'ondata 4).
 - Il rilascio della 0.16.0, compreso l'ordine rispetto alla 0.15.0 (spec §11).
 - La pubblicazione della pagina del cruscotto come Artifact, anche anonimizzata.
-- Cancellare i branch già uniti (dalla sessione cloud non si può).
 
 ## 4. Regole di lavoro
 
