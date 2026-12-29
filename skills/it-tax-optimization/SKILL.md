@@ -2,7 +2,7 @@
 name: it-tax-optimization
 description: "Ottimizzazione fiscale di minusvalenze e plusvalenze sotto la normativa italiana (regime amministrato, con i principi del dichiarativo). Usa questa skill quando l'utente parla di minusvalenze, plusvalenze, compensazione minus/plus, zainetto fiscale e scadenza a 4 anni, harvesting su broker italiani ed esteri, broker esteri in dichiarativo (Interactive Brokers, Degiro: quadri RT e RW, IVAFE), tassazione di ETF e fondi, redditi diversi vs redditi di capitale, Tobin tax, bollo sul dossier, dividendi esteri, successione e donazione del dossier; e per le cripto-attività (aliquota 33% dal 2026, minus in compartimento separato, DeFi, staking, airdrop, NFT, quadro RW, ravvedimento, cripto in P.IVA, neo-residenti). Trigger anche sulle domande di fine anno fiscale (novembre-dicembre) su portafogli italiani. Include l'importatore degli estratti broker in CSV. NON usare per la fiscalità USA (wash sale, HIFO, Roth IRA). NON sostituisce un commercialista abilitato."
 metadata:
-  version: "0.11"
+  version: "0.12"
 ---
 
 # it-tax-optimization

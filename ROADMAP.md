@@ -250,6 +250,8 @@ Il proprietario ha chiesto di completare le voci rimaste aperte: gli «sviluppi 
 - [ ] **Ondata 3 — calibrazione e parametri 2027** (0.15.0, da febbraio 2027, quando sono uscite le circolari INPS): `R_F`, `p_u` e `durata_anni`, NASpI, `sigma_h`, rendimenti azionari non USA, parametri 2027 del calendario.
   - [x] Igiene della suite, dalla revisione finale dell'ondata 0 (issue #72, fatta il 29/12/2026): il test del filtro `--only`/`--skip` pretendeva che il test di freshness passasse, e dalla scadenza dei marcatori di giugno 2026 avrebbe fermato la CI delle PR: ora controlla la selezione e non l'esito; `_json_esempio()` fissava `ANNI=25` con l'età della persona della fixture calcolata sulla data di oggi, e i test del cruscotto sarebbero caduti ai suoi 38 anni arrotondati (metà settembre 2027): ora l'età della fixture è ferma a 37.
 - [ ] **Ondata 4 — postura** (0.16.0, prima di giugno 2027 o dopo la riverifica dei marcatori): polizza vita; aggiustamento dei target, che aspetta dal proprietario la decisione sulla postura.
+  - [x] Polizza vita, modello: `fabbisogno-protezione.py` (fabbisogno in caso di morte e invalidità, forma e fisco della copertura), tre reference, comando `/protezione` e Step 9 di it-pianificazione-obiettivi, fatto il 29/12/2026 sul branch di lavoro, da unire a `develop`: spec `docs/sviluppo/specs/2026-12-29-ondata-4-protezione-design.md`, piano `docs/sviluppo/piani/2026-12-29-ondata-4-protezione-modello.md`.
+  - [ ] Polizza vita, cruscotto e revisione annuale: secondo piano `docs/sviluppo/piani/2026-12-29-ondata-4-protezione-cruscotto.md`.
 
 ### Linea di taglio e rilascio della 0.13.0
 

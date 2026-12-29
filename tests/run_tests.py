@@ -6762,6 +6762,25 @@ def t_o4_igiene_uscite():
         assert vietato not in testo, vietato
 
 
+@test("O4 documentazione: comando, Step 9, schema dei dati, rimandi, README, CHANGELOG e ROADMAP allineati")
+def t_o4_documentazione():
+    L = lambda *p: open(os.path.join(ROOT, *p), encoding="utf-8").read()
+    comando = L("commands", "protezione.md")
+    assert "disable-model-invocation" in comando and "$ARGUMENTS" in comando and "non è consulenza" in comando
+    skill = L("skills", "it-pianificazione-obiettivi", "SKILL.md")
+    for atteso in ("Step 9", "fabbisogno-protezione.py", "${CLAUDE_SKILL_DIR}", "protezione.json", "legame", "a_carico", "bisogni",
+                   "coperture", "references/fabbisogno-protezione.md", "mai un prodotto"):
+        assert atteso in skill, atteso
+    assert "superstiti-e-invalidita.md" in L("skills", "it-pianificazione", "SKILL.md")
+    assert "polizze-rischio.md" in L("skills", "it-tax-optimization", "SKILL.md")
+    cu = L("skills", "it-pianificazione-obiettivi", "references", "capitale-umano.md")
+    assert "Sono sviluppi futuri: polizza vita" not in cu and "fabbisogno-protezione.md" in cu
+    readme, changelog, roadmap = L("README.md"), L("CHANGELOG.md"), L("ROADMAP.md")
+    assert "/protezione" in readme and "fabbisogno-protezione.py" in readme
+    assert "fabbisogno-protezione.py" in changelog.split("## v0.14.0")[0]
+    assert re.search(r"\[x\][^\n]*[Pp]olizza vita[^\n]*fabbisogno-protezione\.py|\[x\][^\n]*fabbisogno-protezione\.py", roadmap), "ROADMAP: voce della polizza vita non spuntata"
+
+
 @test("T16 composizione ETF: lettura della tabella (intestazione, preambolo, fine, numeri, formati di file)")
 def t_ce_lettura():
     m = carica_modulo(asset(*CE))
@@ -7119,7 +7138,7 @@ def t_ce_documentazione():
     step8 = skill.split("Step 8")[1]
     assert "${CLAUDE_SKILL_DIR}/assets/importa-composizione-etf.py" in step8 and "--strumento" in step8
     assert step8.index("importa-composizione-etf.py") < step8.index("capitale-umano.py\" --dati"), step8[:600]
-    assert "references/composizione-etf.md" in skill and 'version: "0.26"' in skill
+    assert "references/composizione-etf.md" in skill and 'version: "0.27"' in skill
     ref = open(os.path.join(ob, "references", "composizione-etf.md"), encoding="utf-8").read()
     for parola in ("iShares", "Xtrackers", "Vanguard", "Amundi", "SPDR", "ICB", "da confermare", "non si ridistribuisc",
                    "${CLAUDE_SKILL_DIR}/assets/importa-composizione-etf.py"):
@@ -7132,7 +7151,7 @@ def t_ce_documentazione():
     t16 = open(os.path.join(ROOT, "ROADMAP.md"), encoding="utf-8").read().split("**T16")[1]
     assert "composizione-etf" in t16 and "Look-through" in t16 and "tedesc" in t16, t16[:400]
     readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
-    assert "Tutti i 18 script" in readme and "importa-composizione-etf.py" in readme
+    assert "Tutti i 19 script" in readme and "importa-composizione-etf.py" in readme
     assert "importatore della composizione" in open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8").read().lower()
 
 
@@ -9973,7 +9992,7 @@ def t_lt_documentazione():
     skill = open(os.path.join(ob, "SKILL.md"), encoding="utf-8").read()
     step8 = skill.split("Step 8")[1]
     assert "${CLAUDE_SKILL_DIR}/assets/look-through-portafoglio.py" in step8 and "--posizioni" in step8 and "--isin" in step8
-    assert 'version: "0.26"' in skill and "look-through-portafoglio.py" in skill.split("## Riferimenti")[1]
+    assert 'version: "0.27"' in skill and "look-through-portafoglio.py" in skill.split("## Riferimenti")[1]
     ref = open(os.path.join(ob, "references", "composizione-etf.md"), encoding="utf-8").read()
     for parola in ("look-through", "titolo", "ISIN", "a mano", "copertura", "minimo"):
         assert parola in ref, parola
@@ -9991,7 +10010,7 @@ def t_lt_documentazione():
     assert "look-through" in rev.split("### 3. Avanzamento")[1].split("### 4.")[0].lower()
     assert "look-through" in rev.split("### 6. Cruscotto grafico")[1].split("\n## ")[0].lower()
     readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
-    assert "Tutti i 18 script" in readme and "look-through-portafoglio.py" in readme
+    assert "Tutti i 19 script" in readme and "look-through-portafoglio.py" in readme
     assert "look-through" in readme.split("### Dove vanno i tuoi dati")[1].split("\n### ")[0].lower()
     assert "look-through" in open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8").read().split("## v0.11.0")[0].lower()
     t16 = open(os.path.join(ROOT, "ROADMAP.md"), encoding="utf-8").read().split("**T16")[1]

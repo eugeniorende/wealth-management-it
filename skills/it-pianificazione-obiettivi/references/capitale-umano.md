@@ -194,7 +194,7 @@ L'ultimo comando è il nucleo di due redditi (`assets/esempio-capitale-umano-nuc
 - Il nucleo è un patrimonio solo: la lente non guarda il regime patrimoniale dei coniugi né di chi sono le posizioni. Due redditi al massimo.
 - La correlazione tra i due redditi è un giudizio di chi usa la lente e muove solo la fascia.
 - «Il reddito si ferma» lascia ferma la pensione di chi si ferma e non conta la NASpI.
-- Morte e invalidità non ci sono, e nemmeno la pensione ai superstiti. Sono sviluppi futuri: polizza vita, ondata 4 del programma di completamento (ROADMAP).
+- Morte e invalidità non sono in questa lente, e nemmeno la pensione ai superstiti: le stima `assets/fabbisogno-protezione.py` sui flussi del suo JSON (`fabbisogno-protezione.md`).
 - Nel cruscotto l'asse è l'età della persona 1 e la sovrapposizione mostra un solo settore, quello più sovrappesato; il report dello script li ha tutti.
 - La volatilità indicata dall'estratto INPS prende dalla persona la scala delle variazioni e dalla letteratura la parte che resta: non è una misura personale della parte permanente e descrive il passato.
 - Nessuna fiscalità esplicita su TFR e rendimenti: costi e imposte sono nei rendimenti reali netti, come nel resto della skill. Il TFR in azienda rende il rendimento obbligazionario reale, un'approssimazione della rivalutazione di legge (1,5% più il 75% dell'inflazione).
