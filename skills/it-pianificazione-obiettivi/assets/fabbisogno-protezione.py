@@ -490,13 +490,15 @@ def pensione_inabilita(i, t, n):
 
 
 def prestazioni(i, evento, t, n, cu, c=None):
-    """Valore all'inizio dell'anno t delle prestazioni INPS nette: ai superstiti fino all'orizzonte, di inabilità
-    fino all'età finale della persona."""
+    """Valore all'inizio dell'anno t delle prestazioni INPS nette, fino all'età finale della persona: ai
+    superstiti (non oltre l'orizzonte) o di inabilità."""
+    p = n["persone"][i]
+    anni = max(0, int(p["eta_fine"] - p["eta"]) - t)
     if evento == "morte":
-        flussi = flussi_superstiti(i, t, n, c)
+        # oltre l'età finale della persona il partner avrebbe avuto comunque la reversibilità: non riduce il fabbisogno
+        flussi = flussi_superstiti(i, t, n, c)[:anni]
     else:
-        p = n["persone"][i]
-        flussi = [pensione_inabilita(i, t, n)[1]] * (int(p["eta_fine"] - p["eta"]) - t)
+        flussi = [pensione_inabilita(i, t, n)[1]] * anni
     return valore_da([0, *flussi], 0, cu["costanti"]["R_F"] + cu["costanti"]["NU_PENSIONE"])
 
 

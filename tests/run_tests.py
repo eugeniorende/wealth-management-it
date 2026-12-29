@@ -6205,6 +6205,13 @@ def t_o4_tassi():
         assert abs(mod.prestazioni(0, "morte", t, n, cu) - fattore * mod.flussi_superstiti(0, t, n)[0]) < 0.01
         assert abs(mod.prestazioni(0, "invalidita", t, n, cu) - fattore * mod.pensione_inabilita(0, t, n)[1]) < 0.01
         assert mod.prestazioni(0, "morte", t, n, cu) > 0
+    # il partner vive 10 anni oltre l'età finale della persona (50): 20 flussi, ma a tasso zero ne valgono 10 (9 tra un anno)
+    cu = mod.leggi_capitale_umano(_cu_sintetico(due=False))
+    n = mod.nucleo(cu, {"legame": "coniugi", "a_carico": [{"tipo": "partner", "eta": 40, "eta_fine": 60}], "persone": [
+        {"montante_contributivo": 100_000, "anzianita_contributiva": 15, "ral": 30_000}]})
+    assert len(mod.flussi_superstiti(0, 0, n)) == 20
+    assert abs(mod.prestazioni(0, "morte", 0, n, cu) - 10 * 2_491.80) < 0.01      # 60% di 4.153, sotto la soglia d'imposta
+    assert abs(mod.prestazioni(0, "morte", 1, n, cu) - 9 * mod.flussi_superstiti(0, 1, n)[0]) < 0.01
 
 
 @test("T16 composizione ETF: lettura della tabella (intestazione, preambolo, fine, numeri, formati di file)")
