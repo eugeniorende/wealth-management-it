@@ -1,4 +1,63 @@
 {
+ "branch": "claude/dazzling-fermi-p2llx1",
+ "data": "2026-12-29",
+ "tema": "ondata 4: protezione (fabbisogno in caso di morte e di invalidità, detrazione dei premi, sezione del cruscotto)",
+ "spec": "docs/sviluppo/specs/2026-12-29-ondata-4-protezione-design.md",
+ "piani": [
+  "docs/sviluppo/piani/2026-12-29-ondata-4-protezione-modello.md",
+  "docs/sviluppo/piani/2026-12-29-ondata-4-protezione-cruscotto.md"
+ ],
+ "esecuzione": "quindici task, un esecutore e un revisore con contesto fresco per ciascuno; revisione finale dell'intero branch (1627ac6..b78bf44); una passata di correzioni",
+ "revisione_finale": {
+  "gravi": 0,
+  "numeri_sbagliati": 0,
+  "importanti": [
+   "La detrazione utilizzabile era limitata alla sola IRPEF lorda e sotto la soglia d'imposta risultava recuperabile per intero: il conto ora avvisa quando le detrazioni per lavoro o pensione possono lasciarla inutilizzabile, con la stessa frase nelle due reference e nella spec §14; il numero non cambia",
+   "Con --anonimo una revisione precedente fatta sui dati d'esempio rivelava la base dell'indice: ora è rifiutata, come il bundle di oggi, per capitale umano, protezione e piano di ribilanciamento"
+  ],
+  "minori_corretti": [
+   "asserzioni per i sette mutanti sopravvissuti",
+   "disclaimer e nota sull'incasso non sovrascrivibili: nomi con «_» e --set che li rifiuta",
+   "avviso per stipulata_dal_2025 mancante oltre 75.000 euro di reddito",
+   "piè di pagina di superstiti-e-invalidita.md: «regola del coefficiente dei 57 anni»",
+   "esempio del premio del datore e frase sui mutui in polizze-rischio.md",
+   "spec §14: le tre scelte del cruscotto"
+  ]
+ },
+ "verifiche_indipendenti_del_revisore": [
+  "esempio dello script ricalcolato a mano senza importarlo: superstiti, inabilità e un anno della serie per ciascuna misura, uguali al centesimo",
+  "casi propri su lente rigenerata: genitore solo, due figli soli in Gestione Separata, monoreddito a 210.000 euro, tre anni dalla pensione, casi limite senza traceback",
+  "norme riaperte su Normattiva, INPS e Agenzia delle Entrate: aliquote dei superstiti, Tabella F, tetto della Corte, maggiorazione, tetti di premio, tetto alle spese, riduzioni, detrazione da pensione",
+  "coerenza tra --help, reference, Step 9, comando, README, CHANGELOG e spec §14; esempi numerici delle reference ricalcolati",
+  "gate e versione anonimizzata provati con mutanti; nessuna parola di raccomandazione, compagnia o comparatore",
+  "59 mutanti propri: 51 uccisi prima delle correzioni"
+ ],
+ "non_verificati": [
+  "D.Lgs. 117/2026 oltre gli artt. 14 e 18 (artt. 6, 13, 51, 259 e art. 18 c. 6)",
+  "circolari INPS 180/1996, 184/2015, 140/2013 e 8/2026: il 25, 33 e 24% della Gestione Separata resta sulla parola del verbale delle fonti",
+  "circolari AdE 17/E/2006 e 8/E/2016",
+  "coefficienti di trasformazione 2027-2028",
+  "DM 282/1996, art. 2122 c.c., D.Lgs. 252/2005, art. 1923 c.c., D.Lgs. 346/1990, art. 34 DPR 601/1973, L. 76/2016",
+  "aspetto della pagina (tema scuro, 375 px) oltre il test nel browser",
+  "docs/sviluppo/workflows/review-tema-roadmap.js non eseguito"
+ ],
+ "rimandati": [
+  "terza copia del default di crescita_reale in capitale-umano.py; eta_pensione >= eta_fine perde l'ultimo anno di reddito",
+  "taglio dell'orizzonte a metà pensione senza valore chiuso nella prima misura; patrimonio fermo all'ultima riga della proiezione",
+  "ALIQUOTA_COMPUTO_SEPARATA non legata tra skill; due o più figli nei flussi senza test",
+  "helper per l'autonomia del figlio, parametro misura, debiti non scontati, riga morta in un test",
+  "test di igiene senza un elenco di nomi di compagnie",
+  "description della skill senza «università»; SKILL.md di pianificazione a 495 righe su 500",
+  "avviso di avvisi_bisogni impreciso con quota 1 senza partner; pagina a picco zero senza bisogni",
+  "file d'esempio passati per percorso risultano dati veri",
+  "partner a carico con reddito_imponibile: il reddito non entra nei redditi di chi resta",
+  "persona già in pensione: titoli senza righe nel report",
+  "testi dello script nel bundle anonimizzato senza vocabolario chiuso",
+  "numero di versione nella storia delle skill del CHANGELOG da ricontrollare al rilascio; punteggiatura di un elenco"
+ ],
+ "riesame_delle_correzioni": "",
+ "suite": "",
+ "workflow": "review-tema-roadmap.js non lanciato",
  "mutanti": [
   {
    "nome": "1a patrimonio sommato (reddito perso)",
@@ -129,11 +188,55 @@
    "test_che_fallisce": [
     "O4 protezione: picco, esaurimento, andamento, scoperto con le coperture; gate nei tre stati; sensibilità"
    ]
+  },
+  {
+   "nome": "15 redditi di chi resta senza orizzonte",
+   "modifica": "`valore_da(..., orizzonte)` -> `valore_da(...)` sui redditi e sulle pensioni di chi resta",
+   "test_che_fallisce": [
+    "O4 protezione: bisogni di chi resta a tassi zero, debiti in linea retta, figli che escono, confronto tra le misure"
+   ]
+  },
+  {
+   "nome": "16 dati_esempio del JSON della lente ignorato",
+   "modifica": "`dati_esempio = esempio or bool(cu.get(\"dati_esempio\"))` -> `dati_esempio = esempio`",
+   "test_che_fallisce": [
+    "O4 protezione: report e JSON sull'esempio e sul nucleo sintetico; la serie all'anno 0 è il fabbisogno di oggi; disclaimer"
+   ]
+  },
+  {
+   "nome": "17 coefficiente con tre o più figli a 0,85",
+   "modifica": "`COEFF_FIGLI.get(figli, 1))` -> `COEFF_FIGLI.get(figli, 0.85))`",
+   "test_che_fallisce": [
+    "O4 fisco: tetti che si assorbono, premi del datore, intestazione, tracciabilità, tetto alle spese, riduzioni per reddito, capienza"
+   ]
+  },
+  {
+   "nome": "18 stipulata_dal_2025 di default vero",
+   "modifica": "`dal_2025[tipo] += ammesso if x.get(\"stipulata_dal_2025\", False) else 0` -> `dal_2025[tipo] += ammesso if x.get(\"stipulata_dal_2025\", True) else 0`",
+   "test_che_fallisce": [
+    "O4 fisco: tetti che si assorbono, premi del datore, intestazione, tracciabilità, tetto alle spese, riduzioni per reddito, capienza"
+   ]
+  },
+  {
+   "nome": "19 soglie della Tabella F con >=",
+   "modifica": "`if reddito > volte * TRATTAMENTO_MINIMO_ANNUO:` -> `if reddito >= volte * TRATTAMENTO_MINIMO_ANNUO:`",
+   "test_che_fallisce": [
+    "O4 superstiti: aliquote, figli aventi diritto, cumulo con salvaguardia e tetto della Corte, conviventi, requisito"
+   ]
+  },
+  {
+   "nome": "20 soglia degli 8.500 sul totale dei figli",
+   "modifica": "`any(figli and quota / figli > SOGLIA_QUOTA_FIGLIO` -> `any(figli and quota > SOGLIA_QUOTA_FIGLIO`",
+   "test_che_fallisce": [
+    "O4 superstiti: aliquote, figli aventi diritto, cumulo con salvaguardia e tetto della Corte, conviventi, requisito"
+   ]
+  },
+  {
+   "nome": "21 crescita_reale fissata a 0,01 nel JSON della lente",
+   "modifica": "`\"crescita_reale\": crescita_reale(pers), \"nu\": prof[\"nu\"],` -> `\"crescita_reale\": 0.01, \"nu\": prof[\"nu\"],`",
+   "test_che_fallisce": [
+    "O4 lente: il JSON porta costanti, dati per persona e flussi annui; report e numeri di prima invariati"
+   ]
   }
- ],
- "confermati": [],
- "contesi": [],
- "non_verificati": [],
- "applicati": [],
- "rimandati": []
+ ]
 }
