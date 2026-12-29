@@ -6955,6 +6955,10 @@ def t_o4_reference():
         assert frase in testo, nome
     for scelta in ("protezione_cambiata", "conto fiscale dei premi è tolto", "anche a gate chiuso"):
         assert scelta in esecuzione, scelta
+    limiti = metodo.split("## Limiti")[1].split("## Bibliografia")[0]
+    for limite in ("non sono scontati", "ultima riga della proiezione", "`reddito_imponibile` di un partner a carico",
+                   "detrazioni per familiari a carico"):
+        assert limite in limiti, limite
     assert "regola del coefficiente dei 57 anni" in prev
     assert "più €300 già detratti dal datore" in fisco and "interessi dei mutui e dei prestiti agrari" in fisco
     # le costanti dello script come le scrivono le reference

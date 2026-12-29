@@ -456,6 +456,7 @@ Le note di ogni iterazione, fino alla 0.10.0 tenute in fondo a ciascun `SKILL.md
 
 #### v0.28 (plugin 0.16.0)
 - `fabbisogno-protezione.py` e `capitale-umano.py`: file d'esempio riconosciuti anche per percorso; redditi fino all'età finale quando la pensione è oltre; avvisi su capienza, partner a carico e quota di spese più precisi; ipotesi nel report; `capitale-umano.py --json -`.
+- Step 9 alleggerito: schema di `a_carico` e `bisogni`, convenzioni e lettura delle misure nella reference `fabbisogno-protezione.md`, con i nuovi limiti dichiarati. La description nomina di nuovo l'università.
 
 #### v0.27 (plugin 0.16.0)
 - Step 9, il fabbisogno di protezione: `fabbisogno-protezione.py` con `esempio-protezione.json`, reference `fabbisogno-protezione.md`, comando `/protezione`, schema di `protezione.json`; `capitale-umano.py --json` con costanti, dati per persona e flussi annui; limiti di `capitale-umano.md` con il rimando.

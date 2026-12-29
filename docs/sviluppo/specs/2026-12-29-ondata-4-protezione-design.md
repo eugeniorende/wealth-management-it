@@ -317,7 +317,16 @@ Lo stato «verificato» dell'Appendice A viene da una lettura del 29/12/2026 fat
 - capienza oltre l'IRPEF lorda: un avviso, senza calcolare l'imposta netta. Le detrazioni per lavoro o pensione vengono prima di quella dei premi: con un reddito basso la detrazione dei premi può essere in tutto o in parte inutilizzabile e il premio netto può essere pari al premio pagato. L'avviso esce quando l'IRPEF lorda meno 1.955 euro è sotto la detrazione (§7.1);
 - cruscotto: il picco si confronta tra due revisioni solo a perimetro invariato (`protezione_cambiata`) (§8.3);
 - cruscotto: nella versione anonimizzata il conto fiscale dei premi è tolto (§8.3);
-- cruscotto: durata e andamento si vedono nella pagina anche a gate chiuso; la frase sulla copertura la pagina non la scrive mai (§8.3).
+- cruscotto: durata e andamento si vedono nella pagina anche a gate chiuso; la frase sulla copertura la pagina non la scrive mai (§8.3);
+- capienza, seconda parte: `altri_oneri_detraibili` è una spesa, non una detrazione; nel solo controllo dell'avviso vale il 19%, entro il tetto alle spese. Con persone a carico l'avviso ricorda che le loro detrazioni non sono calcolate; nessun numero cambia (§7.1);
+- file d'esempio passati per percorso: `dati_esempio` è vero se i valori sono quelli dell'esempio distribuito, note libere escluse, nella lente come nel fabbisogno (§8.2);
+- `reddito_imponibile` di un partner a carico: riduce la pensione ai superstiti e non entra nei redditi di chi resta; il calcolo resta, un avviso lo dice (§5.3, §6.1);
+- tutti già in pensione: una riga al posto di tabella, forma e sensibilità; nella pagina, a picco zero senza il blocco `bisogni`, la frase non nomina la misura (§8.2, §8.3);
+- età di pensione oltre l'età finale: la lente non la rifiuta, quindi redditi e serie si fermano all'età finale, con un avviso; il reddito dell'ultimo anno, che la proiezione della lente non porta, è quello dell'anno prima con la crescita della persona (§5);
+- debiti non scontati e patrimonio fermo oltre l'ultima riga della proiezione: ipotesi scritte nel report, in `--help` e nella reference (§5.3, §5.4);
+- `capitale-umano.py --json -`: solo il JSON su stdout, come gli altri script che lo prevedono, e le note su stderr (§8.2);
+- motivi del gate: un elenco chiuso di testi senza cifre, perché arrivano nella pagina anonimizzata (§5.5, §8.3);
+- quota di spese per persona: l'avviso esce solo se le spese arrivano a zero mentre qualcuno dipende ancora da quel reddito (§5.3).
 
 ## 15. Cosa resta al proprietario
 
