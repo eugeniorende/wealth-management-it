@@ -7248,6 +7248,7 @@ def t_t17_ribilancia_json():
 
 
 _JSON_ESEMPIO = {}
+ETA_ESEMPIO = 37   # nata il 15/03/1990 (estratto-inps-test.xml), al 25/10/2026: 36,6 anni, 37 con --anonimo
 NOME_PERICOLOSO = "</script><img src=x onerror=alert(1)> & l'«anticipo»"
 
 
@@ -7285,6 +7286,15 @@ def _json_esempio():
         for nome, script, args in lanci:
             rc, out = run_script(script, *args, "--json", nome, cwd=tmp)
             assert rc == 0, f"{os.path.basename(script)}: rc {rc}, {out[-300:]}"
+            if nome == "dati.json":
+                # L'importatore calcola l'età sulla data di oggi: qui si ferma a quella della data dei cruscotti di prova
+                # (--data 2026-10-25 in _cruscotto), così i JSON a valle, ANNI=25 del Monte Carlo fino all'uscita e i
+                # valori chiusi delle pagine non cambiano al compleanno della persona della fixture (issue #72).
+                dati = json.load(open(_percorso := os.path.join(tmp, nome), encoding="utf-8"))
+                assert isinstance(dati.get("eta_attuale"), int), dati.get("eta_attuale")
+                dati["eta_attuale"] = ETA_ESEMPIO
+                with open(_percorso, "w", encoding="utf-8") as f:
+                    json.dump(dati, f)
             _JSON_ESEMPIO[nome] = os.path.join(tmp, nome)
     return _JSON_ESEMPIO
 
@@ -10076,7 +10086,9 @@ def t_filtro():
     me = os.path.abspath(__file__)
     r = subprocess.run([sys.executable, me, "--only", "freshness"],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
-    assert "1/1 test passati" in r.stdout, r.stdout[-400:]
+    # conta la selezione, non l'esito: quel test scade per design con i marcatori, e qui non deve fermare la CI
+    # delle PR, che lo esclude apposta (issue #72)
+    assert re.search(r"(?m)^[01]/1 test passati", r.stdout), r.stdout[-400:]
     assert "freshness fiscale" in r.stdout
     r = subprocess.run([sys.executable, me, "--skip", "freshness", "--only", "igiene"],
                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
