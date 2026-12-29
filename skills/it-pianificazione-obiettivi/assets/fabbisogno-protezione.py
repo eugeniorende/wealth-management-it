@@ -38,7 +38,10 @@ ONESTÀ METODOLOGICA
 - Prestazioni INPS stimate dal montante con una carriera continua: del requisito si controlla la sola anzianità
   (5 anni); indennità una tantum e integrazione al minimo non sono calcolate. L'imponibile di chi resta è fermo
   in euro di oggi e le quote dei figli sono contate al lordo.
-- La serie di ciascuna persona finisce prima della sua pensione: quello che accade dopo è fuori dal modello.
+- La serie di ciascuna persona finisce prima della sua pensione, e mai oltre la sua età finale: quello che accade
+  dopo è fuori dal modello.
+- Oltre l'ultima riga della proiezione della lente il patrimonio resta fermo; il capitale residuo dei debiti non è
+  scontato.
 - Non è l'ottimizzazione congiunta di copertura e portafoglio di Chen, Ibbotson, Milevsky e Zhu (2006):
   se ne usano le grandezze, non la funzione di utilità.
 - Il conto della detrazione vale per l'anno in corso, sui premi e sui redditi dichiarati; la riduzione di 440 euro
@@ -52,7 +55,7 @@ import subprocess
 import sys
 import tempfile
 
-from motore_bootstrap import cli, errore, euro, scrivi_json
+from motore_bootstrap import cli, e_un_esempio, errore, euro, scrivi_json
 
 # ── Costanti di scenario (sovrascrivibili con --set) ────────────────────────
 QUOTA_CONSUMO_PROPRIO = 0.25        # quota del proprio reddito consumata per sé: convenzione
@@ -119,6 +122,13 @@ _NOTA_INCASSO = ("capitale in caso di morte: esente da IRPEF per la parte a cope
                 "dall'attivo ereditario",
                 "indennizzo per invalidità permanente: non è reddito",
                 "diaria per inabilità temporanea che sostituisce reddito: è imponibile")
+# nel report e in --help
+_IPOTESI = ("patrimonio disponibile: oltre l'ultima riga della proiezione della lente resta fermo al valore di quella riga",
+            "debiti dei bisogni: si conta il capitale residuo, ammortizzato in linea retta; non è scontato")
+# i soli motivi per cui la lettura non è mostrata. Arrivano così come sono nella pagina anonimizzata del cruscotto: testi
+# fissi, senza cifre né importi
+_MOTIVI_GATE = {"esempio": "dati d'esempio", "a_carico": "nessuna persona a carico",
+                "soglia": "fabbisogno sotto la soglia"}
 
 CARTELLA = os.path.dirname(os.path.abspath(__file__))
 ESEMPIO = os.path.join(CARTELLA, "esempio-protezione.json")
@@ -404,12 +414,25 @@ def orizzonte_morte(i, n, c=None):
     return int(max(max(anni), 0)) if anni else None
 
 
+def anni_della_serie(p):
+    """Quanti anni ha la serie del fabbisogno: da oggi alla pensione, mai oltre l'età finale; zero o meno per chi è già
+    in pensione."""
+    return int(min(p["eta_pensione"], p["eta_fine"]) - p["eta"])
+
+
 def flussi_persona(p, righe):
     """Redditi da lavoro e pensioni della persona per anno da oggi, indice 0 … eta_fine − eta: i redditi dalle
-    righe della proiezione (dove mancano valgono zero), la pensione dall'anno dopo il pensionamento."""
+    righe della proiezione (dove mancano valgono zero), la pensione dall'anno dopo il pensionamento.
+    La proiezione della lente si ferma a eta_fine − 1: a chi lavora fino all'età finale mancherebbe il reddito dell'ultimo
+    anno, che qui è quello dell'anno prima con la crescita della persona."""
     anni = range(int(p["eta_fine"] - p["eta"]) + 1)
     al_pensionamento = int(p["eta_pensione"] - p["eta"])
     lavoro = [righe[k]["persone"][p["indice"]]["reddito"] if k < len(righe) else 0 for k in anni]
+    ultimo = anni[-1] if anni else 0
+    if 0 < ultimo <= al_pensionamento and len(righe) == ultimo:
+        # con una riga sola (l'anno 0) il reddito dell'anno prima non c'è: si parte dal netto di oggi
+        lavoro[ultimo] = (1 + p["crescita_reale"]) * (lavoro[ultimo - 1] if ultimo > 1 else
+                                                      p["netto_annuo"] * p["frazione_lavorata"])
     pensioni = [p["pensione_netta"] if k > al_pensionamento else 0 for k in anni]
     return lavoro, pensioni
 
@@ -607,10 +630,13 @@ def avvisi_prestazioni(n, c=None):
     pensione."""
     avvisi, stimate = [], False
     for i, p in enumerate(n["persone"]):
-        anni = int(p["eta_pensione"] - p["eta"])
+        anni = anni_della_serie(p)
         if anni <= 0:
             continue
         nome, mancano = f"persona {i + 1}", dati_mancanti(p)
+        if p["eta_pensione"] > p["eta_fine"]:
+            avvisi.append(f"{nome}: l'età di pensione ({int(p['eta_pensione'])}) è oltre l'età finale ({int(p['eta_fine'])}): "
+                          "redditi e serie si fermano all'età finale, senza pensione")
         if not p.get("costi_assistenza_annui"):
             avvisi.append(f"{nome}: costi_assistenza_annui assente o a zero: i costi di assistenza non sono contati nel "
                           "fabbisogno in caso di invalidità")
@@ -638,6 +664,9 @@ def avvisi_prestazioni(n, c=None):
         if partner and n["legame"] == "coniugi" and 0 < partner["reddito_imponibile"] < 15_000:
             avvisi.append(f"{nome}: chi resta ha un reddito sotto 15.000 euro: il netto della pensione ai superstiti è "
                           "stimato senza il trattamento integrativo")
+        if partner and n["legame"] == "coniugi" and len(n["persone"]) == 1 and partner["reddito_imponibile"] > 0:
+            avvisi.append(f"{nome}: il reddito_imponibile del partner a carico riduce la pensione ai superstiti (imposta e "
+                          "riduzione per cumulo), ma non entra nei redditi di chi resta")
         if not partner and n["a_carico"] and all(a["tipo"] == "altro" for a in n["a_carico"]):
             avvisi.append(f"{nome}: a carico non ci sono né coniuge né figli: nessuna pensione ai superstiti nel calcolo")
         if any(figli and quota / figli > SOGLIA_QUOTA_FIGLIO
@@ -666,7 +695,7 @@ def serie_reddito_perso(i, evento, n, cu, c, prestazioni=None):
     assistenza = [0 if morte else p.get("costi_assistenza_annui", 0)] * len(lavoro)
     resta = 1 - p.get("consumo_proprio", c["QUOTA_CONSUMO_PROPRIO"]) if morte else 1
     serie = []
-    for t in range(int(p["eta_pensione"] - p["eta"])):
+    for t in range(anni_della_serie(p)):
         perso = resta * (valore_da(lavoro, t, r_f + p["nu"], orizzonte)
                          + valore_da(pensioni, t, r_f + cu["costanti"]["NU_PENSIONE"], orizzonte))
         perso += valore_da(assistenza, t, r_f)
@@ -688,13 +717,24 @@ def componenti_a_carico(n, c):
     return [a for a in n["a_carico"] if a["tipo"] != "figlio" or a["inabile"] or a["eta"] < c["ETA_AUTONOMIA"]]
 
 
+def uscite_dei_figli(n, c):
+    """Anni da oggi dopo i quali ciascun figlio componente del nucleo ne esce: autonomo o, se inabile, alla sua età finale."""
+    return [anni_a_carico_figlio(a, c["ETA_AUTONOMIA"]) for a in componenti_a_carico(n, c) if a["tipo"] == "figlio"]
+
+
 def avvisi_bisogni(n, c, bisogni):
-    """La quota di spese per persona che, con un partner che resta, azzera le spese quando i figli escono. La quota di
-    default sta sempre sotto: succede solo con una quota dichiarata."""
-    figli = sum(a["tipo"] == "figlio" for a in componenti_a_carico(n, c))
-    if any(n["partner_di"].values()) and bisogni.get("quota_spese_persona", 0) * (1 + figli) >= 1:
+    """La quota di spese per persona che, dopo una morte, azzera le spese mentre qualcuno dipende ancora da quel reddito:
+    da subito, o quando escono i figli. La quota di default sta sempre sotto: succede solo con una quota dichiarata."""
+    quota = bisogni.get("quota_spese_persona", 0)
+    orizzonte = max(orizzonte_morte(i, n, c) or 0 for i in range(len(n["persone"])))
+    if not orizzonte:
+        return []
+    if quota >= 1:
+        return ["bisogni.quota_spese_persona al 100%: dopo la morte le spese di chi resta valgono zero da subito"]
+    if quota * (1 + sum(u < orizzonte for u in uscite_dei_figli(n, c))) >= 1:
         return ["bisogni.quota_spese_persona × (1 + figli a carico) arriva al 100%: dopo la morte le spese si azzerano "
-                "quando i figli diventano autonomi, anche se resta il partner"]
+                "quando escono i figli (autonomi o, se inabili, alla loro età finale), anche se qualcuno dipende ancora "
+                "da quel reddito"]
     return []
 
 
@@ -713,8 +753,7 @@ def serie_bisogni(i, evento, n, cu, c, bisogni, prestazioni=None):
     r_f = cu["costanti"]["R_F"]
     a_carico = componenti_a_carico(n, c)
     quota = bisogni.get("quota_spese_persona", 1 / (len(n["persone"]) + len(a_carico) + 1))
-    # anni da oggi dopo i quali ciascun figlio è autonomo (se inabile, la sua età finale)
-    uscite = [anni_a_carico_figlio(a, c["ETA_AUTONOMIA"]) for a in a_carico if a["tipo"] == "figlio"]
+    uscite = uscite_dei_figli(n, c)
     assistenza = 0 if morte else p.get("costi_assistenza_annui", 0)
     oggi = bisogni["spese_annue"]
     spese = [max(0, oggi - oggi * quota * (morte + sum(k > u for u in uscite))) + assistenza
@@ -722,7 +761,7 @@ def serie_bisogni(i, evento, n, cu, c, bisogni, prestazioni=None):
     altri = [(x, *flussi_persona(x, cu["proiezione"])) for j, x in enumerate(n["persone"]) if j != i]
     una_tantum = bisogni.get("spese_una_tantum", 0)
     serie = []
-    for t in range(int(p["eta_pensione"] - p["eta"])):
+    for t in range(anni_della_serie(p)):
         riga = {"t": t, "eta": int(p["eta"]) + t, "spese": valore_da(spese, t, r_f),
                 "debiti": debiti_residui(bisogni.get("debiti", []), t), "una_tantum": una_tantum,
                 "redditi_di_chi_resta": sum(
@@ -802,11 +841,11 @@ def gate(serie, forma_, evento, orizzonte, dati_esempio, soglia):
     altrimenti i motivi che mancano."""
     motivi = []
     if dati_esempio:
-        motivi.append("dati d'esempio")
+        motivi.append(_MOTIVI_GATE["esempio"])
     if evento == "morte" and not orizzonte:
-        motivi.append("nessuna persona a carico")
+        motivi.append(_MOTIVI_GATE["a_carico"])
     if not serie or forma_["picco"] <= soglia:
-        motivi.append("fabbisogno sotto la soglia")
+        motivi.append(_MOTIVI_GATE["soglia"])
     return {"aperto": not motivi, "motivi": motivi}
 
 
@@ -1028,11 +1067,18 @@ def conto_fiscale(k, n, coperture):
         # l'IRPEF lorda non è la capienza: prima dei premi vengono le detrazioni per lavoro o pensione, 1.955 euro ai
         # redditi bassi (lettere a) (art. 13 c. 1 lett. a) e c. 3 lett. a) TUIR → art. 13 D.Lgs. 117/2026; la cifra è
         # in detrazione_lavoro).
-        # Lo script non sa il tipo di reddito: avvisa quando possono togliere posto, il numero non cambia
-        if detrazione and lorda - detrazione_lavoro(0) < detrazione:
+        # Lo script non sa il tipo di reddito: avvisa quando possono togliere posto, il numero non cambia. Oltre 15.000 euro
+        # conta la detrazione da lavoro a quel reddito, la più alta delle due. altri_oneri_detraibili è una spesa, non una
+        # detrazione: nel controllo vale il 19%, come i premi, e solo per la parte dentro il tetto alle spese
+        altri = p.get("altri_oneri_detraibili", 0)
+        oneri = ALIQUOTA_DETRAZIONE * (altri if limite is None else min(altri, limite))
+        if detrazione and lorda - detrazione_lavoro(reddito) - oneri < detrazione:
             avvisi.append("capienza controllata sulla sola IRPEF lorda. Le detrazioni per lavoro o pensione vengono prima di "
                           "quella dei premi: con un reddito basso la detrazione dei premi può essere in tutto o in parte "
-                          "inutilizzabile e il premio netto può essere pari al premio pagato")
+                          "inutilizzabile e il premio netto può essere pari al premio pagato"
+                          + (". Nel controllo altri_oneri_detraibili sono contati al 19%, come i premi" if oneri else "")
+                          + (". Prima vengono anche le detrazioni per familiari a carico, qui non calcolate"
+                             if n["a_carico"] or p.get("figli_a_carico") else ""))
 
     letture = []
     if pagato:
@@ -1142,11 +1188,12 @@ def scomposizione_bisogni(riga, coperto, assistenza=""):
             f"coperture dichiarate {euro(coperto)}")
 
 
-def stampa_fabbisogni(serie, n, coperture, misura="FABBISOGNO (reddito perso", scomposizione=scomposizione_reddito_perso):
+def stampa_fabbisogni(serie, n, coperture, titolo="FABBISOGNO", misura="reddito perso",
+                      scomposizione=scomposizione_reddito_perso):
     """Per persona ed evento il fabbisogno di oggi, il picco e la scomposizione di oggi. Il titolo dice se le
     prestazioni INPS sono contate; se lo sono solo per una delle due persone, lo dice la riga dell'altra."""
     senza = [bool(dati_mancanti(p)) for p in n["persone"]]
-    print(f"\n{misura}, al {'lordo' if all(senza) else 'netto'} delle prestazioni INPS)")
+    print(f"\n{titolo} ({misura}, al {'lordo' if all(senza) else 'netto'} delle prestazioni INPS)")
     for i, evento, righe in serie:
         if not righe:
             print(f"   {nome_caso(i, evento)}: già in pensione, nessun fabbisogno calcolato")
@@ -1263,6 +1310,12 @@ def stampa_fisco(conti):
             print(f"      {x}")
 
 
+def stampa_ipotesi():
+    print("\nIPOTESI")
+    for riga in _IPOTESI:
+        print(f"   {riga}")
+
+
 def stampa_nota_incasso():
     print("\nALL'INCASSO")
     for riga in _NOTA_INCASSO:
@@ -1289,7 +1342,7 @@ def costruisci_json(n, dati_esempio, serie, forme, controllo, coperture, tabelle
     eventi = {(i, evento): evento_json(righe, altre.get((i, evento)), f, g, testo,
                                        [capitale_coperto(i, evento, r["t"], coperture) for r in righe])
               for (i, evento, righe), (_, _, f, g, testo) in zip(serie, forme)}
-    attive = [p for p in n["persone"] if p["eta_pensione"] > p["eta"]]
+    attive = [p for p in n["persone"] if anni_della_serie(p) > 0]
     return {
         "dati_esempio": dati_esempio,
         "perimetro": {"n_persone": len(n["persone"]), "legame": n["legame"], "a_carico": len(n["a_carico"]),
@@ -1307,7 +1360,8 @@ def costruisci_json(n, dati_esempio, serie, forme, controllo, coperture, tabelle
 
 
 def main():
-    args = cli(__doc__.strip().splitlines()[0].split("— ", 1)[1], spazio=globals(), json=True,
+    args = cli(__doc__.strip().splitlines()[0].split("— ", 1)[1] + "\n\nipotesi:\n  " + "\n  ".join(_IPOTESI),
+               spazio=globals(), json=True,
                argomenti=[(("--from",), {"dest": "da", "action": "append", "default": [], "metavar": "FILE",
                                          "help": "JSON di capitale-umano.py o di importa-previdenza.py (ripetibile)"}),
                           (("--dati",), {"metavar": "FILE",
@@ -1335,7 +1389,8 @@ def main():
     if "bisogni" in dati:
         avvisi += avvisi_bisogni(n, c, dati["bisogni"])
     orizzonti = [orizzonte_morte(i, n, c) for i in range(len(n["persone"]))]
-    dati_esempio = esempio or bool(cu.get("dati_esempio"))
+    # anche con i file d'esempio passati per percorso: la lente scrive dati_esempio nel suo JSON, qui si guarda --dati
+    dati_esempio = bool(cu.get("dati_esempio")) or e_un_esempio(dati, ESEMPIO)
     inps = prestazioni_del_nucleo(n, cu, c)
     serie = [(i, evento, serie_reddito_perso(i, evento, n, cu, c, inps))
              for i in range(len(n["persone"])) for evento in ("morte", "invalidita")
@@ -1360,15 +1415,19 @@ def main():
     stampa_perimetro(n, orizzonti)
     stampa_fabbisogni(serie, n, coperture)
     if controllo is not None:
-        stampa_fabbisogni(controllo, n, coperture, "BISOGNI DI CHI RESTA (misura di controllo", scomposizione_bisogni)
+        stampa_fabbisogni(controllo, n, coperture, "BISOGNI DI CHI RESTA", "misura di controllo", scomposizione_bisogni)
         stampa_confronto(serie, controllo)
     else:
         print("\nmisura dei bisogni non calcolata: servono le spese annue del nucleo (blocco `bisogni`)")
-    stampa_tabella(serie, forme, controllo, coperture)
-    stampa_forme(forme, "FORMA DEL FABBISOGNO (reddito perso)")
-    if forme_controllo is not None:
-        stampa_forme(forme_controllo, "FORMA DEL FABBISOGNO (bisogni di chi resta, misura di controllo)", False)
-    stampa_sensibilita(tabelle)
+    if any(righe for _, _, righe in serie):
+        stampa_tabella(serie, forme, controllo, coperture)
+        stampa_forme(forme, "FORMA DEL FABBISOGNO (reddito perso)")
+        if forme_controllo is not None:
+            stampa_forme(forme_controllo, "FORMA DEL FABBISOGNO (bisogni di chi resta, misura di controllo)", False)
+        stampa_sensibilita(tabelle)
+        stampa_ipotesi()
+    else:
+        print("\nnessuna tabella, forma o sensibilità: la serie finisce prima della pensione, e qui sono tutti già in pensione")
     stampa_fisco(conti)
     stampa_nota_incasso()
     print(f"\n{_DISCLAIMER}")

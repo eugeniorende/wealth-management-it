@@ -943,7 +943,8 @@ footer .fonti { color: var(--muto); }
     var due = e.oggi_bisogni !== null, bisogni = due ? tile("Fabbisogno oggi, bisogni di chi resta", euro(e.oggi_bisogni)) : null;
     if (!(e.picco > 0)) {
       // picco, età di esaurimento e curva sono della sola misura del reddito perso: quella dei bisogni resta
-      s.appendChild(el("p", { class: "nota", testo: "Con la misura del reddito perso non c'è fabbisogno in nessun anno." }));
+      s.appendChild(el("p", { class: "nota", testo: (due ? "Con la misura del reddito perso non c'è" : "Non c'è") +
+        " fabbisogno in nessun anno." }));
       if (due) s.appendChild(el("div", { class: "indicatori" }, bisogni));
     } else {
       s.appendChild(el("div", { class: "indicatori" },

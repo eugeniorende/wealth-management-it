@@ -42,12 +42,14 @@ ONESTÀ METODOLOGICA
   portafoglio da replicare.
 """
 import csv
+import json
 import math
 import os
+import sys
 
 import numpy as np
 
-from motore_bootstrap import cli, errore, numero, euro, pct, scrivi_json
+from motore_bootstrap import cli, e_un_esempio, errore, numero, euro, pct, scrivi_json
 
 # ── Costanti di scenario (sovrascrivibili con --set) ────────────────────────
 R_F = 0.01               # tasso reale privo di rischio
@@ -147,6 +149,7 @@ def quota_azionaria_effettiva(s, quota_azioni_datore):
 
 
 ESEMPIO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "esempio-capitale-umano.json")
+ESEMPIO_NUCLEO = os.path.join(os.path.dirname(ESEMPIO), "esempio-capitale-umano-nucleo.json")
 CLASSI_NOTE = ("azionario", "obbligazionario", "monetario")
 ETICHETTA_EQUIVALENZA = ("calcolo, non target: non modifica l'allocazione degli obiettivi "
                          "né quella di it-rebalance")
@@ -200,7 +203,7 @@ def _valida_persona(persona, nome):
             _non_negativo(f"{nome}.override.{k}", v)
         elif k == "rho" and (not isinstance(v, (int, float)) or isinstance(v, bool) or not -1 <= v <= 1):
             errore(f"{nome}.override.rho = {v!r}: la correlazione sta tra -1 e 1")
-    g = persona.get("crescita_reale", 0.01)
+    g = crescita_reale(persona)
     if not isinstance(g, (int, float)) or isinstance(g, bool) or g <= -1:
         errore(f"{nome}.crescita_reale = {g!r}: serve un numero come frazione (0.01 per l'1%)")
 
@@ -251,7 +254,6 @@ def leggi_dati(path):
     """Il JSON della persona (o delle due persone) e del patrimonio (schema in references/capitale-umano.md),
     validato. Due forme: `persona` (un oggetto, con pensione, fondo e TFR al primo livello) oppure `persone`
     (una lista di una o due, con pensione, fondo e TFR dentro ciascuna)."""
-    import json
     if not os.path.exists(path):
         errore(f"--dati: file non trovato: {path}")
     try:
@@ -1039,8 +1041,8 @@ def main():
                           (("--composizione",), {"metavar": "FILE",
                                                  "help": "CSV della composizione per la sovrapposizione settoriale (strumento;dimensione;voce;peso da "
                                                          "importa-composizione-etf.py, o strumento;settore;peso compilato a mano)"})])
-    esempio = args.dati is None
-    dati = leggi_dati(ESEMPIO if esempio else args.dati)
+    dati = leggi_dati(ESEMPIO if args.dati is None else args.dati)
+    esempio = e_un_esempio(dati, ESEMPIO, ESEMPIO_NUCLEO)      # anche quando il file è passato con --dati
     forma_persone = "persone" in dati
     persone = dati["persone"] if forma_persone else [dati["persona"]]
     note = []
@@ -1097,6 +1099,47 @@ def main():
     settore = max(con_rapporto, key=lambda z: z["rapporto"]) if con_rapporto else (settori[0] if settori else None)
     sens = sensibilita(dati, profilo, c)
 
+    origini = origine if isinstance(origine, list) else [origine]
+
+    def ingressi(x):
+        """I dati della persona con cui un altro script ricostruisce i suoi flussi."""
+        pers, prof = x["persona"], x["profilo"]
+        return {"eta": pers["eta"], "eta_pensione": x["eta_pensione"], "eta_fine": x["eta_fine"],
+                "pensione_netta": x["pensione_netta"], "netto_annuo": pers.get("netto_annuo", 0),
+                "crescita_reale": crescita_reale(pers), "nu": prof["nu"],
+                "frazione_lavorata": frazione_del_profilo(prof)}
+
+    def profilo_usato(x):
+        return {**{k: val for k, val in x["profilo"].items() if k not in ("fonte", "natura")},
+                "eta_pensione": x["eta_pensione"], "pensione_netta": x["pensione_netta"],
+                "eta_fine": x["eta_fine"], "origine": origini[x["n"] - 1]}
+
+    risultati = {
+        "bilancio": {k: val for k, val in b.items()},
+        "esposizione_finanziaria": b["esposizione_finanziaria"],
+        "esposizione_totale": b["esposizione_totale"],
+        "equivalenza": eq,
+        "proiezione": p["anni"],
+        "eta_sorpasso": p["eta_sorpasso"],
+        "stato_sorpasso": p["stato_sorpasso"],
+        "settore": settore,
+        "sensibilita": sens,
+        "profilo_usato": profilo_usato(v["persone"][0]),
+        # vero senza --dati o con un file d'esempio: il JSON può circolare da solo, e il cruscotto anonimo rifiuta gli importi d'esempio
+        "dati_esempio": esempio,
+        "n_persone": b["n_persone"],
+        "persone": [{**voce, **ingressi(x), "profilo_usato": profilo_usato(x)}
+                    for voce, x in zip(b["persone"], v["persone"])],
+        "settori": settori,
+        "eta_sorpasso_2": p["eta_sorpasso_2"],
+        "costanti": {"R_F": c["R_F"], "NU_PENSIONE": c["NU_PENSIONE"]},
+    }
+    if args.json == "-":
+        print(json.dumps(risultati, ensure_ascii=False, indent=2))
+        for n in note:                    # nel JSON le note non ci sono: su stdout romperebbero il JSON
+            print(n, file=sys.stderr)
+        return
+
     print("=" * 74)
     print("CAPITALE UMANO — il portafoglio dentro la ricchezza totale")
     print("=" * 74)
@@ -1122,41 +1165,7 @@ def main():
     print("\nNon è consulenza: è una lente per ragionare sul rischio complessivo, non un'allocazione da adottare.")
 
     if args.json:
-        origini = origine if isinstance(origine, list) else [origine]
-
-        def ingressi(x):
-            """I dati della persona con cui un altro script ricostruisce i suoi flussi."""
-            pers, prof = x["persona"], x["profilo"]
-            return {"eta": pers["eta"], "eta_pensione": x["eta_pensione"], "eta_fine": x["eta_fine"],
-                    "pensione_netta": x["pensione_netta"], "netto_annuo": pers.get("netto_annuo", 0),
-                    "crescita_reale": crescita_reale(pers), "nu": prof["nu"],
-                    "frazione_lavorata": frazione_del_profilo(prof)}
-
-        def profilo_usato(x):
-            return {**{k: val for k, val in x["profilo"].items() if k not in ("fonte", "natura")},
-                    "eta_pensione": x["eta_pensione"], "pensione_netta": x["pensione_netta"],
-                    "eta_fine": x["eta_fine"], "origine": origini[x["n"] - 1]}
-
-        scrivi_json(args.json, {
-            "bilancio": {k: val for k, val in b.items()},
-            "esposizione_finanziaria": b["esposizione_finanziaria"],
-            "esposizione_totale": b["esposizione_totale"],
-            "equivalenza": eq,
-            "proiezione": p["anni"],
-            "eta_sorpasso": p["eta_sorpasso"],
-            "stato_sorpasso": p["stato_sorpasso"],
-            "settore": settore,
-            "sensibilita": sens,
-            "profilo_usato": profilo_usato(v["persone"][0]),
-            # vero senza --dati: il JSON può circolare da solo, e il cruscotto anonimo rifiuta gli importi d'esempio
-            "dati_esempio": esempio,
-            "n_persone": b["n_persone"],
-            "persone": [{**voce, **ingressi(x), "profilo_usato": profilo_usato(x)}
-                        for voce, x in zip(b["persone"], v["persone"])],
-            "settori": settori,
-            "eta_sorpasso_2": p["eta_sorpasso_2"],
-            "costanti": {"R_F": c["R_F"], "NU_PENSIONE": c["NU_PENSIONE"]},
-        })
+        scrivi_json(args.json, risultati)
 
 
 if __name__ == "__main__":

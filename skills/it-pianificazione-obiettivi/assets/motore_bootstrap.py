@@ -316,6 +316,20 @@ def applica_override(spazio, argv=None, flusso=None):
     return applicati
 
 
+def e_un_esempio(dati, *percorsi):
+    """Vero se `dati` (un oggetto JSON già letto) è uno dei file d'esempio degli script, anche passato per percorso o
+    copiato: i suoi importi sono pubblici. Le note libere del primo livello (chiavi con «_») non contano."""
+    import json
+
+    def senza_note(d):
+        return {k: v for k, v in d.items() if not k.startswith("_")}
+    for percorso in percorsi:
+        with open(percorso, encoding="utf-8") as f:
+            if senza_note(dati) == senza_note(json.load(f)):
+                return True
+    return False
+
+
 def scrivi_json(path, dati):
     """Scrive i risultati chiave su file JSON (UTF-8, leggibile); percorso non scrivibile → ERRORE, rc 1."""
     import json
