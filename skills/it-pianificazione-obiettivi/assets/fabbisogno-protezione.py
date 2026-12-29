@@ -850,35 +850,44 @@ def tetto_del_premio(x):
     return 1 if x["evento"] == "morte" and x.get("tutela_disabilita_grave") else 0
 
 
+def riempi_tetti(premi, datore, tetti):
+    """Quanta parte dei premi (per tipo, dal tetto più basso) entra nei tetti annidati, dopo quelli del datore."""
+    occupato, dentro = list(datore), []
+    for tipo, premio in enumerate(premi):
+        posto = max(0, min(tetti[j] - sum(occupato[:j + 1]) for j in range(tipo, len(tetti))))
+        dentro.append(min(premio, posto))
+        occupato[tipo] += dentro[-1]
+    return dentro
+
+
 def premi_nel_tetto(k, coperture):
     """Ammissibilità e tetti di premio del contribuente k (primi due passi del conto). I tetti sono annidati: i premi
-    di un tipo contano anche nei tetti più alti, e quelli già detratti dal datore occupano posto per primi. Se sotto lo
-    stesso tetto ci sono contratti di prima e dopo il 2025, la parte che ci sta si divide in proporzione ai premi."""
+    di un tipo contano anche nei tetti più alti, e quelli già detratti dal datore occupano posto per primi. La norma
+    non dice quali premi entrano prima: qui quelli con il tetto più basso e, sotto lo stesso tetto, i contratti di prima
+    e dal 2025 in proporzione ai premi; `dal_2025_min` e `dal_2025_max` sono la parte dal 2025 se quei contratti
+    entrassero per ultimi o per primi."""
     tetti = (TETTO_MORTE_INVALIDITA, TETTO_DISABILITA_GRAVE, TETTO_NON_AUTOSUFFICIENZA)
-    premi, occupato = [], [0.0, 0.0, 0.0]
+    premi, datore = [], [0.0, 0.0, 0.0]
     ammessi, dal_2025 = [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]
     for indice, x in enumerate(coperture):
         if _contraente(x) != k + 1:
             continue
         tipo, premio, motivo = tetto_del_premio(x), x.get("premio_annuo", 0), motivo_non_ammesso(x)
         premi.append({"indice": indice, "premio": premio, "ammesso": motivo is None, "motivo": motivo})
-        occupato[tipo] += x.get("premio_detratto_dal_datore", 0)
+        datore[tipo] += x.get("premio_detratto_dal_datore", 0)
         if motivo is None:
             ammesso = premio * x.get("quota_premio_rischio", 1)
             ammessi[tipo] += ammesso
             dal_2025[tipo] += ammesso if x.get("stipulata_dal_2025", False) else 0
-    piu_alto = max((j for j in range(3) if ammessi[j] or occupato[j]), default=0)
-    nel_tetto = nel_tetto_2025 = 0.0
-    for tipo, ammesso in enumerate(ammessi):
-        if ammesso:
-            posto = max(0, min(tetti[j] - sum(occupato[:j + 1]) for j in range(tipo, 3)))
-            dentro = min(ammesso, posto)
-            occupato[tipo] += dentro
-            nel_tetto += dentro
-            nel_tetto_2025 += dentro * dal_2025[tipo] / ammesso
+    piu_alto = max((j for j in range(3) if ammessi[j] or datore[j]), default=0)
+    dentro = riempi_tetti(ammessi, datore, tetti)
+    di_prima = [a - nuovi for a, nuovi in zip(ammessi, dal_2025)]
     return {"premi": premi, "premio_pagato": sum(x["premio"] for x in premi), "premio_ammesso": sum(ammessi),
-            "premio_nel_tetto": nel_tetto, "nel_tetto_dal_2025": nel_tetto_2025, "tetto": tetti[piu_alto],
-            "tetto_residuo": max(0, tetti[piu_alto] - sum(occupato[:piu_alto + 1]))}
+            "premio_nel_tetto": sum(dentro),
+            "nel_tetto_dal_2025": sum(d * nuovi / a for d, nuovi, a in zip(dentro, dal_2025, ammessi) if a),
+            "dal_2025_min": sum(dentro) - sum(riempi_tetti(di_prima, datore, tetti)),
+            "dal_2025_max": sum(riempi_tetti(dal_2025, datore, tetti)), "tetto": tetti[piu_alto],
+            "tetto_residuo": max(0, tetti[piu_alto] - sum(datore[:piu_alto + 1]) - sum(dentro[:piu_alto + 1]))}
 
 
 def tetto_spese(p):
@@ -892,11 +901,14 @@ def tetto_spese(p):
 
 def conto_fiscale(k, n, coperture):
     """La detrazione dei premi del contribuente k (0 o 1), nell'ordine di legge: ammissibilità, tetti di premio, tetto
-    alle spese, 19% ridotto per reddito, avvisi sui 440 euro e sulla capienza. Senza reddito_complessivo la
-    detrazione è None. Le letture sono fatti sui premi dichiarati; con i dati d'esempio non vanno mostrate (`main`)."""
+    alle spese, 19% ridotto per reddito, avvisi sui 440 euro e sulla capienza. `detrazione` è quella teorica,
+    `detrazione_utilizzabile` non supera l'IRPEF lorda e riduce il premio netto; senza reddito_complessivo sono None (un
+    reddito dichiarato a zero è un dato). Le letture sono fatti sui premi dichiarati; con i dati d'esempio non vanno
+    mostrate (`main`)."""
     p = n["persone"][k]
     conto = premi_nel_tetto(k, coperture)
     tetto, dal_2025 = conto.pop("tetto"), conto.pop("nel_tetto_dal_2025")
+    dal_2025_min, dal_2025_max = conto.pop("dal_2025_min"), conto.pop("dal_2025_max")
     pagato, nel_tetto, reddito = conto["premio_pagato"], conto["premio_nel_tetto"], p.get("reddito_complessivo")
     proprie = [coperture[x["indice"]] for x in conto["premi"]]
     avvisi, limite = [], None
@@ -906,11 +918,12 @@ def conto_fiscale(k, n, coperture):
     if any(x["evento"] == "non_autosufficienza" for x in proprie):
         avvisi.append("non autosufficienza: il premio è contato supponendo che l'impresa non possa recedere dal contratto, "
                       "condizione della detrazione")
-    dopo_spese = detrazione = None
+    dopo_spese = detrazione = utilizzabile = None
     if reddito is None:
         avvisi.append("manca reddito_complessivo: detrazione non calcolata")
     else:
         dopo_spese, limite = nel_tetto, tetto_spese(p)
+        riduzione = min(1, max(0, (AZZERAMENTO - reddito) / (AZZERAMENTO - SOGLIA_RIDUZIONE)))
         if limite is not None and dal_2025:
             altri = p.get("altri_oneri_detraibili", 0)
             if altri + dal_2025 > limite:
@@ -918,14 +931,20 @@ def conto_fiscale(k, n, coperture):
             if not altri:
                 avvisi.append("tetto alle spese calcolato con altri_oneri_detraibili a zero: con altre spese detraibili la "
                               "detrazione può essere più bassa")
-        riduzione = min(1, max(0, (AZZERAMENTO - reddito) / (AZZERAMENTO - SOGLIA_RIDUZIONE)))
+        if (limite is not None and riduzione and dal_2025_max - dal_2025_min > 0.005
+                and p.get("altri_oneri_detraibili", 0) + dal_2025_max > limite):
+            avvisi.append("premi oltre il tetto con contratti di prima e dal 2025: la norma non fissa un ordine; qui entrano "
+                          "prima quelli con il tetto più basso e, a parità di tetto, in proporzione ai premi. Con un altro "
+                          "ordine la detrazione può cambiare")
         detrazione = dopo_spese * ALIQUOTA_DETRAZIONE * riduzione
         if detrazione and reddito > SOGLIA_RIDUZIONE_440:
             avvisi.append(f"reddito oltre {euro(SOGLIA_RIDUZIONE_440)}: il totale delle detrazioni al 19% è ridotto di €440, "
                           "qui non calcolati")
-        if irpef_lorda(reddito) < detrazione:
-            avvisi.append(f"capienza: l'IRPEF lorda ({euro(irpef_lorda(reddito), 2)}) è inferiore alla detrazione, che si usa "
-                          "solo in parte")
+        lorda = irpef_lorda(reddito)
+        utilizzabile = min(detrazione, lorda)
+        if utilizzabile < detrazione:
+            avvisi.append(f"capienza: l'IRPEF lorda è {euro(lorda, 2)}, inferiore alla detrazione, che "
+                          + (f"si usa solo per {euro(utilizzabile, 2)}" if utilizzabile else "non si usa"))
 
     letture = []
     if pagato:
@@ -945,7 +964,8 @@ def conto_fiscale(k, n, coperture):
             letture.append(f"{euro(dal_2025, 2)} di premio vengono da contratti stipulati dal 2025: con un reddito oltre "
                            f"{euro(SOGLIA_TETTO_SPESE)} entrano nel tetto alle spese, qui {euro(limite, 2)}")
     return {**conto, "premio_dopo_tetto_spese": dopo_spese, "detrazione": detrazione,
-            "premio_netto": None if detrazione is None else pagato - detrazione, "avvisi": avvisi, "letture": letture}
+            "detrazione_utilizzabile": utilizzabile,
+            "premio_netto": None if utilizzabile is None else pagato - utilizzabile, "avvisi": avvisi, "letture": letture}
 
 
 def leggi_da(percorsi):
@@ -1092,7 +1112,10 @@ def stampa_fisco(conti):
         print(f"   persona {i + 1}: pagato {euro(conto['premio_pagato'], 2)}, ammesso {euro(conto['premio_ammesso'], 2)}, "
               f"nel tetto {euro(conto['premio_nel_tetto'], 2)}")
         if conto["detrazione"] is not None:
-            print(f"      detrazione {euro(conto['detrazione'], 2)}, premio al netto {euro(conto['premio_netto'], 2)}")
+            teorica, utilizzabile = conto["detrazione"], conto["detrazione_utilizzabile"]
+            print(f"      detrazione {euro(teorica, 2)}"
+                  + (f", utilizzabile {euro(utilizzabile, 2)}" if utilizzabile < teorica else "")
+                  + f", premio al netto {euro(conto['premio_netto'], 2)}")
         for x in conto["premi"]:
             if x["premio"] and not x["ammesso"]:
                 print(f"      copertura {x['indice'] + 1}: premio non ammesso: {x['motivo']}")

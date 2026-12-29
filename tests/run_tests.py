@@ -6508,7 +6508,35 @@ def t_o4_fisco():
     altra = cop(100, assicurato=2); del altra["contraente"]
     assert conto([altra])["premio_pagato"] == 0 and conto([altra], k=1)["premio_pagato"] == 100
     assert any("persona 2" in x and "430" in x for x in conto([cop(200), altra])["letture"])
-    assert any("capienza" in a for a in conto([cop(530)], 0)["avvisi"])
+    # capienza: la detrazione teorica resta, quella utilizzabile non supera l'IRPEF lorda e il premio netto usa questa
+    def capienza(reddito):
+        r = conto([cop(530)], reddito)
+        return ([round(r[x], 2) for x in ("detrazione", "detrazione_utilizzabile", "premio_netto")],
+                [a for a in r["avvisi"] if "capienza" in a])
+    valori, avvisi = capienza(0)                                             # IRPEF lorda 0: netto 530 − 0
+    assert valori == [100.70, 0, 530] and len(avvisi) == 1 and "non si usa" in avvisi[0], (valori, avvisi)
+    valori, avvisi = capienza(400)                                           # 400 × 23% = 92; netto 530 − 92 = 438
+    assert valori == [100.70, 92, 438] and len(avvisi) == 1 and "€92,00" in avvisi[0], (valori, avvisi)
+    assert capienza(40_000) == ([100.70, 100.70, 429.30], [])                # 530 − 100,70
+    assert senza["detrazione_utilizzabile"] is None and senza["premio_netto"] is None
+
+    # riparto del tetto di premio tra contratti di prima e dal 2025: l'avviso c'è solo se un altro ordine cambia il conto
+    def riparto(coperture, reddito=80_000, altri=20_000):
+        r = conto(coperture, reddito, altri_oneri_detraibili=altri)
+        return round(r["detrazione"], 2), any("non fissa un ordine" in a for a in r["avvisi"])
+    misti = [cop(530), nuovo]
+    assert riparto(misti) == (67.74, True)                                   # (265 + 265 × 7.000/20.265) × 19%
+    assert riparto(misti, altri=6_000) == (100.70, False)                    # 6.000 + 530 < 7.000: nessun ordine cambia nulla
+    assert riparto(misti, altri=6_600) == (100.70, True)                     # 6.865 < 7.000, ma con il 2025 per primo 7.130
+    assert riparto([cop(200), cop(300, stipulata_dal_2025=True)])[1] is False   # 500 < 530: ci stanno tutti
+    assert riparto([nuovo, nuovo])[1] is False                               # una sola epoca
+    assert riparto(misti, 70_000) == (100.70, False)                         # sotto 75.000 nessun tetto alle spese
+    assert riparto(misti, 240_000) == (0, False)                             # detrazione azzerata comunque
+    # epoche diverse sotto tetti annidati: 530 del 2024, poi 761,14 del 2025: (530 + 761,14 × 7.000/20.761,14) × 19% = 149,46
+    assert riparto([cop(530), cop(1_291.14, "non_autosufficienza", stipulata_dal_2025=True)]) == (149.46, True)
+    # il contrario: 530 del 2025 entrano per intero, con quelli del 2024 per primi resterebbero fuori:
+    # (761,14 + 530 × 7.000/20.530) × 19% = 178,95
+    assert riparto([nuovo, cop(1_291.14, "non_autosufficienza")]) == (178.95, True)
     vuoto = conto([])
     assert (vuoto["detrazione"], vuoto["tetto_residuo"], vuoto["letture"]) == (0, 530, [])
 
@@ -6542,6 +6570,9 @@ def t_o4_fisco_ingresso():
     rc, out = esegui(ok, {"reddito_complessivo": 40_000})
     for atteso in ("DETRAZIONE DEI PREMI", "€100,70", "€699,30", "€270,00"):
         assert rc == 0 and atteso in out, (atteso, out)
+    assert "utilizzabile" not in out, out[-600:]
+    rc, out = esegui(ok, {"reddito_complessivo": 400})                       # 800 − 92 = 708
+    assert rc == 0 and "utilizzabile €92,00" in out and "€708,00" in out, out[-600:]
     rc, out = esegui(ok)
     assert rc == 0 and "manca reddito_complessivo" in out and "Traceback" not in out, out[-600:]
     rc, out = run_script(FP, cwd=tmp)                                         # l'esempio: il conto sì, le letture no
