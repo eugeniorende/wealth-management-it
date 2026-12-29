@@ -20,7 +20,8 @@ Per la morte redditi e pensione persi si contano solo finché qualcuno dipende d
 Questa versione legge e valida i dati, stampa il perimetro del nucleo (persone, legame, persone a carico e
 anni di dipendenza da ciascun reddito) e, per ogni persona ed evento, il fabbisogno di oggi e il picco della
 misura del reddito perso, al netto delle prestazioni INPS stimate dai dati previdenziali; senza quei dati le
-prestazioni valgono zero e il fabbisogno è al lordo.
+prestazioni valgono zero e il fabbisogno è al lordo. Con il blocco «bisogni» stampa anche la misura di controllo
+e segnala quando le due differiscono di oltre il 30%.
 
 Uso:
     python fabbisogno-protezione.py --from cu.json [--from previdenza.json] [--dati protezione.json]
@@ -213,6 +214,25 @@ def _valida_a_carico(lista):
         _booleano(f"{nome}.inabile", a.get("inabile", False))
 
 
+def _valida_bisogni(b):
+    if not isinstance(b, dict):
+        errore("--dati: «bisogni» è un oggetto")
+    if "spese_annue" not in b:
+        errore("--dati: manca «bisogni.spese_annue»")
+    for k in ("spese_annue", "spese_una_tantum"):
+        if k in b:
+            _non_negativo(f"bisogni.{k}", b[k])
+    if "quota_spese_persona" in b:
+        _quota("bisogni.quota_spese_persona", b["quota_spese_persona"])
+    for i, d in enumerate(_oggetti(b.get("debiti", []), "bisogni.debiti")):
+        for k in CHIAVI_DEBITO:
+            if k not in d:
+                errore(f"--dati: manca «bisogni.debiti[{i}].{k}»")
+            _non_negativo(f"bisogni.debiti[{i}].{k}", d[k])
+        if d["anni_residui"] == 0:
+            errore(f"bisogni.debiti[{i}].anni_residui = 0: serve un numero di anni maggiore di zero")
+
+
 def leggi_dati(path):
     """Il JSON di --dati, validato ({} senza file): legame, persone a carico, dati per persona, bisogni e
     coperture. Le regole che dipendono dal numero di persone della lente stanno in `nucleo`."""
@@ -232,9 +252,8 @@ def leggi_dati(path):
             _booleano(f"persone[{i}].{k}", p.get(k, False))
         if p.get("gestione", "fpld") not in GESTIONI:
             errore(f"persone[{i}].gestione = {p['gestione']!r}: usa uno di {', '.join(GESTIONI)}")
-    if not isinstance(d.get("bisogni", {}), dict):
-        errore("--dati: «bisogni» è un oggetto")
-    _oggetti(d.get("bisogni", {}).get("debiti", []), "bisogni.debiti")
+    if "bisogni" in d:
+        _valida_bisogni(d["bisogni"])
     _oggetti(d.get("coperture", []), "coperture")
     return d
 
@@ -571,6 +590,58 @@ def serie_reddito_perso(i, evento, n, cu, c, prestazioni=None):
     return serie
 
 
+def debiti_residui(debiti, t):
+    """Capitale ancora da rimborsare all'inizio dell'anno t, con ammortamento in linea retta."""
+    return sum(d["residuo"] * max(0, d["anni_residui"] - t) / d["anni_residui"] for d in debiti)
+
+
+def serie_bisogni(i, evento, n, cu, c, bisogni, prestazioni=None):
+    """La misura di controllo, con le righe di `serie_reddito_perso`: spese del nucleo dopo l'evento, debiti
+    residui e spese una tantum, al netto dei redditi e delle pensioni dell'altra persona della lente, delle
+    prestazioni INPS e del patrimonio. Dopo la morte le spese si contano fino all'orizzonte di dipendenza (lista
+    vuota se nessuno dipende), senza la quota di chi muore; dopo l'invalidità fino all'età finale della persona,
+    intere più l'assistenza. In entrambi i casi la quota di un figlio esce quando diventa autonomo."""
+    p = n["persone"][i]
+    morte = evento == "morte"
+    orizzonte = orizzonte_morte(i, n, c) if morte else int(p["eta_fine"] - p["eta"])
+    if morte and not orizzonte:
+        return []
+    r_f = cu["costanti"]["R_F"]
+    quota = bisogni.get("quota_spese_persona", 1 / (len(n["persone"]) + len(n["a_carico"]) + 1))
+    # anni da oggi dopo i quali ciascun figlio è autonomo (se inabile, la sua età finale)
+    uscite = [(a["eta_fine"] if a["inabile"] else c["ETA_AUTONOMIA"]) - a["eta"]
+              for a in n["a_carico"] if a["tipo"] == "figlio"]
+    assistenza = 0 if morte else p.get("costi_assistenza_annui", 0)
+    oggi = bisogni["spese_annue"]
+    spese = [max(0, oggi - oggi * quota * (morte + sum(k > u for u in uscite))) + assistenza
+             for k in range(orizzonte + 1)]
+    altri = [(x, *flussi_persona(x, cu["proiezione"])) for j, x in enumerate(n["persone"]) if j != i]
+    una_tantum = bisogni.get("spese_una_tantum", 0)
+    serie = []
+    for t in range(int(p["eta_pensione"] - p["eta"])):
+        riga = {"t": t, "eta": int(p["eta"]) + t, "spese": valore_da(spese, t, r_f),
+                "debiti": debiti_residui(bisogni.get("debiti", []), t), "una_tantum": una_tantum,
+                "redditi_di_chi_resta": sum(
+                    valore_da(lavoro, t, r_f + x["nu"], orizzonte)
+                    + valore_da(pensioni, t, r_f + cu["costanti"]["NU_PENSIONE"], orizzonte)
+                    for x, lavoro, pensioni in altri),
+                "prestazioni": prestazioni(i, evento, t) if prestazioni else 0,
+                "patrimonio": patrimonio_disponibile(i, t, cu, c["QUOTA_PATRIMONIO_DISPONIBILE"])}
+        segno = (riga["spese"] + riga["debiti"] + riga["una_tantum"] - riga["redditi_di_chi_resta"]
+                 - riga["prestazioni"] - riga["patrimonio"])
+        serie.append({**riga, "fabbisogno_segno": segno, "fabbisogno": max(0, segno)})
+    return serie
+
+
+def confronto_misure(f1, f2):
+    """La frase da stampare se il fabbisogno delle due misure differisce di oltre il 30% del più alto; None se no."""
+    alto = max(f1, f2)
+    if alto <= 0 or abs(f1 - f2) <= 0.30 * alto:
+        return None
+    return ("le due misure differiscono di oltre il 30% della più alta: di solito perché il reddito perso protegge il "
+            "tenore di vita costruito su quel reddito, i bisogni le spese dichiarate")
+
+
 def leggi_da(percorsi):
     """I file di --from, riconosciuti dal contenuto: il JSON di capitale-umano.py (chiave «proiezione») e quello
     di importa-previdenza.py, i cui valori diventano i dati previdenziali della persona 1."""
@@ -627,11 +698,11 @@ def stampa_perimetro(n, orizzonti):
             print(f"   persona {i + 1}: dipendenza dal reddito per {anni} anni da oggi (caso di morte)")
 
 
-def stampa_fabbisogni(serie, n):
+def stampa_fabbisogni(serie, n, misura="FABBISOGNO (reddito perso"):
     """Una riga per persona ed evento: il fabbisogno di oggi e il picco. Il titolo dice se le prestazioni INPS sono
     contate; se lo sono solo per una delle due persone, lo dice la riga dell'altra."""
     senza = [bool(dati_mancanti(p)) for p in n["persone"]]
-    print(f"\nFABBISOGNO (reddito perso, al {'lordo' if all(senza) else 'netto'} delle prestazioni INPS)")
+    print(f"\n{misura}, al {'lordo' if all(senza) else 'netto'} delle prestazioni INPS)")
     for i, evento, righe in serie:
         nome = f"persona {i + 1}, {'morte' if evento == 'morte' else 'invalidità'}"
         if not righe:
@@ -642,6 +713,17 @@ def stampa_fabbisogni(serie, n):
         print(f"   {nome}: fabbisogno oggi {euro(righe[0]['fabbisogno'])}, "
               f"picco {euro(picco['fabbisogno'])} ({quando})"
               + (", al lordo delle prestazioni INPS" if senza[i] and not all(senza) else ""))
+
+
+def stampa_confronto(perso, bisogni):
+    """La frase sulle due misure, una volta sola, con i casi in cui il fabbisogno di oggi diverge."""
+    frasi = {}
+    for (i, evento, righe), (_, _, altre) in zip(perso, bisogni):
+        frase = confronto_misure(righe[0]["fabbisogno"], altre[0]["fabbisogno"]) if righe else None
+        if frase:
+            frasi.setdefault(frase, []).append(f"persona {i + 1} {'morte' if evento == 'morte' else 'invalidità'}")
+    for frase, casi in frasi.items():
+        print(f"   {', '.join(casi)}: {frase}")
 
 
 def main():
@@ -686,6 +768,12 @@ def main():
         print(f"   ⚠️  {a}")
     stampa_perimetro(n, orizzonti)
     stampa_fabbisogni(serie, n)
+    if "bisogni" in dati:
+        controllo = [(i, evento, serie_bisogni(i, evento, n, cu, c, dati["bisogni"], inps)) for i, evento, _ in serie]
+        stampa_fabbisogni(controllo, n, "BISOGNI DI CHI RESTA (misura di controllo")
+        stampa_confronto(serie, controllo)
+    else:
+        print("\nmisura dei bisogni non calcolata: servono le spese annue del nucleo (blocco `bisogni`)")
     print(f"\n{DISCLAIMER}")
 
     if args.json:

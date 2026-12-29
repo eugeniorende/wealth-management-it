@@ -6249,6 +6249,83 @@ def t_o4_tassi():
     assert abs(mod.prestazioni(0, "morte", 1, n, cu) - 9 * mod.flussi_superstiti(0, 1, n)[0]) < 0.01
 
 
+@test("O4 protezione: bisogni di chi resta a tassi zero, debiti in linea retta, figli che escono, confronto tra le misure")
+def t_o4_bisogni():
+    mod = carica_modulo(FP)
+    cu = mod.leggi_capitale_umano(_cu_sintetico())
+    n = mod.nucleo(cu, {"legame": "coniugi"})
+    c = {"QUOTA_CONSUMO_PROPRIO": 0.25, "QUOTA_PATRIMONIO_DISPONIBILE": 1.0, "ETA_AUTONOMIA": 26}
+    b = {"spese_annue": 24_000, "debiti": [{"residuo": 50_000, "anni_residui": 10}], "spese_una_tantum": 5_000}
+    serie = mod.serie_bisogni(0, "morte", n, cu, c, b)
+    assert [r["t"] for r in serie] == [0, 1, 2, 3, 4] and [r["eta"] for r in serie] == [40, 41, 42, 43, 44]
+    r = serie[0]
+    # spese 24.000 × 2/3 × 10 anni; redditi di chi resta 5 × 20.000 + 5 × 8.000; patrimonio 30.000
+    assert (r["spese"], r["debiti"], r["una_tantum"], r["redditi_di_chi_resta"], r["patrimonio"]) == (160_000, 50_000, 5_000, 140_000, 30_000)
+    assert r["fabbisogno_segno"] == 45_000 and r["prestazioni"] == 0
+    assert mod.debiti_residui(b["debiti"], 4) == 30_000 and mod.debiti_residui(b["debiti"], 12) == 0
+    v = mod.serie_bisogni(0, "invalidita", n, cu, c, b)[0]
+    assert v["spese"] == 240_000                                           # spese intere fino all'età finale della persona
+    assert v["redditi_di_chi_resta"] == 140_000 and v["fabbisogno_segno"] == 125_000   # il proprio reddito perso non conta
+    assert mod.serie_bisogni(0, "morte", n, cu, c, dict(b, quota_spese_persona=0.5))[0]["spese"] == 120_000
+    assert "30%" in mod.confronto_misure(120_000, 45_000) and mod.confronto_misure(100_000, 90_000) is None
+    assert mod.confronto_misure(0, 0) is None
+    r = mod.serie_bisogni(0, "morte", n, cu, c, b, prestazioni=lambda i, evento, t: 1_000)[0]
+    assert r["prestazioni"] == 1_000 and r["fabbisogno_segno"] == 44_000
+    # assistenza dell'invalidità: 2.000 l'anno per 10 anni dentro le spese
+    na = mod.nucleo(cu, {"legame": "coniugi", "persone": [{"costi_assistenza_annui": 2_000}]})
+    assert mod.serie_bisogni(0, "invalidita", na, cu, c, b)[0]["spese"] == 260_000
+    assert mod.serie_bisogni(0, "morte", na, cu, c, b)[0]["spese"] == 160_000
+    # una persona sola con un figlio di 23 anni: 2 componenti, quota 1/3, orizzonte 3 anni, nessun reddito di chi resta:
+    # spese 24.000 × 2/3 × 3 = 48.000; fabbisogno 48.000 + 50.000 + 5.000 − 30.000 = 73.000
+    solo = mod.leggi_capitale_umano(_cu_sintetico(due=False))
+    r = mod.serie_bisogni(0, "morte", mod.nucleo(solo, {"a_carico": [{"tipo": "figlio", "eta": 23}]}), solo, c, b)[0]
+    assert (r["spese"], r["redditi_di_chi_resta"], r["fabbisogno_segno"]) == (48_000, 0, 73_000)
+    assert mod.serie_bisogni(0, "morte", mod.nucleo(solo, {}), solo, c, b) == []
+    assert mod.serie_bisogni(0, "morte", mod.nucleo(solo, {"a_carico": [{"tipo": "figlio", "eta": 30}]}), solo, c, b) == []
+    # la quota del figlio esce a ETA_AUTONOMIA: 3 componenti, quota 1/4, orizzonte 10 anni (partner)
+    #   morte: 3 anni al 75% e 7 al 50% → 24.000 × (2,25 + 3,5) = 138.000
+    #   invalidità: 3 anni interi e 7 al 75% → 24.000 × (3 + 5,25) = 198.000
+    nf = mod.nucleo(cu, {"legame": "coniugi", "a_carico": [{"tipo": "figlio", "eta": 23}]})
+    assert mod.serie_bisogni(0, "morte", nf, cu, c, b)[0]["spese"] == 138_000
+    assert mod.serie_bisogni(0, "invalidita", nf, cu, c, b)[0]["spese"] == 198_000
+    # tassi: R_F 25%, premio della pensione 75%, premio del profilo di chi resta 35%; persona 2 in pensione dopo un anno,
+    # fine a 42: spese 16.000 × (1/1,25 + 1/1,25²) = 23.040; redditi 32.000/1,6 + 16.000/2² = 24.000; debito non scontato
+    t = _cu_sintetico()
+    t["costanti"] = {"R_F": 0.25, "NU_PENSIONE": 0.75}
+    t["persone"][1].update(eta_pensione=41, eta_fine=42, pensione_netta=16_000, nu=0.35)
+    for k, riga in enumerate(t["proiezione"]):
+        riga["persone"][1]["reddito"] = 32_000 if k == 1 else 0
+    t = mod.leggi_capitale_umano(t)
+    r = mod.serie_bisogni(0, "morte", mod.nucleo(t, {"legame": "coniugi"}), t, c, dict(b, quota_spese_persona=1 / 3))[0]
+    assert abs(r["spese"] - 23_040) < 0.01 and abs(r["redditi_di_chi_resta"] - 24_000) < 0.01 and r["debiti"] == 50_000
+
+
+@test("O4 protezione: blocco bisogni validato; la misura si stampa solo se c'è, con il confronto tra le due")
+def t_o4_bisogni_ingresso():
+    tmp = tempfile.mkdtemp()
+    cu = _scrivi_json(os.path.join(tmp, "cu.json"), _cu_sintetico())
+
+    def esegui(bisogni):
+        dati = {"legame": "coniugi"} | ({} if bisogni is None else {"bisogni": bisogni})
+        return run_script(FP, "--from", cu, "--dati", _scrivi_json(os.path.join(tmp, "d.json"), dati), cwd=tmp)
+    ok = {"spese_annue": 24_000}
+    for cattivo, atteso in (([], "bisogni"), ({}, "spese_annue"), ({"spese_annue": -1}, "spese_annue"),
+                            ({"spese_annue": "tante"}, "spese_annue"),
+                            (dict(ok, quota_spese_persona=1.5), "quota_spese_persona"),
+                            (dict(ok, spese_una_tantum=-5), "spese_una_tantum"),
+                            (dict(ok, debiti={}), "debiti"), (dict(ok, debiti=[5]), "debiti"),
+                            (dict(ok, debiti=[{"anni_residui": 5}]), "residuo"),
+                            (dict(ok, debiti=[{"residuo": -1, "anni_residui": 5}]), "residuo"),
+                            (dict(ok, debiti=[{"residuo": 1}]), "anni_residui"),
+                            (dict(ok, debiti=[{"residuo": 1, "anni_residui": 0}]), "anni_residui")):
+        rc, out = esegui(cattivo)
+        assert rc == 1 and "ERRORE:" in out and atteso in out and "Traceback" not in out, (cattivo, out[-300:])
+    rc, out = esegui(None)
+    assert rc == 0 and "misura dei bisogni non calcolata: servono le spese annue del nucleo (blocco `bisogni`)" in out, out
+    rc, out = esegui(ok)
+    assert rc == 0 and "BISOGNI DI CHI RESTA" in out and "non calcolata" not in out and "oltre il 30%" in out, out
+
+
 @test("T16 composizione ETF: lettura della tabella (intestazione, preambolo, fine, numeri, formati di file)")
 def t_ce_lettura():
     m = carica_modulo(asset(*CE))
