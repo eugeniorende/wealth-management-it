@@ -442,6 +442,8 @@ def t_o4_forma_gate():
 
 ### Task 7: Il fisco della copertura
 
+> **Nota di esecuzione (29/12/2026).** I valori del test sotto per il tetto alle spese oltre 75.000 euro (93,61 e 74,89) sono superati: la circolare AdE 6/E/2025 lascia al contribuente la scelta delle spese, e lo script conta i premi per ultimi (spec §7.1 e §14, «Scelte prese in esecuzione»). Fanno fede i test in `tests/run_tests.py`. Vale lo stesso per il reddito a zero: il conto espone `detrazione_utilizzabile`.
+
 **Files:** Modify `fabbisogno-protezione.py`; Test `tests/run_tests.py`
 
 **Interfaces:**
