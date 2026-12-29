@@ -6063,6 +6063,17 @@ def t_o4_superstiti():
     assert abs(flussi("coniugi")[0] - mod.netto_pensione(0.60 * lorda)) < 0.01
     assert abs(flussi("coniugi", reddito2=25_000)[0]
                - mod.netto_pensione(0.60 * lorda - mod.riduzione_cumulo(0.60 * lorda, 25_000), 25_000)) < 0.01
+    # imposta sulla pensione con un altro reddito, conto a mano (23% e 33%, addizionali 2,23%, detrazione da lavoro):
+    #  13.000: su 13.000 = 2.990 − 1.955 + 289,90 = 1.324,90; su 16.000 = 3.680 − 1.955 + 356,80 = 2.081,80; in più 756,90
+    #  14.900: su 14.900 = 3.427 − 1.955 + 332,27 = 1.804,27; su 17.900 = 4.117 − 1.955 + 399,17 = 2.561,17; in più 756,90
+    #          (la detrazione sul totale sarebbe 3.008,46 e 2.834,54: resta quella dell'altro reddito, 1.955)
+    #  15.100: su 15.100 = 3.473 − 3.090,85 + 336,73 = 718,88; su 18.100 = 4.163 − 2.816,23 + 403,63 = 1.750,40; in più 1.031,52
+    #  25.000: su 25.000 = 5.750 − 2.184,62 + 557,50 = 4.122,88; su 28.000 = 6.440 − 1.910 + 624,40 = 5.154,40; in più 1.031,52
+    #  30.000: su 30.000 = 7.100 − 1.736,36 + 669 = 6.032,64; su 33.000 = 8.090 − 1.475,91 + 735,90 = 7.349,99; in più 1.317,35
+    for altro, netto in ((13_000, 2_243.10), (14_900, 2_243.10), (15_100, 1_968.48), (25_000, 1_968.48), (30_000, 1_682.65)):
+        assert abs(mod.netto_pensione(3_000, altro) - netto) < 0.01, (altro, mod.netto_pensione(3_000, altro))
+    # superstite con 25.000: 2.491,80 − 622,95 = 1.868,85 lordi, meno 23% + 2,23% + 1.190/13.000 (detrazione persa) = 34,384%
+    assert abs(flussi("coniugi", reddito2=25_000)[0] - 1_226.27) < 0.01
     con_figlio = flussi("coniugi", [{"tipo": "figlio", "eta": 15}], reddito2=25_000)
     assert abs(con_figlio[0] - (mod.netto_pensione(0.60 * lorda, 25_000) + 0.20 * lorda)) < 0.01   # nessun cumulo, quota del figlio al lordo
     assert con_figlio[1] > con_figlio[2]                                     # il terzo anno il figlio ha 18 anni ed esce: da 80% a 60%, torna il cumulo
@@ -6096,6 +6107,12 @@ def t_o4_superstiti():
         return " | ".join(mod.avvisi_prestazioni(mod.nucleo(cu, {"legame": legame, "a_carico": list(a_carico), "persone": persone})))
     assert "è una stima" in avvisi() and "convivent" not in avvisi() and "8.500" not in avvisi() and "una tantum" not in avvisi()
     assert "convivent" in avvisi("conviventi") and "una tantum" in avvisi(anzianita_contributiva=3)
+
+    def integrativo(legame, reddito):
+        n = mod.nucleo(cu, {"legame": legame, "persone": [prev, {"reddito_imponibile": reddito}]})
+        return any("trattamento integrativo" in a for a in mod.avvisi_prestazioni(n))
+    assert integrativo("coniugi", 14_900) and not integrativo("coniugi", 15_100)
+    assert not integrativo("coniugi", 0) and not integrativo("conviventi", 14_900)
     assert "8.500" in avvisi(a_carico=[{"tipo": "figlio", "eta": 5}], montante_contributivo=1_200_000)   # 20% di 49.836
     assert "prima del 1996" in avvisi(contributi_solo_dal_1996=True) and "prima del 1996" not in avvisi()
     vuoti = " | ".join(mod.avvisi_prestazioni(mod.nucleo(cu, {"legame": "coniugi"})))
@@ -6116,6 +6133,24 @@ def t_o4_inabilita():
     assert mod.pensione_inabilita(0, 0, mod.nucleo(cu, {})) == (0.0, 0.0)   # senza dati previdenziali
     assert abs(inab(anzianita_contributiva=42)[0] - 100_000 * 0.04153) < 0.01   # oltre i 40 anni: nessuna maggiorazione, mai negativa
     assert abs(inab(gestione="separata")[0] - (100_000 + 20 * 0.25 * 30_000) * 0.04153) < 0.01   # computo al 25%
+    # RAL oltre il massimale: (100.000 + 20 × 0,33 × 122.295) × 4,153% = 907.147 × 4,153%
+    assert abs(inab(ral=200_000)[0] - 37_673.81) < 0.01
+
+    def fra(t, eta=40, **altro):
+        lente = _cu_sintetico(due=False)
+        lente["persone"][0].update(eta=eta, eta_pensione=eta + 5, eta_fine=eta + 10)
+        p = dict({"montante_contributivo": 100_000, "anzianita_contributiva": 15, "ral": 30_000}, **altro)
+        n = mod.nucleo(mod.leggi_capitale_umano(lente), {"legame": "coniugi", "persone": [p], "a_carico": [
+            {"tipo": "partner", "eta": 40}]})
+        return mod.pensione_inabilita(0, t, n)[0], mod.flussi_superstiti(0, t, n)[0]
+    # evento tra 5 anni, a 45: montante 100.000 × 1,005⁵ + 9.900 × (1 + 1,005 + … + 1,005⁴) = 102.525,13 + 49.997,48 =
+    # 152.522,61; coefficiente 4,153% × 0,993⁵ = 4,0096658%
+    #   15 anni ai 60 (20 ai 40 di anzianità): (152.522,61 + 15 × 9.900) × 4,0096658% = 12.070,00
+    #   anzianità 30, che allora è 35: 5 anni ai 40: (152.522,61 + 5 × 9.900) × 4,0096658% = 8.100,43
+    assert abs(fra(5)[0] - 12_070.00) < 0.01 and abs(fra(5, anzianita_contributiva=30)[0] - 8_100.43) < 0.01
+    # 58 anni, evento tra 2: coefficiente dei 60 anni, 4,475% × 0,993² = 4,4125693%; nessuna maggiorazione; montante
+    # 100.000 × 1,005² + 9.900 × 2,005 = 120.852: inabilità 5.332,68; al coniuge il 60%, 3.199,61, sotto la soglia d'imposta
+    assert abs(fra(2, eta=58)[0] - 5_332.68) < 0.01 and abs(fra(2, eta=58)[1] - 3_199.61) < 0.01
     N = carica_modulo(asset("it-pianificazione", "netto-pensione.py"))
     assert abs(netta - N.netto_pensionato(lorda, N.ADDIZIONALE_REGIONALE, N.ADDIZIONALE_COMUNALE)[0]) < 0.01
 

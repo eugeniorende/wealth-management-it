@@ -421,7 +421,7 @@ def detrazione_lavoro(reddito):
 
 def netto_pensione(lorda, altro_reddito=0.0):
     """La pensione al netto dell'imposta in più (IRPEF e addizionali) che paga chi ha già `altro_reddito`. Le due
-    detrazioni non si sommano: con un altro reddito, trattato come da lavoro, vale la più alta."""
+    detrazioni non si sommano: con un altro reddito, trattato come da lavoro, vale la sua, mai più bassa dell'altra."""
     def imposta(reddito, detrazione):
         irpef = max(0.0, irpef_lorda(reddito) - detrazione)
         return irpef + (reddito * (ADDIZIONALE_REGIONALE + ADDIZIONALE_COMUNALE) if irpef > 0 else 0.0)
@@ -429,7 +429,8 @@ def netto_pensione(lorda, altro_reddito=0.0):
     totale = altro_reddito + lorda
     detrazione = detrazione_pensione(totale)
     if altro_reddito > 0:
-        detrazione = max(detrazione, detrazione_lavoro(totale))
+        # la pensione non alza la detrazione: il salto oltre 15.000 euro compensa il trattamento integrativo, qui assente
+        detrazione = min(detrazione_lavoro(totale), detrazione_lavoro(altro_reddito))
     return lorda - (imposta(totale, detrazione) - imposta(altro_reddito, detrazione_lavoro(altro_reddito)))
 
 
@@ -527,6 +528,9 @@ def avvisi_prestazioni(n, c=None):
         elif partner and len(n["persone"]) == 2 and "reddito_imponibile" not in n["persone"][1 - i]:
             avvisi.append(f"{nome}: manca il reddito_imponibile della persona {2 - i}: contato zero, la pensione ai "
                           "superstiti può essere sovrastimata (imposta e riduzione per cumulo)")
+        if partner and n["legame"] == "coniugi" and 0 < partner["reddito_imponibile"] < 15_000:
+            avvisi.append(f"{nome}: chi resta ha un reddito sotto 15.000 euro: il netto della pensione ai superstiti è "
+                          "stimato senza il trattamento integrativo")
         if not partner and n["a_carico"] and all(a["tipo"] == "altro" for a in n["a_carico"]):
             avvisi.append(f"{nome}: a carico non ci sono né coniuge né figli: nessuna pensione ai superstiti nel calcolo")
         if any(figli and quota / figli > SOGLIA_QUOTA_FIGLIO
