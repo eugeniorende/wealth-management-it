@@ -6268,6 +6268,7 @@ def t_o4_bisogni():
     assert v["redditi_di_chi_resta"] == 140_000 and v["fabbisogno_segno"] == 125_000   # il proprio reddito perso non conta
     assert mod.serie_bisogni(0, "morte", n, cu, c, dict(b, quota_spese_persona=0.5))[0]["spese"] == 120_000
     assert "30%" in mod.confronto_misure(120_000, 45_000) and mod.confronto_misure(100_000, 90_000) is None
+    assert "fabbisogno di oggi" in mod.confronto_misure(120_000, 45_000)
     assert mod.confronto_misure(0, 0) is None
     r = mod.serie_bisogni(0, "morte", n, cu, c, b, prestazioni=lambda i, evento, t: 1_000)[0]
     assert r["prestazioni"] == 1_000 and r["fabbisogno_segno"] == 44_000
@@ -6285,6 +6286,15 @@ def t_o4_bisogni():
     # la quota del figlio esce a ETA_AUTONOMIA: 3 componenti, quota 1/4, orizzonte 10 anni (partner)
     #   morte: 3 anni al 75% e 7 al 50% → 24.000 × (2,25 + 3,5) = 138.000
     #   invalidità: 3 anni interi e 7 al 75% → 24.000 × (3 + 5,25) = 198.000
+    # un figlio già autonomo (25 anni con ETA_AUTONOMIA a 25) non conta tra i componenti né tra le quote che escono:
+    # 2 componenti, quota 1/3, orizzonte 10 anni del figlio di 15 → 24.000 × 2/3 × 10 = 160.000; intere 240.000
+    c25 = dict(c, ETA_AUTONOMIA=25)
+    grande = mod.nucleo(solo, {"a_carico": [{"tipo": "figlio", "eta": 25}, {"tipo": "figlio", "eta": 15}]})
+    assert mod.serie_bisogni(0, "morte", grande, solo, c25, b)[0]["spese"] == 160_000
+    assert mod.serie_bisogni(0, "invalidita", grande, solo, c25, b)[0]["spese"] == 240_000
+    # l'inabile di 30 anni resta invece un componente fino alla sua età finale
+    inab = mod.nucleo(solo, {"a_carico": [{"tipo": "figlio", "eta": 30, "inabile": True, "eta_fine": 40}]})
+    assert mod.serie_bisogni(0, "morte", inab, solo, c25, b)[0]["spese"] == 160_000
     nf = mod.nucleo(cu, {"legame": "coniugi", "a_carico": [{"tipo": "figlio", "eta": 23}]})
     assert mod.serie_bisogni(0, "morte", nf, cu, c, b)[0]["spese"] == 138_000
     assert mod.serie_bisogni(0, "invalidita", nf, cu, c, b)[0]["spese"] == 198_000
@@ -6324,6 +6334,118 @@ def t_o4_bisogni_ingresso():
     assert rc == 0 and "misura dei bisogni non calcolata: servono le spese annue del nucleo (blocco `bisogni`)" in out, out
     rc, out = esegui(ok)
     assert rc == 0 and "BISOGNI DI CHI RESTA" in out and "non calcolata" not in out and "oltre il 30%" in out, out
+
+
+@test("O4 protezione: picco, esaurimento, andamento, scoperto con le coperture; gate nei tre stati; sensibilità")
+def t_o4_forma_gate():
+    mod = carica_modulo(FP)
+    cu = mod.leggi_capitale_umano(_cu_sintetico())
+    n = mod.nucleo(cu, {"legame": "coniugi"})
+    c = {"QUOTA_CONSUMO_PROPRIO": 0.25, "QUOTA_PATRIMONIO_DISPONIBILE": 1.0, "ETA_AUTONOMIA": 26}
+    serie = mod.serie_reddito_perso(0, "morte", n, cu, c)
+    cop = [{"evento": "morte", "capitale": 60_000, "anni_residui": 2, "assicurato": 1},
+           {"evento": "invalidita", "capitale": 99_000, "assicurato": 1}, {"evento": "morte", "capitale": 99_000, "assicurato": 2}]
+    coperto = [mod.capitale_coperto(0, "morte", t, cop) for t in range(5)]
+    assert coperto == [60_000, 60_000, 0, 0, 0]
+    entrambi = [{"evento": "morte_e_invalidita", "capitale": 1_000, "assicurato": 1},
+                {"evento": "non_autosufficienza", "capitale": 5_000, "assicurato": 1}]
+    assert [mod.capitale_coperto(0, e, 30, entrambi) for e in ("morte", "invalidita")] == [1_000, 1_000]
+    f = mod.forma(serie, coperto)
+    assert (f["picco"], f["anno_picco"], f["esaurimento"], f["eta_esaurimento"], f["andamento"]) == (120_000, 0, 4, 44, "decrescente")
+    assert f["eta_picco"] == 40
+    assert f["scoperto"] == [60_000, 27_500, 55_000, 22_500, 0] and f["primo_anno_scoperto"] == 0
+    assert f["scadenza_prima_dell_esaurimento"] == 2
+    inv = mod.forma(mod.serie_reddito_perso(0, "invalidita", n, cu, c), [0] * 5)
+    assert inv["esaurimento"] is None and inv["eta_esaurimento"] is None     # ancora positivo alla pensione
+    assert inv["scadenza_prima_dell_esaurimento"] is None
+
+    def righe(*valori):
+        return [{"t": t, "eta": 40 + t, "fabbisogno": x} for t, x in enumerate(valori)]
+
+    def andamento(*valori):
+        return mod.forma(righe(*valori), [0] * len(valori))["andamento"]
+    assert andamento(10, 50, 30, 0) == "crescente poi decrescente"
+    assert andamento(100, 90, 95, 0) == "decrescente"                       # risale del 5% del picco: entro la tolleranza
+    assert andamento(100, 40, 90, 0) == "irregolare" and andamento(10, 20, 30) == "irregolare"
+    assert andamento(50, 10, 100, 0) == "irregolare"
+    zero = righe(0, 0, 0)
+    fz = mod.forma(zero, [0] * 3)
+    assert fz["picco"] == 0 and fz["andamento"] == "nessuno" and fz["esaurimento"] == 0
+    assert fz["primo_anno_scoperto"] is None and fz["scoperto"] == [0, 0, 0]
+    vuota = mod.forma([], [])
+    assert (vuota["picco"], vuota["andamento"], vuota["esaurimento"], vuota["scoperto"]) == (0, "nessuno", None, [])
+    g = mod.gate
+    assert g(serie, f, "morte", 10, False, 28_000) == {"aperto": True, "motivi": []}
+    assert g(serie, f, "morte", 10, True, 28_000)["motivi"] == ["dati d'esempio"]
+    assert "fabbisogno sotto la soglia" in g(zero, fz, "morte", 10, False, 28_000)["motivi"]
+    assert g(serie, f, "invalidita", None, False, 28_000)["aperto"] is True  # l'invalidità non chiede persone a carico
+    assert g(serie, f, "morte", 0, True, 120_000)["motivi"] == ["dati d'esempio", "nessuna persona a carico",
+                                                                "fabbisogno sotto la soglia"]
+    assert mod.lettura(f, {"aperto": False, "motivi": ["dati d'esempio"]}) is None
+    testo = mod.lettura(f, {"aperto": True, "motivi": []})
+    assert "44" in testo and "non è consulenza" in testo and "€" not in testo  # rimanda alla tabella, nessun capitale
+    assert "scade tra 2 anni" in testo and "cala nel tempo" in testo
+    lungo = mod.lettura(inv, {"aperto": True, "motivi": []})
+    assert "fino alla pensione" in lungo and "non è consulenza" in lungo and "€" not in lungo and "scade" not in lungo
+    s = {(r["parametro"], r["variante"]): r for r in mod.sensibilita(0, n, cu, c)}
+    assert s[("QUOTA_CONSUMO_PROPRIO", "+10 punti")]["picco"] == 100_000     # 0,65 × 200.000 − 30.000
+    assert s[("QUOTA_CONSUMO_PROPRIO", "+10 punti")]["delta"] == -20_000
+    assert s[("QUOTA_CONSUMO_PROPRIO", "−10 punti")]["picco"] == 140_000
+    assert s[("QUOTA_PATRIMONIO_DISPONIBILE", "0,5")]["picco"] == 130_000
+    assert ("legame", "conviventi") in s and {r["evento"] for r in s.values()} == {"morte"}
+    for punti, tasso in (("+1 punto", 0.01), ("−1 punto", -0.01)):           # il patrimonio resta quello del percorso base
+        atteso = 0.75 * (sum(30_000 / (1 + tasso) ** k for k in range(1, 6))
+                         + sum(10_000 / (1 + tasso) ** k for k in range(6, 11))) - 30_000
+        assert abs(s[("R_F", punti)]["picco"] - atteso) < 0.01, punti
+    assert cu["costanti"]["R_F"] == 0.0 and n["legame"] == "coniugi" and "consumo_proprio" not in n["persone"][0]
+    # quota dichiarata dalla persona: la variante parte da quella e resta tra 0 e 1
+    alta = mod.nucleo(cu, {"legame": "coniugi", "persone": [{"consumo_proprio": 0.95}]})
+    r = {(x["parametro"], x["variante"]): x for x in mod.sensibilita(0, alta, cu, c)}
+    assert r[("QUOTA_CONSUMO_PROPRIO", "+10 punti")]["picco"] == 0
+    assert abs(r[("QUOTA_CONSUMO_PROPRIO", "−10 punti")]["picco"] - (0.15 * 200_000 - 30_000)) < 0.01
+    # con le prestazioni INPS il convivente perde la pensione ai superstiti: stesso calcolo del nucleo rifatto a mano
+    dati = {"persone": [{"montante_contributivo": 100_000, "anzianita_contributiva": 10, "ral": 40_000}]}
+    np_ = mod.nucleo(cu, dict(dati, legame="coniugi"))
+    r = {(x["parametro"], x["variante"]): x for x in mod.sensibilita(0, np_, cu, c)}[("legame", "conviventi")]
+    nc = mod.nucleo(cu, dict(dati, legame="conviventi"))
+    atteso = max(x["fabbisogno"] for x in mod.serie_reddito_perso(
+        0, "morte", nc, cu, c, lambda i, evento, t: mod.prestazioni(i, evento, t, nc, cu, c)))
+    assert r["picco"] == atteso and r["delta"] > 0
+    # nessuno dipende dal reddito: la sensibilità è quella dell'invalidità, senza la riga del legame
+    solo = mod.leggi_capitale_umano(_cu_sintetico(due=False))
+    r = mod.sensibilita(0, mod.nucleo(solo, {}), solo, c)
+    assert {x["evento"] for x in r} == {"invalidita"} and "legame" not in {x["parametro"] for x in r} and len(r) == 5
+    mod.SOGLIA_FABBISOGNO = None
+
+
+@test("O4 protezione: coperture validate; forma, lettura e sensibilità a terminale")
+def t_o4_coperture_ingresso():
+    tmp = tempfile.mkdtemp()
+    cu = _scrivi_json(os.path.join(tmp, "cu.json"), _cu_sintetico())
+
+    def esegui(coperture, *extra, due=True):
+        dati = {"coperture": coperture} | ({"legame": "coniugi"} if due else {})
+        base = cu if due else _scrivi_json(os.path.join(tmp, "s.json"), _cu_sintetico(due=False))
+        return run_script(FP, "--from", base, "--dati", _scrivi_json(os.path.join(tmp, "d.json"), dati), *extra, cwd=tmp)
+    ok = {"evento": "morte", "capitale": 60_000, "anni_residui": 2, "assicurato": 1}
+    for cattivo, atteso in ((dict(ok, evento="furto"), "evento"), ({"capitale": 1, "assicurato": 1}, "evento"),
+                            (dict(ok, capitale=-1), "capitale"), (dict(ok, capitale="tanto"), "capitale"),
+                            ({"evento": "morte", "assicurato": 1}, "capitale"),
+                            (dict(ok, anni_residui=0), "anni_residui"), (dict(ok, anni_residui=None), "anni_residui"),
+                            (dict(ok, assicurato=3), "assicurato"), (dict(ok, assicurato=True), "assicurato"),
+                            ({"evento": "morte", "capitale": 1}, "assicurato")):
+        rc, out = esegui([cattivo])
+        assert rc == 1 and "ERRORE:" in out and atteso in out and "Traceback" not in out, (cattivo, out[-300:])
+    rc, out = esegui([dict(ok, assicurato=2)], due=False)
+    assert rc == 1 and "assicurato" in out and "Traceback" not in out, out[-300:]
+    rc, out = esegui([dict(ok, assicurato="familiare_a_carico")])
+    assert rc == 0, out[-500:]
+    rc, out = esegui([ok], "--set", "SOGLIA_FABBISOGNO=1000")
+    for atteso in ("FORMA DEL FABBISOGNO", "SENSIBILITÀ", "si esaurisce a 44 anni", "fino alla pensione",
+                   "scade tra 2 anni", "non è consulenza", "QUOTA_CONSUMO_PROPRIO +10 punti", "legame conviventi"):
+        assert rc == 0 and atteso in out, (atteso, out)
+    rc, out = esegui([ok], "--set", "SOGLIA_FABBISOGNO=1000000")
+    assert rc == 0 and "lettura non mostrata: fabbisogno sotto la soglia" in out and "non è consulenza" in out, out
 
 
 @test("T16 composizione ETF: lettura della tabella (intestazione, preambolo, fine, numeri, formati di file)")

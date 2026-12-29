@@ -21,7 +21,9 @@ Questa versione legge e valida i dati, stampa il perimetro del nucleo (persone, 
 anni di dipendenza da ciascun reddito) e, per ogni persona ed evento, il fabbisogno di oggi e il picco della
 misura del reddito perso, al netto delle prestazioni INPS stimate dai dati previdenziali; senza quei dati le
 prestazioni valgono zero e il fabbisogno è al lordo. Con il blocco «bisogni» stampa anche la misura di controllo
-e segnala quando le due differiscono di oltre il 30%.
+e segnala quando, sul fabbisogno di oggi, le due differiscono di oltre il 30%. Per ogni serie stampa la forma (picco,
+anno di esaurimento, andamento, scoperto rispetto alle coperture dichiarate), la lettura in durata e forma quando i
+dati la consentono e la sensibilità del picco alle ipotesi.
 
 Uso:
     python fabbisogno-protezione.py --from cu.json [--from previdenza.json] [--dati protezione.json]
@@ -109,6 +111,9 @@ LEGAMI = ("coniugi", "conviventi")
 TIPI = ("partner", "figlio", "altro")
 STUDI = ("scuola", "universita", "nessuno")
 GESTIONI = ("fpld", "separata")
+EVENTI_COPERTURA = ("morte", "invalidita", "morte_e_invalidita", "non_autosufficienza")
+FAMILIARE_A_CARICO = "familiare_a_carico"
+TOLLERANZA_ANDAMENTO = 0.05         # risalita o discesa, in quota del picco, che non cambia l'andamento
 
 # senza uno di questi dati le prestazioni INPS della persona non si stimano
 DATI_PRESTAZIONI = ("montante_contributivo", "anzianita_contributiva", "ral")
@@ -233,6 +238,24 @@ def _valida_bisogni(b):
             errore(f"bisogni.debiti[{i}].anni_residui = 0: serve un numero di anni maggiore di zero")
 
 
+def _valida_coperture(lista):
+    """I campi che servono allo scoperto; quelli del conto fiscale (premio, contraente…) non si leggono qui."""
+    for i, x in enumerate(_oggetti(lista, "coperture")):
+        nome = f"coperture[{i}]"
+        if x.get("evento") not in EVENTI_COPERTURA:
+            errore(f"{nome}.evento = {x.get('evento')!r}: usa uno di {', '.join(EVENTI_COPERTURA)}")
+        if "capitale" not in x:
+            errore(f"--dati: manca «{nome}.capitale»")
+        _non_negativo(f"{nome}.capitale", x["capitale"])
+        if "anni_residui" in x:
+            _non_negativo(f"{nome}.anni_residui", x["anni_residui"])
+            if x["anni_residui"] == 0:
+                errore(f"{nome}.anni_residui = 0: serve un numero di anni maggiore di zero (assente: a vita intera)")
+        assicurato = x.get("assicurato")
+        if isinstance(assicurato, bool) or assicurato not in (1, 2, FAMILIARE_A_CARICO):
+            errore(f"{nome}.assicurato = {assicurato!r}: usa 1, 2 o {FAMILIARE_A_CARICO}")
+
+
 def leggi_dati(path):
     """Il JSON di --dati, validato ({} senza file): legame, persone a carico, dati per persona, bisogni e
     coperture. Le regole che dipendono dal numero di persone della lente stanno in `nucleo`."""
@@ -254,7 +277,7 @@ def leggi_dati(path):
             errore(f"persone[{i}].gestione = {p['gestione']!r}: usa uno di {', '.join(GESTIONI)}")
     if "bisogni" in d:
         _valida_bisogni(d["bisogni"])
-    _oggetti(d.get("coperture", []), "coperture")
+    _valida_coperture(d.get("coperture", []))
     return d
 
 
@@ -282,6 +305,9 @@ def nucleo(cu, dati):
     # solo le chiavi note: da --dati non si cambiano i valori della lente (nu, eta_fine, pensione_netta…)
     noti = [{k: v for k, v in x.items() if k in CHIAVI_PERSONA} for x in extra]
     persone = [{**p, **(noti[i] if i < len(noti) else {}), "indice": i} for i, p in enumerate(lente)]
+    for i, x in enumerate(dati.get("coperture", [])):
+        if x["assicurato"] == 2 and len(persone) < 2:
+            errore(f"coperture[{i}].assicurato = 2: nel JSON del capitale umano c'è una sola persona")
     a_carico = [{"studi": "nessuno", "inabile": False, "fino_a_eta": None, "eta_fine": ETA_FINE_A_CARICO, **a}
                 for a in dati.get("a_carico", [])]
     partner = [a for a in a_carico if a["tipo"] == "partner"]
@@ -600,17 +626,19 @@ def serie_bisogni(i, evento, n, cu, c, bisogni, prestazioni=None):
     residui e spese una tantum, al netto dei redditi e delle pensioni dell'altra persona della lente, delle
     prestazioni INPS e del patrimonio. Dopo la morte le spese si contano fino all'orizzonte di dipendenza (lista
     vuota se nessuno dipende), senza la quota di chi muore; dopo l'invalidità fino all'età finale della persona,
-    intere più l'assistenza. In entrambi i casi la quota di un figlio esce quando diventa autonomo."""
+    intere più l'assistenza. In entrambi i casi la quota di un figlio esce quando diventa autonomo; un figlio già
+    autonomo oggi (e non inabile) non è più un componente del nucleo."""
     p = n["persone"][i]
     morte = evento == "morte"
     orizzonte = orizzonte_morte(i, n, c) if morte else int(p["eta_fine"] - p["eta"])
     if morte and not orizzonte:
         return []
     r_f = cu["costanti"]["R_F"]
-    quota = bisogni.get("quota_spese_persona", 1 / (len(n["persone"]) + len(n["a_carico"]) + 1))
+    a_carico = [a for a in n["a_carico"] if a["tipo"] != "figlio" or a["inabile"] or a["eta"] < c["ETA_AUTONOMIA"]]
+    quota = bisogni.get("quota_spese_persona", 1 / (len(n["persone"]) + len(a_carico) + 1))
     # anni da oggi dopo i quali ciascun figlio è autonomo (se inabile, la sua età finale)
     uscite = [(a["eta_fine"] if a["inabile"] else c["ETA_AUTONOMIA"]) - a["eta"]
-              for a in n["a_carico"] if a["tipo"] == "figlio"]
+              for a in a_carico if a["tipo"] == "figlio"]
     assistenza = 0 if morte else p.get("costi_assistenza_annui", 0)
     oggi = bisogni["spese_annue"]
     spese = [max(0, oggi - oggi * quota * (morte + sum(k > u for u in uscite))) + assistenza
@@ -634,12 +662,132 @@ def serie_bisogni(i, evento, n, cu, c, bisogni, prestazioni=None):
 
 
 def confronto_misure(f1, f2):
-    """La frase da stampare se il fabbisogno delle due misure differisce di oltre il 30% del più alto; None se no."""
+    """La frase da stampare se il fabbisogno di oggi delle due misure differisce di oltre il 30% del più alto; None
+    se no."""
     alto = max(f1, f2)
     if alto <= 0 or abs(f1 - f2) <= 0.30 * alto:
         return None
-    return ("le due misure differiscono di oltre il 30% della più alta: di solito perché il reddito perso protegge il "
-            "tenore di vita costruito su quel reddito, i bisogni le spese dichiarate")
+    return ("sul fabbisogno di oggi le due misure differiscono di oltre il 30% della più alta: di solito perché il "
+            "reddito perso protegge il tenore di vita costruito su quel reddito, i bisogni le spese dichiarate")
+
+
+def capitale_coperto(i, evento, t, coperture):
+    """Capitale delle coperture sulla persona i che pagano per `evento` («morte» o «invalidita») all'inizio dell'anno
+    t: una copertura vale il suo capitale fino a `anni_residui` (assente: a vita intera) e zero dopo."""
+    return sum(x["capitale"] for x in coperture
+               if x["assicurato"] == i + 1 and x["evento"] in (evento, "morte_e_invalidita")
+               and ("anni_residui" not in x or x["anni_residui"] > t))
+
+
+def _andamento(valori, anno_picco):
+    """La forma di una serie con picco positivo: «decrescente» se non risale mai oltre la tolleranza, «crescente poi
+    decrescente» se sale fino a un solo picco e poi scende, «irregolare» negli altri casi."""
+    tolleranza = TOLLERANZA_ANDAMENTO * valori[anno_picco]
+
+    def risalita(v):
+        return max(x - min(v[:k + 1]) for k, x in enumerate(v))
+
+    if risalita(valori) <= tolleranza:
+        return "decrescente"
+    salita, discesa = valori[:anno_picco + 1], valori[anno_picco:]
+    if (risalita([-x for x in salita]) <= tolleranza and risalita(discesa) <= tolleranza
+            and valori[anno_picco] - valori[-1] > tolleranza):
+        return "crescente poi decrescente"
+    return "irregolare"
+
+
+def forma(serie, coperture_per_t):
+    """La forma del fabbisogno di una serie annua: picco, anno da cui resta a zero (None se alla fine della serie è
+    ancora positivo), andamento, e lo scoperto rispetto al capitale coperto di ogni anno."""
+    valori = [r["fabbisogno"] for r in serie]
+    picco = max(valori, default=0)
+    anno_picco = valori.index(picco) if valori else None
+    positivi = [t for t, x in enumerate(valori) if x > 0]
+    esaurimento = (positivi[-1] + 1 if positivi else 0) if valori else None
+    if esaurimento == len(valori):
+        esaurimento = None
+    scoperto = [max(0, x - coperto) for x, coperto in zip(valori, coperture_per_t)]
+    fine = len(valori) if esaurimento is None else esaurimento
+    return {"picco": picco, "anno_picco": anno_picco,
+            "eta_picco": None if anno_picco is None else serie[anno_picco]["eta"],
+            "esaurimento": esaurimento,
+            "eta_esaurimento": None if esaurimento is None else serie[esaurimento]["eta"],
+            "andamento": _andamento(valori, anno_picco) if picco > 0 else "nessuno",
+            "scoperto": scoperto,
+            "primo_anno_scoperto": next((t for t, x in enumerate(scoperto) if x > 0), None),
+            "scadenza_prima_dell_esaurimento": next(
+                (t for t in range(1, fine) if coperture_per_t[t] < coperture_per_t[t - 1]), None)}
+
+
+def gate(serie, forma_, evento, orizzonte, dati_esempio, soglia):
+    """La lettura operativa esce solo con dati veri, qualcuno a carico (per la morte) e un picco oltre la soglia:
+    altrimenti i motivi che mancano."""
+    motivi = []
+    if dati_esempio:
+        motivi.append("dati d'esempio")
+    if evento == "morte" and not orizzonte:
+        motivi.append("nessuna persona a carico")
+    if not serie or forma_["picco"] <= soglia:
+        motivi.append("fabbisogno sotto la soglia")
+    return {"aperto": not motivi, "motivi": motivi}
+
+
+def _anni(k):
+    return "1 anno" if k == 1 else f"{k} anni"
+
+
+def lettura(forma_, gate_):
+    """La serie tradotta in durata e forma, solo a gate aperto: età e anni, mai importi."""
+    if not gate_["aperto"]:
+        return None
+    capitale = {"decrescente": "un capitale che cala nel tempo",
+                "crescente poi decrescente": f"un capitale che cresce fino ai {forma_['eta_picco']} anni e poi cala",
+                "irregolare": "un capitale che segue un andamento irregolare"}[forma_["andamento"]]
+    if forma_["esaurimento"] is None:
+        frase = (f"il fabbisogno resta positivo fino alla pensione: una copertura che lo segue dura fino ad allora e ha "
+                 f"{capitale}")
+    else:
+        frase = (f"il fabbisogno si esaurisce verso i {forma_['eta_esaurimento']} anni: una copertura che lo segue dura "
+                 f"circa {_anni(forma_['esaurimento'])} e ha {capitale}")
+    scadenza = forma_["scadenza_prima_dell_esaurimento"]
+    if scadenza is not None:
+        frase += f". Una copertura dichiarata scade tra {_anni(scadenza)}, mentre il fabbisogno è ancora positivo"
+    return f"{frase}. Gli importi sono nella tabella; è la lettura di una stima, non è consulenza."
+
+
+def sensibilita(i, n, cu, c):
+    """Il picco del reddito perso della persona i al variare di un'ipotesi per volta: per la morte, o per
+    l'invalidità se nessuno dipende da quel reddito. Con R_F cambiano gli sconti, non il patrimonio proiettato, che
+    resta quello del percorso base (la lente non si riesegue). Lista vuota per chi è già in pensione."""
+    evento = "morte" if orizzonte_morte(i, n, c) else "invalidita"
+
+    def serie(n_, cu_, c_):
+        inps = lambda j, e, t: prestazioni(j, e, t, n_, cu_, c_)
+        return serie_reddito_perso(i, evento, n_, cu_, c_, inps)
+
+    base = serie(n, cu, c)
+    if not base:
+        return []
+    picco_base = max(r["fabbisogno"] for r in base)
+    quota = n["persone"][i].get("consumo_proprio", c["QUOTA_CONSUMO_PROPRIO"])
+    varianti = []
+    for nome, passo in (("+10 punti", 0.10), ("−10 punti", -0.10)):
+        persone = list(n["persone"])
+        persone[i] = {**persone[i], "consumo_proprio": min(1, max(0, quota + passo))}
+        varianti.append(("QUOTA_CONSUMO_PROPRIO", nome, {**n, "persone": persone}, cu, c))
+    for nome, passo in (("+1 punto", 0.01), ("−1 punto", -0.01)):
+        costanti = {**cu["costanti"], "R_F": cu["costanti"]["R_F"] + passo}
+        varianti.append(("R_F", nome, n, {**cu, "costanti": costanti}, c))
+    varianti.append(("QUOTA_PATRIMONIO_DISPONIBILE", "0,5", n, cu, {**c, "QUOTA_PATRIMONIO_DISPONIBILE": 0.5}))
+    if evento == "morte" and n["partner_di"][i]:
+        altro = LEGAMI[1 - LEGAMI.index(n["legame"])]
+        varianti.append(("legame", altro, {**n, "legame": altro}, cu, c))
+    righe = []
+    for parametro, variante, n_, cu_, c_ in varianti:
+        picco = max(r["fabbisogno"] for r in serie(n_, cu_, c_))
+        righe.append({"parametro": parametro, "variante": variante, "evento": evento, "picco": picco,
+                      "delta": picco - picco_base})
+    return righe
 
 
 def leggi_da(percorsi):
@@ -726,6 +874,55 @@ def stampa_confronto(perso, bisogni):
         print(f"   {', '.join(casi)}: {frase}")
 
 
+def calcola_forme(serie, n, orizzonti, coperture, dati_esempio):
+    """Per ogni serie (persona, evento, righe) la sua forma, il gate e la lettura."""
+    forme = []
+    for i, evento, righe in serie:
+        f = forma(righe, [capitale_coperto(i, evento, r["t"], coperture) for r in righe])
+        soglia = n["persone"][i]["netto_annuo"] if SOGLIA_FABBISOGNO is None else SOGLIA_FABBISOGNO
+        g = gate(righe, f, evento, orizzonti[i], dati_esempio, soglia)
+        forme.append((i, evento, f, g, lettura(f, g)))
+    return forme
+
+
+def stampa_forme(forme, titolo, con_lettura=True):
+    print(f"\n{titolo}")
+    for i, evento, f, g, testo in forme:
+        if f["anno_picco"] is None:       # già in pensione: lo dice la riga del fabbisogno
+            continue
+        nome = f"persona {i + 1}, {'morte' if evento == 'morte' else 'invalidità'}"
+        if not f["picco"]:
+            print(f"   {nome}: nessun fabbisogno in nessun anno" + ("" if not con_lettura else
+                  f"\n      lettura non mostrata: {', '.join(g['motivi'])}"))
+            continue
+        fine = ("fino alla pensione" if f["esaurimento"] is None else
+                f"si esaurisce a {f['eta_esaurimento']} anni")
+        print(f"   {nome}: picco a {f['eta_picco']} anni, {fine}, andamento {f['andamento']}")
+        primo = f["primo_anno_scoperto"]
+        if primo is None:
+            print("      nessuno scoperto con le coperture dichiarate")
+        else:
+            quando = "da oggi" if primo == 0 else f"tra {_anni(primo)}"
+            print(f"      scoperto con le coperture dichiarate: {quando} ({euro(f['scoperto'][primo])})")
+        if f["scadenza_prima_dell_esaurimento"] is not None:
+            print(f"      una copertura dichiarata scade tra {_anni(f['scadenza_prima_dell_esaurimento'])}, prima che "
+                  "il fabbisogno si esaurisca")
+        if con_lettura:
+            print(f"      {testo}" if testo else f"      lettura non mostrata: {', '.join(g['motivi'])}")
+
+
+def stampa_sensibilita(tabelle):
+    print("\nSENSIBILITÀ (picco del reddito perso; con R_F cambiano gli sconti, il patrimonio resta quello del percorso "
+          "base: la lente non si riesegue)")
+    for i, righe in enumerate(tabelle):
+        if not righe:
+            continue
+        print(f"   persona {i + 1}, {'morte' if righe[0]['evento'] == 'morte' else 'invalidità'}")
+        for r in righe:
+            segno = "+" if r["delta"] > 0 else ""
+            print(f"      {r['parametro']} {r['variante']}: picco {euro(r['picco'])} ({segno}{euro(r['delta'])})")
+
+
 def main():
     args = cli(__doc__.strip().splitlines()[0].split("— ", 1)[1], spazio=globals(), json=True,
                argomenti=[(("--from",), {"dest": "da", "action": "append", "default": [], "metavar": "FILE",
@@ -758,6 +955,13 @@ def main():
     serie = [(i, evento, serie_reddito_perso(i, evento, n, cu, c, inps))
              for i in range(len(n["persone"])) for evento in ("morte", "invalidita")
              if evento == "invalidita" or orizzonti[i]]
+    coperture = dati.get("coperture", [])
+    forme = calcola_forme(serie, n, orizzonti, coperture, dati_esempio)
+    controllo = forme_controllo = None
+    if "bisogni" in dati:
+        controllo = [(i, evento, serie_bisogni(i, evento, n, cu, c, dati["bisogni"], inps)) for i, evento, _ in serie]
+        forme_controllo = calcola_forme(controllo, n, orizzonti, coperture, dati_esempio)
+    tabelle = [sensibilita(i, n, cu, c) for i in range(len(n["persone"]))]
 
     print("=" * 74)
     print("FABBISOGNO DI PROTEZIONE — chi dipende da ciascun reddito")
@@ -768,12 +972,15 @@ def main():
         print(f"   ⚠️  {a}")
     stampa_perimetro(n, orizzonti)
     stampa_fabbisogni(serie, n)
-    if "bisogni" in dati:
-        controllo = [(i, evento, serie_bisogni(i, evento, n, cu, c, dati["bisogni"], inps)) for i, evento, _ in serie]
+    if controllo is not None:
         stampa_fabbisogni(controllo, n, "BISOGNI DI CHI RESTA (misura di controllo")
         stampa_confronto(serie, controllo)
     else:
         print("\nmisura dei bisogni non calcolata: servono le spese annue del nucleo (blocco `bisogni`)")
+    stampa_forme(forme, "FORMA DEL FABBISOGNO (reddito perso)")
+    if forme_controllo is not None:
+        stampa_forme(forme_controllo, "FORMA DEL FABBISOGNO (bisogni di chi resta, misura di controllo)", False)
+    stampa_sensibilita(tabelle)
     print(f"\n{DISCLAIMER}")
 
     if args.json:
