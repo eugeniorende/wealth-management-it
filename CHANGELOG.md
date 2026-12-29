@@ -15,7 +15,8 @@ Ogni skill ha anche una versione propria (`metadata.version` nel frontmatter di 
   - `capitale-umano.py --json` porta le costanti, i dati per persona e i flussi annui che il fabbisogno legge.
   - Il cruscotto (`genera-cruscotto.py`, `/cruscotto`) riconosce il JSON di `fabbisogno-protezione.py` e ha la sezione «Protezione»: per persona ed evento il fabbisogno di oggi, il picco con l'età, il grafico di fabbisogno e capitale coperto, la lettura o i motivi per cui non è mostrata, il conto della detrazione per chi paga premi e il disclaimer. Degli avvisi dello script passa solo il numero.
   - Confronto tra revisioni: il picco del fabbisogno per persona ed evento, solo a perimetro invariato (legame, persone a carico, numero delle persone, prestazioni INPS); se è cambiato, la pagina e lo stdout lo dicono.
-  - Versione anonimizzata: gli importi della protezione sono in indice, il conto fiscale dei premi è tolto e il fabbisogno d'esempio è rifiutato.
+  - Versione anonimizzata: gli importi della protezione sono in indice, il conto fiscale dei premi è tolto e il fabbisogno d'esempio è rifiutato. Con `--precedente` è rifiutata anche una revisione precedente fatta sui dati d'esempio (protezione, capitale umano o piano di ribilanciamento).
+  - `--set` rifiuta i nomi che iniziano con «_», per tutti gli script: il disclaimer e la nota sull'incasso del fabbisogno sono testi fissi.
   - `it-revisione` legge il fabbisogno nel contratto di input, lo riporta nel template del report e non ne ricava raccomandazioni sulle polizze.
 
   Output cambiati: nessun numero; il JSON di `capitale-umano.py` ha campi in più, il bundle del cruscotto le chiavi `protezione` (`null` senza il JSON, versione invariata) e `confronto.protezione_cambiata`.
@@ -30,7 +31,7 @@ Ogni skill ha anche una versione propria (`metadata.version` nel frontmatter di 
   - pensione ai superstiti contata fino al minore tra orizzonte di dipendenza ed età finale di chi muore;
   - netto con un altro reddito: la pensione non alza la detrazione da lavoro;
   - diritto dei figli guardato a fine anno;
-  - `detrazione_utilizzabile` entro l'IRPEF lorda, e premio netto su questa;
+  - `detrazione_utilizzabile` entro l'IRPEF lorda, e premio netto su questa. Due avvisi dello script: quando le detrazioni per lavoro o pensione possono lasciare inutilizzabile quella dei premi, e quando oltre 75.000 euro di reddito un premio non dice se il contratto è dal 2025;
   - premi oltre il tetto: entrano prima quelli con il tetto più basso e, a parità di tetto, i contratti di prima e dal 2025 in proporzione; la norma non fissa un ordine e un avviso lo dice;
   - tetto di 750 euro solo per il caso morte;
   - andamento `crescente poi decrescente` solo con un calo finale oltre il 5% del picco;

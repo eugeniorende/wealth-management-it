@@ -1014,6 +1014,17 @@ def _elementi(b, *percorso):
     return [x for x in elenco if isinstance(x, dict)] if isinstance(elenco, list) else []
 
 
+def _rifiuta_precedente_d_esempio(bundle):
+    """La versione anonimizzata rifiuta, come per il bundle di oggi, anche una revisione precedente con una sezione calcolata
+    sui dati d'esempio: la colonna «prima» del confronto porterebbe in indice importi pubblici."""
+    for sezione, nome in (("ribilanciamento", "il piano di ribilanciamento"), ("capitale_umano", "il capitale umano"),
+                          ("protezione", "il fabbisogno di protezione")):
+        if _via(bundle, sezione, "dati_esempio") is True:
+            raise ErroreDati(f"la revisione precedente è stata fatta sui dati d'esempio ({nome}, {sezione}.dati_esempio): in "
+                             "indice i suoi importi pubblici rivelerebbero il fattore, cioè tutti gli altri importi. Togli "
+                             "--precedente o indica una foto fatta sui tuoi dati")
+
+
 def anonimizza(bundle):
     """Una copia del bundle per la versione anonimizzata (spec §7.2, da cui si scosta togliendo anche i tassi lordi della
     pensione); l'argomento non cambia.
@@ -1465,6 +1476,8 @@ def main(argv=None):
         if not sorgenti:
             raise ErroreDati("nessun JSON che il cruscotto sappia disegnare tra quelli passati")
         precedente = leggi_precedente(args.precedente, data) if args.precedente else None   # letta per intero prima di scrivere
+        if args.anonimo and precedente:
+            _rifiuta_precedente_d_esempio(precedente[1])
         bundle = componi_bundle(sorgenti, data, versione_plugin())
         tutto_uguale = False
         if precedente:

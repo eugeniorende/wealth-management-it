@@ -69,7 +69,7 @@ Il testo in vigore dal 2027 dice «persone con necessità di sostegno intensivo�
 4. 19%.
 5. Riduzione se il reddito supera 120.000 euro.
 6. Taglio di 440 euro se supera 200.000 euro.
-7. Capienza: la detrazione non supera l'IRPEF lorda; l'eccedenza si perde.
+7. Capienza: la detrazione non supera l'IRPEF lorda; l'eccedenza si perde. Le detrazioni per lavoro o pensione vengono prima di quella dei premi: con un reddito basso la detrazione dei premi può essere in tutto o in parte inutilizzabile e il premio netto può essere pari al premio pagato. Lo script lo avvisa quando l'IRPEF lorda meno 1.955 euro (art. 13 c. 1 lett. a) e c. 3 lett. a) TUIR; dal 2027 art. 13 D.Lgs. 117/2026) è sotto la detrazione; il numero non lo cambia, perché non conosce il tipo di reddito.
 
 Per i passi 3, 5 e 6 il reddito complessivo è al netto dell'abitazione principale e delle sue pertinenze.
 
@@ -87,7 +87,7 @@ tetto = importo base × coefficiente
 | oltre 100.000 | €8.000 | €4.000 | €5.600 | €6.800 | €8.000 |
 
 - **Dentro**: i premi dei contratti stipulati **dal 1° gennaio 2025**, con le altre spese detraibili (per i lavori in casa conta la rata dell'anno).
-- **Fuori** (art. 16-ter c. 4 e 5 TUIR; dal 2027 art. 18 c. 4 e 5 D.Lgs. 117/2026): i premi dei contratti stipulati **fino al 31 dicembre 2024**, le spese sanitarie, le somme investite in start-up e PMI innovative, gli interessi di mutui e prestiti agrari contratti fino al 2024, le rate di spese sostenute fino al 2024. La circolare AdE 6/E/2025 aggiunge le detrazioni forfetarie.
+- **Fuori** (art. 16-ter c. 4 e 5 TUIR; dal 2027 art. 18 c. 4 e 5 D.Lgs. 117/2026): i premi dei contratti stipulati **fino al 31 dicembre 2024**, le spese sanitarie, le somme investite in start-up e PMI innovative, gli interessi dei mutui e dei prestiti agrari contratti fino al 2024, le rate di spese sostenute fino al 2024. La circolare AdE 6/E/2025 aggiunge le detrazioni forfetarie.
 
 **Se le spese superano il tetto, quali contare lo sceglie il contribuente** (circolare AdE 6/E/2025): può mettere per prime quelle con la detrazione più alta, come i lavori in casa al 50%. Il premio, al 19%, è allora tra gli ultimi, e può restare fuori del tutto. Lo script conta i premi **per ultimi**, nel posto che lasciano gli `altri_oneri_detraibili`: la detrazione che stampa è quanto il premio **aggiunge** a quella delle altre spese. È una convenzione, ed è la più prudente; un avviso dà anche la detrazione con i premi contati per primi. Tra spese al 19% l'ordine non cambia il totale: contare prima il premio toglie posto a un'altra.
 
@@ -99,7 +99,7 @@ tetto = importo base × coefficiente
 ## Esempi
 
 - **Premio di €800, caso morte, reddito di €40.000**: contano €530, detrazione €100,70, costo netto €699,30. I €270 oltre il tetto non danno nulla.
-- **Premio di €400, di cui il datore ha già detratto altri €300**: restano 530 − 300 = €230 di tetto, detrazione €43,70.
+- **Premio di €400, più €300 già detratti dal datore**: restano 530 − 300 = €230 di tetto, detrazione €43,70.
 - **Premio di €530, contratto del 2025, reddito di €80.000, nessun figlio, €7.000 di altre spese**: il tetto è €7.000 e le spese sono €7.530. Le altre spese lo riempiono: il premio non aggiunge detrazione e costa €530 netti (contato per primo darebbe €100,70, al posto di altre spese). Con €6.800 di altre spese restano €200 di posto: detrazione €38,00, costo netto €492,00. Con lo stesso contratto stipulato nel 2024 sarebbe €100,70 in ogni caso.
 - **Premio di €530, reddito di €180.000, contratto del 2024**: 100,70 × (240.000 − 180.000) / 120.000 = €50,35.
 

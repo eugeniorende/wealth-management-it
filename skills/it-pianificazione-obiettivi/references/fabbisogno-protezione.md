@@ -154,7 +154,7 @@ python "${CLAUDE_SKILL_DIR}/assets/fabbisogno-protezione.py" --from cu.json --fr
 
 **Il conto fiscale.** Per chi paga i premi il report dà la detrazione. Tre punti da sapere:
 
-- `detrazione` è quella teorica; `detrazione_utilizzabile` è il minore tra quella e l'IRPEF lorda, e il **premio al netto** si calcola su questa;
+- `detrazione` è quella teorica; `detrazione_utilizzabile` è il minore tra quella e l'IRPEF lorda, e il **premio al netto** si calcola su questa. Le detrazioni per lavoro o pensione vengono prima di quella dei premi: con un reddito basso la detrazione dei premi può essere in tutto o in parte inutilizzabile e il premio netto può essere pari al premio pagato. Lo script lo avvisa quando l'IRPEF lorda meno 1.955 euro (art. 13 c. 1 lett. a) e c. 3 lett. a) TUIR; dal 2027 art. 13 D.Lgs. 117/2026) è sotto la detrazione; il numero non lo cambia, perché non conosce il tipo di reddito;
 - `premio_detratto_dal_datore` è **in più** rispetto a `premio_annuo` e occupa il tetto per primo;
 - il tetto di 750 euro vale solo per le coperture del caso morte.
 

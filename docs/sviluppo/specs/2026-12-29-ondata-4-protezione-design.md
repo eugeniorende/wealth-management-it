@@ -314,6 +314,10 @@ Lo stato «verificato» dell'Appendice A viene da una lettura del 29/12/2026 fat
 - `contributi_solo_dal_1996: true` ha il senso di `importa-previdenza.py`: ci sono retribuzioni prima del 1996 e il montante conta solo i contributi successivi (§6);
 - spese oltre il tetto dei 75.000 euro: premi contati per ultimi, dopo gli altri oneri dichiarati, quindi la detrazione è quella marginale del premio; un avviso dà quella con i premi per primi (§7.1);
 - Gestione Separata: computo al 25%, con avviso sugli altri due casi (§6.2).
+- capienza oltre l'IRPEF lorda: un avviso, senza calcolare l'imposta netta. Le detrazioni per lavoro o pensione vengono prima di quella dei premi: con un reddito basso la detrazione dei premi può essere in tutto o in parte inutilizzabile e il premio netto può essere pari al premio pagato. L'avviso esce quando l'IRPEF lorda meno 1.955 euro è sotto la detrazione (§7.1);
+- cruscotto: il picco si confronta tra due revisioni solo a perimetro invariato (`protezione_cambiata`) (§8.3);
+- cruscotto: nella versione anonimizzata il conto fiscale dei premi è tolto (§8.3);
+- cruscotto: durata e andamento si vedono nella pagina anche a gate chiuso; la frase sulla copertura la pagina non la scrive mai (§8.3).
 
 ## 15. Cosa resta al proprietario
 

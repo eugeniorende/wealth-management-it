@@ -112,9 +112,10 @@ BASE_TETTO_SPESE = ((100_000, 14_000), (float("inf"), 8_000))   # (reddito fino 
 COEFF_FIGLI = {0: 0.50, 1: 0.70, 2: 0.85}   # figli a carico; con più di due, o uno con disabilità, il coefficiente è 1
 SOGLIA_RIDUZIONE_440 = 200_000      # art. 16-ter c. 5-bis TUIR → art. 18 c. 6 D.Lgs. 117/2026
 
-DISCLAIMER = ("Strumento educativo: non è consulenza finanziaria, assicurativa o fiscale. Il fabbisogno è una stima "
+# con «_»: sono testi fissi del report, --set non li può riscrivere
+_DISCLAIMER = ("Strumento educativo: non è consulenza finanziaria, assicurativa o fiscale. Il fabbisogno è una stima "
               "su ipotesi dichiarate, non l'indicazione di un capitale da assicurare.")
-NOTA_INCASSO = ("capitale in caso di morte: esente da IRPEF per la parte a copertura del rischio demografico e fuori "
+_NOTA_INCASSO = ("capitale in caso di morte: esente da IRPEF per la parte a copertura del rischio demografico e fuori "
                 "dall'attivo ereditario",
                 "indennizzo per invalidità permanente: non è reddito",
                 "diaria per inabilità temporanea che sostituisce reddito: è imponibile")
@@ -982,6 +983,11 @@ def conto_fiscale(k, n, coperture):
     if any(x["evento"] == "non_autosufficienza" for x in proprie):
         avvisi.append("non autosufficienza: il premio è contato supponendo che l'impresa non possa recedere dal contratto, "
                       "condizione della detrazione")
+    # senza la data un contratto vale «fino al 2024», fuori dal tetto alle spese: oltre la soglia è il caso non prudente
+    if (reddito is not None and reddito > SOGLIA_TETTO_SPESE
+            and any(x.get("premio_annuo", 0) > 0 and "stipulata_dal_2025" not in x for x in proprie)):
+        avvisi.append("manca stipulata_dal_2025 su un premio: contato come contratto stipulato fino al 2024, fuori dal "
+                      "tetto alle spese; se è dal 2025 la detrazione può essere più bassa")
     dopo_spese = detrazione = utilizzabile = None
     if reddito is None:
         if pagato:
@@ -1019,6 +1025,13 @@ def conto_fiscale(k, n, coperture):
         if utilizzabile < detrazione:
             avvisi.append(f"capienza: l'IRPEF lorda è {euro(lorda, 2)}, inferiore alla detrazione, che "
                           + (f"si usa solo per {euro(utilizzabile, 2)}" if utilizzabile else "non si usa"))
+        # l'IRPEF lorda non è la capienza: prima dei premi vengono le detrazioni per lavoro o pensione, al massimo 1.955
+        # euro (art. 13 c. 1 lett. a) e c. 3 lett. a) TUIR → art. 13 D.Lgs. 117/2026; la cifra è in detrazione_lavoro).
+        # Lo script non sa il tipo di reddito: avvisa quando possono togliere posto, il numero non cambia
+        if detrazione and lorda - detrazione_lavoro(0) < detrazione:
+            avvisi.append("capienza controllata sulla sola IRPEF lorda. Le detrazioni per lavoro o pensione vengono prima di "
+                          "quella dei premi: con un reddito basso la detrazione dei premi può essere in tutto o in parte "
+                          "inutilizzabile e il premio netto può essere pari al premio pagato")
 
     letture = []
     if pagato:
@@ -1251,7 +1264,7 @@ def stampa_fisco(conti):
 
 def stampa_nota_incasso():
     print("\nALL'INCASSO")
-    for riga in NOTA_INCASSO:
+    for riga in _NOTA_INCASSO:
         print(f"   {riga}")
 
 
@@ -1288,7 +1301,7 @@ def costruisci_json(n, dati_esempio, serie, forme, controllo, coperture, tabelle
         "sensibilita": [{"persona": i + 1, **r} for i, righe in enumerate(tabelle) for r in righe],
         "fisco": {"contribuenti": [{"persona": k + 1, **conto} for k, conto in enumerate(conti)]},
         "avvisi": avvisi,
-        "disclaimer": DISCLAIMER,
+        "disclaimer": _DISCLAIMER,
     }
 
 
@@ -1357,7 +1370,7 @@ def main():
     stampa_sensibilita(tabelle)
     stampa_fisco(conti)
     stampa_nota_incasso()
-    print(f"\n{DISCLAIMER}")
+    print(f"\n{_DISCLAIMER}")
 
     if args.json:
         scrivi_json(args.json, risultati)
