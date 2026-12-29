@@ -5921,6 +5921,14 @@ def _cu_sintetico(due=True):
             "bilancio": {}, "esposizione_totale": 0.0, "proiezione": righe}
 
 
+def _protezione_ricca():
+    """Dati di protezione sul nucleo sintetico che percorrono ogni campo in euro: bisogni, una copertura con premio, reddito."""
+    return {"legame": "coniugi", "persone": [{"reddito_complessivo": 40_000}],
+            "bisogni": {"spese_annue": 36_000, "debiti": [{"residuo": 120_000, "anni_residui": 20}], "spese_una_tantum": 10_000},
+            "coperture": [{"evento": "morte", "capitale": 150_000, "anni_residui": 3, "premio_annuo": 420,
+                           "contraente": 1, "assicurato": 1, "stipulata_dal_2025": True}]}
+
+
 def _n(mod, a_carico=(), legame=None, due=False, persone=None):
     dati = {"a_carico": list(a_carico)} | ({"legame": legame} if legame else {}) | ({"persone": persone} if persone else {})
     return mod.nucleo(mod.leggi_capitale_umano(_cu_sintetico(due)), dati)
@@ -8375,7 +8383,7 @@ def t_o4_cruscotto_anonimo():
     mod, js = carica_modulo(asset("it-revisione", "genera-cruscotto.py")), _json_esempio()
     tmp = os.path.dirname(js["cu.json"])
     cu = _scrivi_json(os.path.join(tmp, "cu-sint.json"), _cu_sintetico())
-    dati = _scrivi_json(os.path.join(tmp, "prot-dati.json"), {"legame": "coniugi"})
+    dati = _scrivi_json(os.path.join(tmp, "prot-dati.json"), _protezione_ricca())
     rc, out = run_script(FP, "--from", cu, "--dati", dati, "--json", "prot-sint.json", cwd=tmp)
     assert rc == 0, out[-300:]
     sorgente = os.path.join(tmp, "prot-sint.json")
@@ -8395,12 +8403,89 @@ def t_o4_cruscotto_anonimo():
     veri = {round(v) for p, v in mod.foglie_numeriche(pieno) if mod.classifica(p) == "euro" and abs(v) >= 1000}
     rimasti = {round(v) for p, v in mod.foglie_numeriche(b) if mod.classifica(p) == "euro"}
     assert veri and not (veri & rimasti), sorted(veri & rimasti)
+    vero, anon = pieno["protezione"]["persone"][0]["morte"], pr["persone"][0]["morte"]
+    assert vero["oggi_bisogni"] > 0 and anon["oggi_bisogni"] != vero["oggi_bisogni"]
+    assert any(r["coperto"] > 0 for r in vero["serie"]) and pieno["protezione"]["fisco"][0]["premio_pagato"] == 420
+    assert all(a["coperto"] < v["coperto"] for a, v in zip(anon["serie"], vero["serie"]) if v["coperto"] > 0)
     for percorso in ("protezione.persone[].morte.oggi", "protezione.persone[].invalidita.serie[].coperto"):
         assert percorso in mod.CAMPI_EURO, percorso
     assert "protezione.persone[].morte.eta_picco" in mod.CAMPI_NON_EURO
     # la protezione d'esempio ha importi pubblici: accanto all'indice rivelerebbero il fattore
     rc, _, se, _, _ = _cruscotto(js["protezione.json"], extra=("--anonimo",))
     assert rc == 1 and "fabbisogno-protezione.py" in se and "Traceback" not in se, se[-300:]
+
+
+@test("O4 cruscotto nel browser: sezione Protezione con le curve, numeri in italiano, casi senza curva, anonimizzata senza euro")
+def t_o4_cruscotto_pagina():
+    js = _json_esempio()
+    tmp = os.path.dirname(js["cu.json"])
+    def pagina(cu, dati, *extra):
+        c = _scrivi_json(os.path.join(tmp, "cu-p.json"), cu)
+        d = _scrivi_json(os.path.join(tmp, "prot-p.json"), dati)
+        rc, out = run_script(FP, "--from", c, "--dati", d, "--json", "prot-out.json", cwd=tmp)
+        assert rc == 0, out[-300:]
+        rc, _, se, b, html = _cruscotto(os.path.join(tmp, "prot-out.json"), extra=extra)
+        assert rc == 0, se[-300:]
+        return b, html
+    quasi = _cu_sintetico(due=False); quasi["persone"][0]["eta_pensione"] = 41
+    pensionato = _cu_sintetico(due=False); pensionato["persone"][0]["eta_pensione"] = 40
+    sync_playwright, lancia = browser()
+    with sync_playwright() as pw:
+        br = lancia(pw)
+        def apri(html):
+            page, errori, eccezioni, _ = _apri_cruscotto(br, html)
+            assert errori == [] and eccezioni == [], (errori, eccezioni)
+            testo = page.inner_text("#sez-protezione")
+            for brutto in ("NaN", "undefined", "null"):
+                assert brutto not in testo and brutto not in page.inner_html("#sez-protezione"), brutto
+            return page, testo
+        try:
+            page, testo = apri(pagina(_cu_sintetico(), {"legame": "coniugi"})[1])
+            assert page.locator("#sez-protezione svg").count() == 4          # due persone, due eventi
+            assert "€120.000" in testo and "44 anni" in testo and "fino alla pensione" in testo, testo[:900]
+            assert "al lordo delle prestazioni INPS" in testo and "non è consulenza" in testo
+            assert "Lettura: il fabbisogno" in testo and "Lettura non mostrata" not in testo
+            assert "Detrazione dei premi" not in testo and page.locator("#sez-protezione table").count() == 0
+            b, html = pagina(_cu_sintetico(), _protezione_ricca())
+            page, testo = apri(html)
+            assert "bisogni di chi resta" in testo and "Detrazione dei premi" in testo and "€420" in testo, testo[-900:]
+            assert page.locator("#sez-protezione tbody tr").count() == 1     # solo chi paga premi
+            _, testo = apri(_cruscotto(js["protezione.json"])[4])            # dati d'esempio: gate chiuso, avvisi contati
+            assert "Lettura non mostrata: dati d'esempio" in testo and "Lettura: il" not in testo
+            assert "resoconto a terminale" in testo
+            def conto(d):                                                    # detrazione che non si usa tutta; reddito mancante
+                uno, due = d["fisco"]["contribuenti"][:2]
+                uno.update(detrazione=80, detrazione_utilizzabile=38)
+                due.update(premio_pagato=300, detrazione=None, detrazione_utilizzabile=None, premio_netto=None)
+            _, testo = apri(_cruscotto(_json_variante("protezione.json", conto, prefisso="conto-"))[4])
+            assert "€80 (utilizzabile €38)" in testo and "—" in testo and "manca il reddito complessivo" in testo, testo[-900:]
+            page, testo = apri(pagina(_cu_sintetico(due=False), {})[1])
+            assert "nessuna persona dipende da questo reddito" in testo and page.locator("#sez-protezione svg").count() == 1
+            page, testo = apri(pagina(quasi, {})[1])                         # serie di un anno
+            assert page.locator("#sez-protezione svg circle").count() == 2
+            page, testo = apri(pagina(pensionato, {})[1])
+            assert testo.count("già in pensione") == 2 and page.locator("#sez-protezione svg").count() == 0
+            html = pagina(_cu_sintetico(), _protezione_ricca(), "--anonimo")[1]
+            page, testo = apri(html)
+            assert "€" not in testo and "44 anni" in testo and "detrazione" not in testo.lower()
+            assert page.locator("#sez-protezione table").count() == 0 and page.locator("#sez-protezione svg").count() == 4
+            veri = {round(e[k]) for x in b["protezione"]["persone"] for e in (x["morte"], x["invalidita"])
+                    for k in ("oggi", "oggi_bisogni", "picco") if e[k] >= 1000} | {150_000}
+            for v in veri:
+                assert str(v) not in html and f"{v:,}".replace(",", ".") not in html, v
+            page.set_viewport_size({"width": 375, "height": 800})
+            page.wait_for_timeout(300)                                       # il ridisegno al cambio di larghezza
+            assert page.evaluate("document.documentElement.scrollWidth <= 375")
+        finally:
+            br.close()
+    rc, _, _, b, html = _cruscotto(js["alloc.json"])
+    assert b["protezione"] is None
+    with sync_playwright() as pw:
+        br = lancia(pw)
+        try:
+            assert _apri_cruscotto(br, html)[0].locator("#sez-protezione").count() == 0
+        finally:
+            br.close()
 
 
 @test("T17 cruscotto: ogni output reale riconosciuto con il suo tipo, nessuno con due firme")
