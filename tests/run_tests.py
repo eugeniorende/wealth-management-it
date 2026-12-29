@@ -6580,6 +6580,127 @@ def t_o4_fisco_ingresso():
     assert "tetto residuo della persona" not in out, out[-900:]
 
 
+@test("O4 protezione: report e JSON sull'esempio e sul nucleo sintetico; la serie all'anno 0 è il fabbisogno di oggi; disclaimer")
+def t_o4_report_json():
+    tmp = tempfile.mkdtemp()
+    rc, out = run_script(FP, "--json", "p.json", cwd=tmp)                    # senza argomenti: l'esempio
+    assert rc == 0 and "dati d'esempio" in out and "Traceback" not in out, out[-400:]
+    d = json.load(open(os.path.join(tmp, "p.json"), encoding="utf-8"))
+    assert d["dati_esempio"] is True and len(d["persone"]) == 2 and d["perimetro"]["bisogni"] is True
+    assert d["perimetro"] == {"n_persone": 2, "legame": "coniugi", "a_carico": 1, "prestazioni_inps": True, "bisogni": True}
+    for p in d["persone"]:
+        for ev in ("morte", "invalidita"):
+            e = p[ev]
+            assert e["serie"][0]["fabbisogno"] == e["oggi"]["reddito_perso"]["fabbisogno"]
+            assert e["serie"][0]["fabbisogno_bisogni"] == e["oggi"]["bisogni"]["fabbisogno"]
+            assert set(e["serie"][0]) == {"t", "eta", "fabbisogno", "fabbisogno_segno", "fabbisogno_bisogni", "coperto",
+                                          "scoperto"}
+            assert e["gate"] == {"aperto": False, "motivi": ["dati d'esempio"]} and e["lettura"] is None
+    assert "è la lettura di una stima" not in out                            # gate chiuso: mai la lettura
+    assert "non è consulenza" in d["disclaimer"] and d["disclaimer"] in out
+    assert [x["persona"] for x in d["fisco"]["contribuenti"]] == [1, 2]
+    assert d["fisco"]["contribuenti"][1]["premi"][0]["ammesso"] is False      # la polizza incrociata dell'esempio
+    assert all(x["letture"] == [] and "detrazione_utilizzabile" in x for x in d["fisco"]["contribuenti"])
+    assert d["avvisi"] and all(a in out for a in d["avvisi"])                  # anche quelli sulle stime INPS
+    assert any("maggiorazione" in a for a in d["avvisi"])
+    assert {x["persona"] for x in d["sensibilita"]} == {1, 2}
+    # ordine delle sezioni (spec §8.2)
+    sezioni = ("PERIMETRO", "FABBISOGNO (reddito perso", "BISOGNI DI CHI RESTA", "ANNO PER ANNO", "FORMA DEL FABBISOGNO",
+               "SENSIBILITÀ", "DETRAZIONE DEI PREMI", "ALL'INCASSO", d["disclaimer"])
+    posizioni = [out.index(x) for x in sezioni]
+    assert posizioni == sorted(posizioni), posizioni
+    cu = _scrivi_json(os.path.join(tmp, "cu.json"), _cu_sintetico())
+    dati = _scrivi_json(os.path.join(tmp, "d.json"), {"legame": "coniugi"})
+    rc, out = run_script(FP, "--from", cu, "--dati", dati, "--json", "s.json", cwd=tmp)
+    s = json.load(open(os.path.join(tmp, "s.json"), encoding="utf-8"))
+    assert rc == 0 and [r["fabbisogno"] for r in s["persone"][0]["morte"]["serie"]] == [120_000, 87_500, 55_000, 22_500, 0]
+    assert s["persone"][0]["morte"]["gate"]["aperto"] is True and "€120.000" in out
+    assert "al lordo delle prestazioni INPS" in out and "misura dei bisogni non calcolata" in out
+    assert s["perimetro"]["prestazioni_inps"] is False and s["perimetro"]["bisogni"] is False
+    assert s["persone"][0]["morte"]["oggi"] == {"reddito_perso": {"perso": 150_000, "prestazioni": 0, "patrimonio": 30_000,
+                                                "fabbisogno": 120_000, "fabbisogno_segno": 120_000}, "bisogni": None}
+    assert s["persone"][0]["morte"]["serie"][4]["fabbisogno_segno"] == -10_000
+    assert s["persone"][0]["morte"]["serie"][0]["fabbisogno_bisogni"] is None
+    assert s["persone"][0]["morte"]["lettura"] in out
+    # tabella: anni 0 e 5…, picco e ultimo, senza doppioni
+    tabella = out.split("ANNO PER ANNO")[1].split("FORMA DEL")[0].split("persona 1, morte")[1].split("persona 1, invalid")[0]
+    assert [int(m) for m in re.findall(r"^\s+(\d+)\s+\d+\s+€", tabella, re.M)] == [0, 4], tabella
+    rc, out = run_script(FP, "--from", cu, "--dati", dati, "--set", "QUOTA_CONSUMO_PROPRIO=0.35", "--json", "s2.json", cwd=tmp)
+    assert rc == 0 and json.load(open(os.path.join(tmp, "s2.json"), encoding="utf-8"))["persone"][0]["morte"]["serie"][0]["fabbisogno"] == 100_000
+    solo = _scrivi_json(os.path.join(tmp, "solo.json"), _cu_sintetico(due=False))
+    rc, out = run_script(FP, "--from", solo, "--json", "s3.json", cwd=tmp)
+    s3 = json.load(open(os.path.join(tmp, "s3.json"), encoding="utf-8"))
+    assert rc == 0 and s3["persone"][0]["morte"] is None and "nessuna persona dipende da questo reddito" in out
+    assert "QUOTA_CONSUMO_PROPRIO" not in out and "R_F +1 punto" in out       # sull'invalidità non può muovere nulla
+    pensionato = _cu_sintetico(due=False); pensionato["persone"][0]["eta_pensione"] = 40
+    rc, out = run_script(FP, "--from", _scrivi_json(os.path.join(tmp, "v.json"), pensionato), "--json", "s4.json", cwd=tmp)
+    s4 = json.load(open(os.path.join(tmp, "s4.json"), encoding="utf-8"))
+    assert rc == 0 and s4["persone"][0]["morte"] is None and s4["persone"][0]["invalidita"] is None
+
+
+@test("O4 protezione: assistenza non contata, serie piatta, soglia di default, picco zero, singolare, --json -, premi assenti")
+def t_o4_report_casi():
+    mod = carica_modulo(FP)
+    tmp = tempfile.mkdtemp()
+
+    def esegui(cu, dati, *altro):
+        rc, out = run_script(FP, "--from", _scrivi_json(os.path.join(tmp, "cu.json"), cu),
+                             "--dati", _scrivi_json(os.path.join(tmp, "d.json"), dati), "--json", "p.json", *altro, cwd=tmp)
+        assert rc == 0, out[-400:]
+        return out, json.load(open(os.path.join(tmp, "p.json"), encoding="utf-8"))
+    coniugi = {"legame": "coniugi"}
+    # costi di assistenza assenti o a zero: lo dice, persona per persona
+    out, d = esegui(_cu_sintetico(), dict(coniugi, persone=[{"costi_assistenza_annui": 0}]))
+    for n in (1, 2):
+        assert any(a.startswith(f"persona {n}: ") and "assistenza" in a for a in d["avvisi"]), d["avvisi"]
+    out, d = esegui(_cu_sintetico(), dict(coniugi, persone=[{"costi_assistenza_annui": 5_000}]))
+    assert not any(a.startswith("persona 1: ") and "assistenza" in a for a in d["avvisi"]), d["avvisi"]
+    # premi assenti: niente avviso sul reddito mancante e niente letture
+    assert all(x["avvisi"] == [] and x["letture"] == [] for x in d["fisco"]["contribuenti"]), d["fisco"]
+    assert "manca reddito_complessivo" not in out and "DETRAZIONE DEI PREMI" not in out
+    # serie piatta: l'andamento resta «decrescente», la lettura non parla di un capitale che cala
+    piatta = mod.forma([{"t": t, "eta": 40 + t, "fabbisogno": x} for t, x in enumerate((100, 99, 100))], [0] * 3)
+    testo = mod.lettura(piatta, {"aperto": True, "motivi": []})
+    assert piatta["andamento"] == "decrescente" and "costante" in testo and "cala" not in testo, testo
+    # soglia di default: il netto annuo della persona (28.000), senza --set
+    for in_piu, aperto in ((92_000, False), (91_999, True)):
+        cu = _cu_sintetico()
+        for riga in cu["proiezione"]:
+            riga["portafoglio"] += in_piu
+        _, d = esegui(cu, coniugi)
+        assert d["persone"][0]["morte"]["gate"]["aperto"] is aperto, (in_piu, d["persone"][0]["morte"]["gate"])
+    # picco zero
+    cu = _cu_sintetico()
+    for riga in cu["proiezione"]:
+        riga["portafoglio"] += 1_000_000
+    out, d = esegui(cu, coniugi)
+    assert "persona 1, morte: nessun fabbisogno in nessun anno" in out, out
+    assert d["persone"][0]["morte"]["forma"]["picco"] == 0 and d["persone"][0]["morte"]["lettura"] is None
+    # singolare: dipendenza di un anno e picco tra un anno
+    out, _ = esegui(_cu_sintetico(due=False), {"a_carico": [{"tipo": "altro", "eta": 70, "fino_a_eta": 71}]})
+    assert "per 1 anno da oggi" in out and "per 1 anni" not in out, out
+    cu = _cu_sintetico()
+    cu["proiezione"][0]["portafoglio"] = 200_000
+    out, _ = esegui(cu, coniugi)
+    assert "(tra 1 anno)" in out and "tra 1 anni" not in out, out
+    # --json - scrive il JSON su stdout, senza report e senza un file chiamato «-»
+    rc, stdout, stderr = run_script_split(FP, "--from", os.path.join(tmp, "cu.json"), "--dati", os.path.join(tmp, "d.json"),
+                                          "--json", "-", cwd=tmp)
+    assert rc == 0 and json.loads(stdout)["persone"] and not os.path.exists(os.path.join(tmp, "-")), stderr
+
+
+@test("igiene O4: nessuna uscita di fabbisogno-protezione.py raccomanda, nomina compagnie o stima un premio")
+def t_o4_igiene_uscite():
+    tmp = tempfile.mkdtemp()
+    cu = _scrivi_json(os.path.join(tmp, "cu.json"), _cu_sintetico())
+    dati = _scrivi_json(os.path.join(tmp, "d.json"), json.load(open(asset("it-pianificazione-obiettivi", "esempio-protezione.json"), encoding="utf-8")))
+    rc, out = run_script(FP, "--from", cu, "--dati", dati, "--json", "p.json", cwd=tmp)   # gate aperto: il caso peggiore
+    assert rc == 0, out[-300:]
+    testo = (out + open(os.path.join(tmp, "p.json"), encoding="utf-8").read() + open(FP, encoding="utf-8").read()).lower()
+    for vietato in ("compra", "sottoscriv", "devi assicurar", "ti consigli", "conviene stipular", "preventivo", "premio stimato"):
+        assert vietato not in testo, vietato
+
+
 @test("T16 composizione ETF: lettura della tabella (intestazione, preambolo, fine, numeri, formati di file)")
 def t_ce_lettura():
     m = carica_modulo(asset(*CE))

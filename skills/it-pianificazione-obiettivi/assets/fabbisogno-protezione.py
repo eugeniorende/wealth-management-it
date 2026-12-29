@@ -17,14 +17,13 @@ A i costi di assistenza. Il fabbisogno è max(0, F1). La misura di controllo (i 
 debiti e spese una tantum al netto di redditi, pensioni e patrimonio) richiede il blocco «bisogni».
 Per la morte redditi e pensione persi si contano solo finché qualcuno dipende da quel reddito.
 
-Questa versione legge e valida i dati, stampa il perimetro del nucleo (persone, legame, persone a carico e
-anni di dipendenza da ciascun reddito) e, per ogni persona ed evento, il fabbisogno di oggi e il picco della
-misura del reddito perso, al netto delle prestazioni INPS stimate dai dati previdenziali; senza quei dati le
-prestazioni valgono zero e il fabbisogno è al lordo. Con il blocco «bisogni» stampa anche la misura di controllo
-e segnala quando, sul fabbisogno di oggi, le due differiscono di oltre il 30%. Per ogni serie stampa la forma (picco,
-anno di esaurimento, andamento, scoperto rispetto alle coperture dichiarate), la lettura in durata e forma quando i
-dati la consentono e la sensibilità del picco alle ipotesi. Per chi paga i premi delle coperture dichiarate stampa il
-conto della detrazione IRPEF, nell'ordine di legge.
+Il report dà, nell'ordine: perimetro del nucleo e dati mancanti; per persona ed evento il fabbisogno di oggi
+nelle due misure con la scomposizione; la tabella anno per anno (ogni cinque anni, il picco e l'ultimo); forma
+(picco, anno di esaurimento, andamento), scoperto rispetto alle coperture dichiarate e lettura in durata e forma,
+o i motivi per cui non è mostrata; sensibilità del picco alle ipotesi; per chi paga i premi il conto della
+detrazione IRPEF, nell'ordine di legge; una nota sul trattamento all'incasso. Senza dati previdenziali le
+prestazioni INPS valgono zero e il fabbisogno è al lordo. Con --json scrive gli stessi risultati (--json - li
+manda su stdout, senza report).
 
 Uso:
     python fabbisogno-protezione.py --from cu.json [--from previdenza.json] [--dati protezione.json]
@@ -111,6 +110,10 @@ SOGLIA_RIDUZIONE_440 = 200_000      # art. 16-ter c. 5-bis TUIR → art. 18 c. 6
 
 DISCLAIMER = ("Strumento educativo: non è consulenza finanziaria, assicurativa o fiscale. Il fabbisogno è una stima "
               "su ipotesi dichiarate, non l'indicazione di un capitale da assicurare.")
+NOTA_INCASSO = ("capitale in caso di morte: esente da IRPEF per la parte a copertura del rischio demografico e fuori "
+                "dall'attivo ereditario",
+                "indennizzo per invalidità permanente: non è reddito",
+                "diaria per inabilità temporanea che sostituisce reddito: è imponibile")
 
 CARTELLA = os.path.dirname(os.path.abspath(__file__))
 ESEMPIO = os.path.join(CARTELLA, "esempio-protezione.json")
@@ -584,13 +587,17 @@ def prestazioni(i, evento, t, n, cu, c=None):
 
 
 def avvisi_prestazioni(n, c=None):
-    """Cosa manca o è approssimato nella stima delle prestazioni INPS, per chi non è già in pensione."""
+    """Cosa manca o è approssimato nella stima del fabbisogno (assistenza e prestazioni INPS), per chi non è già in
+    pensione."""
     avvisi, stimate = [], False
     for i, p in enumerate(n["persone"]):
         anni = int(p["eta_pensione"] - p["eta"])
         if anni <= 0:
             continue
         nome, mancano = f"persona {i + 1}", dati_mancanti(p)
+        if not p.get("costi_assistenza_annui"):
+            avvisi.append(f"{nome}: costi_assistenza_annui assente o a zero: i costi di assistenza non sono contati nel "
+                          "fabbisogno in caso di invalidità")
         if mancano:
             avvisi.append(f"{nome}: senza {', '.join(mancano)} le prestazioni INPS valgono zero: fabbisogno al lordo "
                           "delle prestazioni INPS")
@@ -743,11 +750,13 @@ def forma(serie, coperture_per_t):
         esaurimento = None
     scoperto = [max(0, x - coperto) for x, coperto in zip(valori, coperture_per_t)]
     fine = len(valori) if esaurimento is None else esaurimento
+    costante = picco > 0 and picco - min(valori[:fine]) <= TOLLERANZA_ANDAMENTO * picco
     return {"picco": picco, "anno_picco": anno_picco,
             "eta_picco": None if anno_picco is None else serie[anno_picco]["eta"],
             "esaurimento": esaurimento,
             "eta_esaurimento": None if esaurimento is None else serie[esaurimento]["eta"],
             "andamento": _andamento(valori, anno_picco) if picco > 0 else "nessuno",
+            "costante": costante,
             "scoperto": scoperto,
             "primo_anno_scoperto": next((t for t, x in enumerate(scoperto) if x > 0), None),
             "scadenza_prima_dell_esaurimento": next(
@@ -778,6 +787,8 @@ def lettura(forma_, gate_):
     capitale = {"decrescente": "un capitale che cala nel tempo",
                 "crescente poi decrescente": f"un capitale che cresce fino ai {forma_['eta_picco']} anni e poi cala",
                 "irregolare": "un capitale che segue un andamento irregolare"}[forma_["andamento"]]
+    if forma_["costante"]:
+        capitale = "un capitale all'incirca costante"
     if forma_["esaurimento"] is None:
         frase = (f"il fabbisogno resta positivo fino alla pensione: una copertura che lo segue dura fino ad allora e ha "
                  f"{capitale}")
@@ -920,7 +931,8 @@ def conto_fiscale(k, n, coperture):
                       "condizione della detrazione")
     dopo_spese = detrazione = utilizzabile = None
     if reddito is None:
-        avvisi.append("manca reddito_complessivo: detrazione non calcolata")
+        if pagato:
+            avvisi.append("manca reddito_complessivo: detrazione non calcolata")
     else:
         dopo_spese, limite = nel_tetto, tetto_spese(p)
         riduzione = min(1, max(0, (AZZERAMENTO - reddito) / (AZZERAMENTO - SOGLIA_RIDUZIONE)))
@@ -1006,6 +1018,20 @@ def capitale_umano_esempio():
         return leggi_capitale_umano(_leggi_json(path, "--from"))
 
 
+def nome_caso(i, evento):
+    return f"persona {i + 1}, {'morte' if evento == 'morte' else 'invalidità'}"
+
+
+def stampa_testata(dati_esempio, avvisi):
+    print("=" * 74)
+    print("FABBISOGNO DI PROTEZIONE — chi dipende da ciascun reddito")
+    print("=" * 74)
+    if dati_esempio:
+        print("   (dati d'esempio: passa i tuoi con --from e --dati)")
+    for a in avvisi:
+        print(f"   ⚠️  {a}")
+
+
 def stampa_perimetro(n, orizzonti):
     print("\nPERIMETRO")
     for i, p in enumerate(n["persone"]):
@@ -1021,24 +1047,37 @@ def stampa_perimetro(n, orizzonti):
         if not anni:                   # anche 0: chi c'è è già autonomo
             print(f"   persona {i + 1}: nessuna persona dipende da questo reddito: nessun fabbisogno in caso di morte")
         else:
-            print(f"   persona {i + 1}: dipendenza dal reddito per {anni} anni da oggi (caso di morte)")
+            print(f"   persona {i + 1}: dipendenza dal reddito per {_anni(anni)} da oggi (caso di morte)")
 
 
-def stampa_fabbisogni(serie, n, misura="FABBISOGNO (reddito perso"):
-    """Una riga per persona ed evento: il fabbisogno di oggi e il picco. Il titolo dice se le prestazioni INPS sono
-    contate; se lo sono solo per una delle due persone, lo dice la riga dell'altra."""
+def scomposizione_reddito_perso(riga, coperto):
+    """Da dove viene il fabbisogno di oggi, e quanto ne coprono le coperture dichiarate."""
+    return (f"perso {euro(riga['perso'])} − INPS {euro(riga['prestazioni'])} − patrimonio {euro(riga['patrimonio'])} "
+            f"= {euro(riga['fabbisogno_segno'])}; coperture dichiarate {euro(coperto)}")
+
+
+def scomposizione_bisogni(riga, coperto):
+    return (f"spese {euro(riga['spese'])} + debiti {euro(riga['debiti'])} + una tantum {euro(riga['una_tantum'])} "
+            f"− redditi di chi resta {euro(riga['redditi_di_chi_resta'])} − INPS {euro(riga['prestazioni'])} "
+            f"− patrimonio {euro(riga['patrimonio'])} = {euro(riga['fabbisogno_segno'])}; "
+            f"coperture dichiarate {euro(coperto)}")
+
+
+def stampa_fabbisogni(serie, n, coperture, misura="FABBISOGNO (reddito perso", scomposizione=scomposizione_reddito_perso):
+    """Per persona ed evento il fabbisogno di oggi, il picco e la scomposizione di oggi. Il titolo dice se le
+    prestazioni INPS sono contate; se lo sono solo per una delle due persone, lo dice la riga dell'altra."""
     senza = [bool(dati_mancanti(p)) for p in n["persone"]]
     print(f"\n{misura}, al {'lordo' if all(senza) else 'netto'} delle prestazioni INPS)")
     for i, evento, righe in serie:
-        nome = f"persona {i + 1}, {'morte' if evento == 'morte' else 'invalidità'}"
         if not righe:
-            print(f"   {nome}: già in pensione, nessun fabbisogno calcolato")
+            print(f"   {nome_caso(i, evento)}: già in pensione, nessun fabbisogno calcolato")
             continue
         picco = max(righe, key=lambda r: r["fabbisogno"])
-        quando = "oggi" if picco["t"] == 0 else f"tra {picco['t']} anni"
-        print(f"   {nome}: fabbisogno oggi {euro(righe[0]['fabbisogno'])}, "
+        quando = "oggi" if picco["t"] == 0 else f"tra {_anni(picco['t'])}"
+        print(f"   {nome_caso(i, evento)}: fabbisogno oggi {euro(righe[0]['fabbisogno'])}, "
               f"picco {euro(picco['fabbisogno'])} ({quando})"
               + (", al lordo delle prestazioni INPS" if senza[i] and not all(senza) else ""))
+        print(f"      {scomposizione(righe[0], capitale_coperto(i, evento, 0, coperture))}")
 
 
 def stampa_confronto(perso, bisogni):
@@ -1047,7 +1086,7 @@ def stampa_confronto(perso, bisogni):
     for (i, evento, righe), (_, _, altre) in zip(perso, bisogni):
         frase = confronto_misure(righe[0]["fabbisogno"], altre[0]["fabbisogno"]) if righe else None
         if frase:
-            frasi.setdefault(frase, []).append(f"persona {i + 1} {'morte' if evento == 'morte' else 'invalidità'}")
+            frasi.setdefault(frase, []).append(nome_caso(i, evento).replace(",", ""))
     for frase, casi in frasi.items():
         print(f"   {', '.join(casi)}: {frase}")
 
@@ -1063,12 +1102,29 @@ def calcola_forme(serie, n, orizzonti, coperture, dati_esempio):
     return forme
 
 
+def stampa_tabella(serie, forme, controllo, coperture):
+    """Il fabbisogno anno per anno: ogni cinque anni, più l'anno del picco e l'ultimo. Coperto e scoperto sono
+    quelli della misura del reddito perso."""
+    print("\nANNO PER ANNO (fabbisogno del reddito perso; coperto e scoperto riferiti a questa misura)")
+    for j, ((i, evento, righe), (_, _, f, _, _)) in enumerate(zip(serie, forme)):
+        if not righe:
+            continue
+        print(f"   {nome_caso(i, evento)}")
+        print(f"      {'Anni':>4}{'Età':>6}{'Fabbisogno':>14}" + (f"{'Bisogni':>14}" if controllo else "")
+              + f"{'Coperto':>14}{'Scoperto':>14}")
+        for t in sorted({*range(0, len(righe), 5), f["anno_picco"], len(righe) - 1}):
+            r = righe[t]
+            bisogni = f"{euro(controllo[j][2][t]['fabbisogno']):>14}" if controllo else ""
+            print(f"      {t:>4}{r['eta']:>6}{euro(r['fabbisogno']):>14}{bisogni}"
+                  f"{euro(capitale_coperto(i, evento, t, coperture)):>14}{euro(f['scoperto'][t]):>14}")
+
+
 def stampa_forme(forme, titolo, con_lettura=True):
     print(f"\n{titolo}")
     for i, evento, f, g, testo in forme:
         if f["anno_picco"] is None:       # già in pensione: lo dice la riga del fabbisogno
             continue
-        nome = f"persona {i + 1}, {'morte' if evento == 'morte' else 'invalidità'}"
+        nome = nome_caso(i, evento)
         if not f["picco"]:
             print(f"   {nome}: nessun fabbisogno in nessun anno" + ("" if not con_lettura else
                   f"\n      lettura non mostrata: {', '.join(g['motivi'])}"))
@@ -1095,8 +1151,11 @@ def stampa_sensibilita(tabelle):
     for i, righe in enumerate(tabelle):
         if not righe:
             continue
-        print(f"   persona {i + 1}, {'morte' if righe[0]['evento'] == 'morte' else 'invalidità'}")
+        print(f"   {nome_caso(i, righe[0]['evento'])}")
         for r in righe:
+            # la quota di consumo proprio non entra nell'invalidità: la sua riga a zero non dice nulla
+            if r["parametro"] == "QUOTA_CONSUMO_PROPRIO" and r["evento"] == "invalidita" and not r["delta"]:
+                continue
             segno = "+" if r["delta"] > 0 else ""
             print(f"      {r['parametro']} {r['variante']}: picco {euro(r['picco'])} ({segno}{euro(r['delta'])})")
 
@@ -1110,7 +1169,7 @@ def stampa_fisco(conti):
         if not conto["premio_pagato"]:
             continue
         print(f"   persona {i + 1}: pagato {euro(conto['premio_pagato'], 2)}, ammesso {euro(conto['premio_ammesso'], 2)}, "
-              f"nel tetto {euro(conto['premio_nel_tetto'], 2)}")
+              f"nel tetto {euro(conto['premio_nel_tetto'], 2)}, tetto residuo {euro(conto['tetto_residuo'], 2)}")
         if conto["detrazione"] is not None:
             teorica, utilizzabile = conto["detrazione"], conto["detrazione_utilizzabile"]
             print(f"      detrazione {euro(teorica, 2)}"
@@ -1123,6 +1182,49 @@ def stampa_fisco(conti):
             print(f"      ⚠️  {a}")
         for x in conto["letture"]:
             print(f"      {x}")
+
+
+def stampa_nota_incasso():
+    print("\nALL'INCASSO")
+    for riga in NOTA_INCASSO:
+        print(f"   {riga}")
+
+
+def evento_json(serie, controllo, forma_, gate_, testo, coperto):
+    """Un evento di una persona nel JSON; None senza serie (nessuno a carico, o già in pensione)."""
+    if not serie:
+        return None
+    campi = ("perso", "prestazioni", "patrimonio", "fabbisogno", "fabbisogno_segno")
+    return {"oggi": {"reddito_perso": {k: serie[0][k] for k in campi},
+                     "bisogni": {k: v for k, v in controllo[0].items() if k not in ("t", "eta")} if controllo else None},
+            "serie": [{"t": r["t"], "eta": r["eta"], "fabbisogno": r["fabbisogno"],
+                       "fabbisogno_segno": r["fabbisogno_segno"],
+                       "fabbisogno_bisogni": controllo[r["t"]]["fabbisogno"] if controllo else None,
+                       "coperto": coperto[r["t"]], "scoperto": forma_["scoperto"][r["t"]]} for r in serie],
+            "forma": forma_, "gate": gate_, "lettura": testo}
+
+
+def costruisci_json(n, dati_esempio, serie, forme, controllo, coperture, tabelle, conti, avvisi):
+    """Il contenuto di --json."""
+    altre = {(i, evento): righe for i, evento, righe in controllo or []}
+    eventi = {(i, evento): evento_json(righe, altre.get((i, evento)), f, g, testo,
+                                       [capitale_coperto(i, evento, r["t"], coperture) for r in righe])
+              for (i, evento, righe), (_, _, f, g, testo) in zip(serie, forme)}
+    attive = [p for p in n["persone"] if p["eta_pensione"] > p["eta"]]
+    return {
+        "dati_esempio": dati_esempio,
+        "perimetro": {"n_persone": len(n["persone"]), "legame": n["legame"], "a_carico": len(n["a_carico"]),
+                      # vero solo se le prestazioni sono stimate per tutti quelli che hanno un fabbisogno
+                      "prestazioni_inps": bool(attive) and not any(dati_mancanti(p) for p in attive),
+                      "bisogni": controllo is not None},
+        "persone": [{"persona": i + 1, "eta": p["eta"], "netto_annuo": p["netto_annuo"],
+                     "morte": eventi.get((i, "morte")), "invalidita": eventi.get((i, "invalidita"))}
+                    for i, p in enumerate(n["persone"])],
+        "sensibilita": [{"persona": i + 1, **r} for i, righe in enumerate(tabelle) for r in righe],
+        "fisco": {"contribuenti": [{"persona": k + 1, **conto} for k, conto in enumerate(conti)]},
+        "avvisi": avvisi,
+        "disclaimer": DISCLAIMER,
+    }
 
 
 def main():
@@ -1168,35 +1270,30 @@ def main():
     if dati_esempio:
         conti = [{**conto, "letture": []} for conto in conti]
 
-    print("=" * 74)
-    print("FABBISOGNO DI PROTEZIONE — chi dipende da ciascun reddito")
-    print("=" * 74)
-    if dati_esempio:
-        print("   (dati d'esempio: passa i tuoi con --from e --dati)")
-    for a in avvisi:
-        print(f"   ⚠️  {a}")
+    risultati = costruisci_json(n, dati_esempio, serie, forme, controllo, coperture, tabelle, conti, avvisi)
+    if args.json == "-":
+        print(json.dumps(risultati, ensure_ascii=False, indent=2))
+        return
+
+    stampa_testata(dati_esempio, avvisi)
     stampa_perimetro(n, orizzonti)
-    stampa_fabbisogni(serie, n)
+    stampa_fabbisogni(serie, n, coperture)
     if controllo is not None:
-        stampa_fabbisogni(controllo, n, "BISOGNI DI CHI RESTA (misura di controllo")
+        stampa_fabbisogni(controllo, n, coperture, "BISOGNI DI CHI RESTA (misura di controllo", scomposizione_bisogni)
         stampa_confronto(serie, controllo)
     else:
         print("\nmisura dei bisogni non calcolata: servono le spese annue del nucleo (blocco `bisogni`)")
+    stampa_tabella(serie, forme, controllo, coperture)
     stampa_forme(forme, "FORMA DEL FABBISOGNO (reddito perso)")
     if forme_controllo is not None:
         stampa_forme(forme_controllo, "FORMA DEL FABBISOGNO (bisogni di chi resta, misura di controllo)", False)
     stampa_sensibilita(tabelle)
     stampa_fisco(conti)
+    stampa_nota_incasso()
     print(f"\n{DISCLAIMER}")
 
     if args.json:
-        scrivi_json(args.json, {
-            "dati_esempio": dati_esempio,
-            "perimetro": {"legame": n["legame"], "n_persone": len(n["persone"]), "a_carico": n["a_carico"],
-                          "orizzonte_morte": orizzonti},
-            "avvisi": avvisi,
-            "disclaimer": DISCLAIMER,
-        })
+        scrivi_json(args.json, risultati)
 
 
 if __name__ == "__main__":
