@@ -497,7 +497,9 @@ def proiezione(dati, profilo, c, quote_glide, n_sim, seed):
     portafoglio in proporzione ai redditi ancora in corso, il suo contributo del datore nel suo fondo e il suo
     TFR nel suo contenitore TFR, o nel fondo con tfr_nel_fondo: quello che esce dal capitale umano entra nel
     patrimonio. L'anno 0 è la fotografia di oggi e coincide con la diagnosi 2. Le righe hanno l'età della
-    persona 1 (`eta`) e, con due persone, quella della persona 2 (`eta_2`).
+    persona 1 (`eta`) e, con due persone, quella della persona 2 (`eta_2`), e in `persone` i numeri di ciascuna:
+    HC, PP, fondo, TFR e `reddito`, il flusso di quell'anno che il capitale umano sconta (zero nell'anno 0 e dalla
+    pensione).
     Monte Carlo: la persona 1 usa il generatore del seme; la parte propria dello shock della persona 2 viene
     da un secondo generatore (seme + 1), con correlazione `correlazione_propria` con quella della persona 1."""
     v = vista_nucleo(dati, profilo, c)
@@ -549,13 +551,14 @@ def proiezione(dati, profilo, c, quote_glide, n_sim, seed):
     righe, sorpasso, sorpasso_2, sopra_prima = [], None, None, None
     for t in range(anni):
         eta = [x["eta0"] + t for x in persone]
-        HC_i, HC_sim_i, PP = [], [], 0.0
+        HC_i, HC_sim_i, PP_i, PP = [], [], [], 0.0
         for x, e, hs in zip(persone, eta, h_sim):
             anni_lavoro = max(int(x["ep"] - e), 0)
             fattore_hc = valore_capitale_umano(1.0, x["g"], anni_lavoro, R_F, x["nu"], x["frazione"])
             HC_i.append(x["reddito0"] * (1 + x["g"]) ** t * fattore_hc if anni_lavoro > 0 else 0.0)
             HC_sim_i.append(hs * fattore_hc if anni_lavoro > 0 else np.zeros(n_sim))
-            PP += valore_pensione(x["pensione"], int(x["ep"] - e), int(x["ef"] - e), R_F, NU_P)
+            PP_i.append(valore_pensione(x["pensione"], int(x["ep"] - e), int(x["ef"] - e), R_F, NU_P))
+            PP += PP_i[-1]
         HC = sum(HC_i)
         q = quota(t)
         F = P + sum(FP) + sum(TFR)
@@ -573,6 +576,12 @@ def proiezione(dati, profilo, c, quote_glide, n_sim, seed):
                      "quota_hc": float(HC / W), "esposizione": float(esposizione),
                      "p10": float(np.percentile(esp_sim, 10)), "p50": float(np.percentile(esp_sim, 50)),
                      "p90": float(np.percentile(esp_sim, 90))})
+        riga["persone"] = [
+            # all'anno 0 il capitale umano è quello del bilancio, senza la differenza di arrotondamento del fattore
+            {"HC": float(b0["persone"][i]["HC"] if t == 0 else HC_i[i]), "PP": float(PP_i[i]),
+             "reddito": float(x["reddito0"] * (1 + x["g"]) ** t * x["frazione"])
+                        if 1 <= t <= int(x["ep"] - x["eta0"]) else 0.0,
+             "fondo": FP[i], "tfr": TFR[i]} for i, x in enumerate(persone)]
         righe.append(riga)
         sopra = F > HC
         if sopra_prima is False and sopra and sorpasso is None:
@@ -1105,6 +1114,14 @@ def main():
     if args.json:
         origini = origine if isinstance(origine, list) else [origine]
 
+        def ingressi(x):
+            """I dati della persona con cui un altro script ricostruisce i suoi flussi."""
+            pers, prof = x["persona"], x["profilo"]
+            return {"eta": pers["eta"], "eta_pensione": x["eta_pensione"], "eta_fine": x["eta_fine"],
+                    "pensione_netta": x["pensione_netta"], "netto_annuo": pers.get("netto_annuo", 0),
+                    "crescita_reale": pers.get("crescita_reale", 0.01), "nu": prof["nu"],
+                    "frazione_lavorata": frazione_lavorata(prof["p_u"], prof["durata_anni"], prof["sostituzione_naspi"])}
+
         def profilo_usato(x):
             return {**{k: val for k, val in x["profilo"].items() if k not in ("fonte", "natura")},
                     "eta_pensione": x["eta_pensione"], "pensione_netta": x["pensione_netta"],
@@ -1124,9 +1141,11 @@ def main():
             # vero senza --dati: il JSON può circolare da solo, e il cruscotto anonimo rifiuta gli importi d'esempio
             "dati_esempio": esempio,
             "n_persone": b["n_persone"],
-            "persone": [{**voce, "profilo_usato": profilo_usato(x)} for voce, x in zip(b["persone"], v["persone"])],
+            "persone": [{**voce, **ingressi(x), "profilo_usato": profilo_usato(x)}
+                        for voce, x in zip(b["persone"], v["persone"])],
             "settori": settori,
             "eta_sorpasso_2": p["eta_sorpasso_2"],
+            "costanti": {"R_F": c["R_F"], "NU_PENSIONE": c["NU_PENSIONE"]},
         })
 
 

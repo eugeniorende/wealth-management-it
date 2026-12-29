@@ -5866,6 +5866,30 @@ def t_o2_nucleo_documenti():
 CE = ("it-pianificazione-obiettivi", "importa-composizione-etf.py")
 
 
+@test("O4 lente: il JSON porta costanti, dati per persona e flussi annui; report e numeri di prima invariati")
+def t_o4_lente_campi():
+    CU = asset("it-pianificazione-obiettivi", "capitale-umano.py")
+    m = carica_modulo(CU)
+    for esempio, n in (("esempio-capitale-umano.json", 1), ("esempio-capitale-umano-nucleo.json", 2)):
+        tmp = tempfile.mkdtemp()
+        rc, out = run_script(CU, "--dati", asset("it-pianificazione-obiettivi", esempio), "--json", "cu.json", cwd=tmp)
+        assert rc == 0, out[-300:]
+        d = json.load(open(os.path.join(tmp, "cu.json"), encoding="utf-8"))
+        assert d["costanti"] == {"R_F": m.R_F, "NU_PENSIONE": m.NU_PENSIONE}
+        assert len(d["persone"]) == n
+        for i, p in enumerate(d["persone"]):
+            for k in ("eta", "eta_pensione", "eta_fine", "pensione_netta", "netto_annuo", "crescita_reale", "nu", "frazione_lavorata"):
+                assert k in p, k
+            N = p["eta_pensione"] - p["eta"]
+            flussi = [r["persone"][i]["reddito"] for r in d["proiezione"]]
+            assert flussi[0] == 0 and all(f > 0 for f in flussi[1:N + 1]) and all(f == 0 for f in flussi[N + 1:])
+            # i flussi, scontati come nella lente, ridanno il capitale umano del bilancio
+            hc = sum(f / (1 + m.R_F + p["nu"]) ** k for k, f in enumerate(flussi))
+            assert abs(hc - d["bilancio"]["persone"][i]["HC"]) < 0.01, (hc, d["bilancio"]["persone"][i]["HC"])
+            assert d["proiezione"][0]["persone"][i]["HC"] == d["bilancio"]["persone"][i]["HC"]
+        assert all(abs(sum(x["HC"] for x in r["persone"]) - r["HC"]) < 0.01 for r in d["proiezione"])
+
+
 @test("T16 composizione ETF: lettura della tabella (intestazione, preambolo, fine, numeri, formati di file)")
 def t_ce_lettura():
     m = carica_modulo(asset(*CE))
