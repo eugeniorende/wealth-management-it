@@ -1020,8 +1020,9 @@ def conto_fiscale(k, n, coperture):
         avvisi.append(f"premio_detratto_dal_datore oltre il tetto di {euro(massimo, 2)}: per il posto residuo è contato "
                       "fino al tetto")
     if any(x["evento"] == "non_autosufficienza" for x in proprie):
-        avvisi.append("non autosufficienza: il premio è contato supponendo che l'impresa non possa recedere dal contratto, "
-                      "condizione della detrazione")
+        avvisi.append("non autosufficienza: il premio è contato supponendo che l'impresa non possa recedere dal contratto "
+                      "e che la copertura abbia la durata chiesta dal decreto 22/12/2000 (di regola l'intera vita), condizioni della "
+                      "detrazione")
     # senza la data un contratto vale «fino al 2024», fuori dal tetto alle spese: oltre la soglia è il caso non prudente
     if (reddito is not None and reddito > SOGLIA_TETTO_SPESE
             and any(x.get("premio_annuo", 0) > 0 and "stipulata_dal_2025" not in x for x in proprie)):

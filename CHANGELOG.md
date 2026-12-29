@@ -48,6 +48,8 @@ Ogni skill ha anche una versione propria (`metadata.version` nel frontmatter di 
   - Cruscotto: a picco zero, senza la misura dei bisogni, la frase non nomina più una misura che la pagina non mostra.
   - `capitale-umano.py --json -` scrive il JSON su stdout, senza report; prima creava un file di nome «-».
 
+- **Fonti dell'ondata 4 rilette** (issue #77): nessun numero cambia. Per chi legge le reference: per le polizze di non autosufficienza il decreto 22/12/2000, letto in Gazzetta, aggiunge le funzioni fisiologiche agli atti della vita quotidiana e chiede una durata (di regola l'intera vita), citata anche nell'avviso dello script; le pensioni ai superstiti e di inabilità sono pensioni, non redditi «assimilati a pensione»; senza eredi né designati la posizione resta al fondo pensione collettivo, o va a finalità sociali nelle forme individuali, e il convivente si può designare (si ricava dalla norma); nelle polizze collettive detrae l'assicurato che paga il premio. Verbale in `docs/sviluppo/revisioni/verifica-fonti-ondata-4.md`.
+
 ## v0.14.0 (01/12/2026)
 
 L'ondata 2 del programma di completamento, voci 2.1 e 2.2; la 0.14.0 esce con la sola ondata 2 (decisione del proprietario, 30/11/2026: l'ondata 3 va nella 0.15.0) (spec `docs/sviluppo/specs/2026-11-30-ondata-2-capitale-umano-design.md`, piano `docs/sviluppo/piani/2026-11-30-ondata-2-volatilita.md`).

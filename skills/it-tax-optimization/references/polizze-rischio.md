@@ -24,7 +24,7 @@ Detrazione del **19%** (art. 15 c. 1 lett. f) TUIR; dal 2027 art. 14 c. 1 lett. 
 
 - il rischio di **morte**;
 - il rischio di **invalidità permanente non inferiore al 5%**, da qualsiasi causa;
-- il rischio di **non autosufficienza** negli atti della vita quotidiana, se l'impresa non può recedere dal contratto.
+- il rischio di **non autosufficienza** negli atti della vita quotidiana, se l'impresa non può recedere dal contratto e la copertura dura quanto chiede il decreto 22/12/2000, di regola l'intera vita dell'assicurato (vedi sotto).
 
 Regole che tagliano fuori un premio, o una sua parte:
 
@@ -33,11 +33,13 @@ Regole che tagliano fuori un premio, o una sua parte:
 - **Invalidità coperta anche sotto il 5%**: si detrae solo la quota di premio dal 5% in su (guida 2026 dell'Agenzia delle Entrate).
 - **Invalidità temporanea**, anche totale: il premio non si detrae (stessa guida, che cita la circolare 29/E/2001).
 
+**Non autosufficienza, che cosa chiede il decreto 22/12/2000** (decreto del direttore generale del Dipartimento delle entrate, GU n. 303 del 30/12/2000; vale per i contratti dal 1/1/2001, art. 4). Gli atti della vita quotidiana sono: assumere alimenti, funzioni fisiologiche e igiene personale, deambulazione, indossare gli indumenti. È non autosufficiente anche chi non riesce a svolgerne uno, anche solo in parte, o ha bisogno di sorveglianza continuativa (art. 1). Il contratto è una polizza malattia o vita e copre l'intera vita dell'assicurato; per una polizza malattia bastano dieci anni con rinnovo obbligatorio per l'impresa a ogni scadenza, per una collettiva del datore almeno la durata del rapporto di lavoro. I premi si possono variare a intervalli non inferiori a cinque anni. Se c'è il riscatto si detrae solo il premio del rischio, indicato in polizza (art. 2).
+
 I contratti stipulati o rinnovati fino al 2000 seguono regole diverse: vita e infortuni, durata di almeno cinque anni, nessun prestito nel periodo di durata minima (istruzioni del 730/2026).
 
 ## Chi detrae
 
-Detrae chi paga ed è **contraente**, se contraente e assicurato coincidono. Se sono persone diverse serve un familiare **fiscalmente a carico** (art. 15 c. 2 TUIR; dal 2027 art. 14 c. 6 D.Lgs. 117/2026; circolare AdE 17/E/2006, risposta 4).
+Detrae chi paga ed è **contraente**, se contraente e assicurato coincidono. Se sono persone diverse serve un familiare **fiscalmente a carico** (art. 15 c. 2 TUIR; dal 2027 art. 14 c. 6 D.Lgs. 117/2026; circolare AdE 17/E/2006, risposta 4; guida 2026 dell'Agenzia).
 
 | Contraente | Assicurato | Detrazione del contribuente |
 |---|---|---|
@@ -48,6 +50,8 @@ Detrae chi paga ed è **contraente**, se contraente e assicurato coincidono. Se 
 | il contribuente | il coniuge **non** a carico | **no** |
 
 L'ultima riga è il caso più comune in cui la detrazione si perde: due coniugi che lavorano, ciascuno contraente della polizza sulla vita dell'altro. Chi è il **beneficiario** non conta, salvo per il tetto di 750 euro.
+
+La risposta 4 della circolare copre il familiare a carico assicurato e quello insieme contraente e assicurato; le righe con un familiare contraente e il contribuente assicurato, o con due familiari diversi, vengono dalla guida 2026. Nelle **polizze collettive** (del datore di lavoro, della banca con il mutuo) detrae l'assicurato che sostiene il premio, anche se il contraente è un altro (guida 2026, p. 3).
 
 ## I tetti di premio
 
@@ -118,7 +122,7 @@ La somma dei codici 36, 38, 51 e 52 non supera 750 euro; con 39 e 53 non supera 
 ## All'incasso
 
 - **Capitale in caso di morte**: esente da IRPEF per la parte a copertura del rischio demografico (art. 34 ultimo comma DPR 601/1973, invariato dal 2027). Una temporanea caso morte è esente per intero; in una polizza mista la parte finanziaria è un reddito di capitale (circolare AdE 8/E/2016).
-- **Successione**: le indennità dell'assicurazione spettanti per diritto proprio ai beneficiari sono fuori dall'attivo ereditario: art. 12 c. 1 lett. c) D.Lgs. 346/1990, dal 2027 art. 97 c. 1 lett. c) D.Lgs. 123/2025.
+- **Successione**: le indennità dell'assicurazione spettanti per diritto proprio agli eredi sono fuori dall'attivo ereditario: art. 12 c. 1 lett. c) D.Lgs. 346/1990, dal 2027 art. 97 c. 1 lett. c) D.Lgs. 123/2025.
 - **Invalidità permanente**: l'indennizzo non è reddito (art. 6 c. 2 TUIR; dal 2027 art. 6 c. 2 D.Lgs. 117/2026).
 - **Diaria per inabilità temporanea** che sostituisce un reddito: è imponibile, nella stessa categoria del reddito sostituito (stesso comma).
 - **Creditori**: le somme dovute dall'assicuratore non si possono pignorare né sequestrare; per i premi pagati restano le azioni di creditori ed eredi (art. 1923 c.c.).
@@ -129,7 +133,7 @@ Le chiavi del blocco `coperture` che cambiano il conto:
 
 | Chiave | Che cosa scrivere |
 |---|---|
-| `contraente` | 1 o 2, chi detrae; se il contratto è intestato a un familiare a carico, la persona di cui è a carico |
+| `contraente` | 1 o 2, chi detrae; se il contratto è intestato a un familiare a carico, la persona di cui è a carico; in una polizza collettiva, l'assicurato che sostiene il premio |
 | `premio_annuo` | quello che paga il contraente, **senza** la parte trattenuta e già detratta dal datore |
 | `premio_detratto_dal_datore` | il premio già detratto in busta paga: è **in più** rispetto a `premio_annuo` e occupa il tetto per primo |
 | `quota_premio_rischio` | la quota detraibile del premio (tra 0 e 1): polizze miste, invalidità coperta anche sotto il 5% |
@@ -145,8 +149,7 @@ Due ordini che la norma non fissa e lo script sì: se i premi superano il tetto 
 
 Fuori dal marcatore:
 
-- **DM 22/12/2000** sulle polizze di non autosufficienza: letto solo come lo riporta la guida 2026 dell'Agenzia. Gli atti della vita quotidiana sarebbero alimentarsi, igiene personale, muoversi, vestirsi; il contratto ha requisiti di durata propri.
-- **440 euro e contratti fino al 2024**: il testo non li esclude dal taglio; nessuna prassi trovata.
+- **440 euro e contratti fino al 2024**: il testo non li esclude dal taglio; anche le istruzioni in bozza del 730/2027 e di Redditi PF 2027 escludono solo le spese sanitarie. Nessun documento nomina espressamente i contratti fino al 2024; le istruzioni definitive non sono uscite al 29/12/2026.
 - **Legge di bilancio 2027**: non pubblicata al 29/12/2026.
 
-*Rischi ammessi, tetti, contraente e assicurato, tracciabilità, riduzioni per reddito, tetto alle spese, codici e righi, trattamento all'incasso, con le norme dal 2027: Normattiva; istruzioni del 730/2026 e guida «Premi di assicurazione» 2026; circolari AdE 17/E/2006, 8/E/2016 e 6/E/2025. Riga per riga, con gli indirizzi letti: `docs/sviluppo/revisioni/verifica-fonti-ondata-4.md` — Verificato: 2026-12.*
+*Rischi ammessi, tetti, contraente e assicurato, tracciabilità, riduzioni per reddito, tetto alle spese, codici e righi, trattamento all'incasso, con le norme dal 2027: Normattiva; istruzioni del 730/2026 e guida «Premi di assicurazione» 2026; circolari AdE 17/E/2006, 8/E/2016 e 6/E/2025; requisiti delle polizze di non autosufficienza sul decreto 22/12/2000 in Gazzetta Ufficiale. Riga per riga, con gli indirizzi letti: `docs/sviluppo/revisioni/verifica-fonti-ondata-4.md` — Verificato: 2026-12.*

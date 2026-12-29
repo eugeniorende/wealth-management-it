@@ -160,7 +160,7 @@ I dati normativi (aliquote, scaglioni, coefficienti, requisiti) portano il marca
 |---|---|---|
 | a ogni release | Pesi settoriali MSCI ACWI, dalla scheda mensile dell'indice | `capitale-umano.py` |
 | dicembre 2026 | Legge di bilancio 2027: IRPEF, plafond del fondo pensione, cripto, bollo, Tobin tax | SKILL.md e reference di it-tax-optimization, it-pianificazione, it-rebalance; `netto-pensione.py` |
-| quando esce | Gazzetta Ufficiale con il decreto del 16/10/2026 sui coefficienti 2027-2028: aggiungere gli estremi alla citazione | `previdenza-obbligatoria.md`, foglio Coefficienti dei due Excel |
+| al prossimo intervento sui due Excel | Aggiungere alla citazione del decreto del 16/10/2026 il comunicato in GU Serie generale n. 252 del 29/10/2026 | foglio Coefficienti dei due Excel |
 | 1° gennaio 2027 | Nuovi testi unici (TUIR D.Lgs. 117/2026 e collegati): cambiano gli articoli citati. Le doppie citazioni ci sono già, verificate su Normattiva il 22/10/2026; restano due punti aperti nella mappa (rinvii del DM 21/02/2013, probabile refuso dell'art. 306 c. 6) | `it-tax-optimization/references/mappa-nuovo-tuir.md` |
 | gennaio 2027 | Aggiornamento annuale della serie Damodaran e della CPI USA di dicembre 2026 (BLS, colonna inflazione) | `rendimenti-storici.csv` (due copie identiche) |
 | metà gennaio 2027 | Variazione media annua 2026 del FOI senza tabacchi (ISTAT, tavola di Rivaluta) | `importa-previdenza.py` (`VARIAZIONE_PREZZI`; da lì il massimale ricavato, legato da un test a `MASSIMALE_CONTRIBUTIVO`) |

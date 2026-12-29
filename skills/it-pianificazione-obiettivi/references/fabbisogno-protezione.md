@@ -96,7 +96,7 @@ La stima parte da `montante_contributivo`, `anzianita_contributiva` e `ral`. Sen
 4. **Il reddito imponibile di chi resta è fermo** in euro di oggi, anche dopo la sua pensione.
 5. **Le quote dei figli sono al lordo**: sono redditi loro, di solito sotto la soglia d'imposta. Oltre 8.500 euro l'anno a figlio un avviso dice che la stima è alta.
 6. **`contributi_solo_dal_1996: true`** ha il senso che gli dà `importa-previdenza.py`: ci sono retribuzioni **prima** del 1996 e il montante conta solo i contributi successivi. Le prestazioni sono quindi sottostimate. Non vuol dire che la carriera è iniziata nel 1996.
-7. **`gestione: separata`** usa il 25%, l'aliquota di computo dei professionisti con partita IVA. Per i collaboratori iscritti in via esclusiva è il 33%, per chi ha un'altra copertura il 24%.
+7. **`gestione: separata`** usa il 25%, l'aliquota di computo dei professionisti con partita IVA. Per i collaboratori iscritti in via esclusiva è il 33% (con le eccezioni dette in `superstiti-e-invalidita.md`), per chi ha un'altra copertura o una pensione il 24%.
 
 La RAL cresce come il reddito nella lente. I coefficienti futuri scendono come in `proiezione-inps.py`.
 

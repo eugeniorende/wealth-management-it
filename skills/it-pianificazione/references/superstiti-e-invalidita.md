@@ -71,7 +71,7 @@ Se il coniuge ha redditi propri la pensione si riduce (art. 1 c. 41 e Tabella F 
 | oltre €39.770,25 (5 volte) | 50% |
 
 - **Nessuna riduzione** finché tra i titolari c'è un figlio minore, studente o inabile, da solo o con il coniuge.
-- La riduzione **non supera il reddito** che la provoca (Corte cost. 162/2022).
+- La riduzione **non supera il reddito** che la provoca (Corte cost. 162/2022; circolare INPS 108/2023).
 - **Salvaguardia**: chi supera di poco una soglia non può ricevere, tra reddito e pensione, meno di chi sta esattamente sulla soglia. Con una pensione di €10.000 e un reddito di €25.000 la riduzione del 25% lascerebbe €7.500; la salvaguardia porta a 23.862,15 + 10.000 − 25.000 = €8.862,15.
 - **Quali redditi contano**: quelli soggetti a IRPEF, al netto dei contributi. Restano fuori TFR e anticipazioni, casa di abitazione, arretrati a tassazione separata e la stessa pensione ai superstiti (circolare INPS 185/2015).
 
@@ -86,7 +86,7 @@ maggiorazione = anni mancanti × aliquota di computo × media delle basi degli u
 pensione      = (montante + maggiorazione) × coefficiente (dei 57 anni, sotto quell'età)
 ```
 
-L'aliquota di computo è il **33%** per i dipendenti (circolare INPS 180/1996); in Gestione Separata è quella vigente nella gestione quando decorre la pensione (circolare INPS 184/2015).
+L'aliquota di computo è il **33%** per i dipendenti (circolare INPS 180/1996); in Gestione Separata è quella vigente nella gestione quando decorre la pensione. La circolare INPS 184/2015 (§ 5.2.1) lo dice per la pensione di inabilità liquidata con il computo di contributi di altre gestioni; per chi ha la sola Gestione Separata è un'estensione.
 
 **Esempio.** 40 anni, 15 di contributi, €100.000 di montante, RAL di €30.000: 20 anni × 33% × 30.000 = €198.000 di maggiorazione; pensione 298.000 × 4,153% = €12.375,94 lordi l'anno. Senza la maggiorazione sarebbero €4.153.
 
@@ -106,18 +106,20 @@ Le prestazioni sono le stesse, con le regole della gestione dei commercianti (ar
 | Collaboratore iscritto in via esclusiva | 33% |
 | Chi ha un'altra copertura obbligatoria o una pensione | 24% |
 
+Il 33% ha eccezioni: i collaboratori dello sport dilettantistico e gli addetti alle corse ippiche hanno il **25%**, su metà dell'imponibile fino al 31/12/2027 (circolare INPS 8/2026, §§ 1.3.1 e 1.4).
+
 Con `gestione: separata` lo script usa il **25%**, e lo dice in un avviso: per un collaboratore le prestazioni risultano più basse del vero. Il dettaglio dei contributi è in `it-pianificazione-autonomi/references/previdenza-gestione-separata.md`.
 
 ## Fisco
 
-Le due pensioni sono redditi assimilati a pensione, imponibili IRPEF per chi le riceve: art. 49 c. 2 lett. a) TUIR (dal 2027 art. 51 c. 2 lett. a) D.Lgs. 117/2026). La quota di ciascun figlio è reddito del figlio, anche minore: non rientra nell'usufrutto legale dei genitori (istruzioni del 730/2026).
+Le due pensioni sono imponibili IRPEF per chi le riceve, come tutte le pensioni, che la legge mette tra i redditi di lavoro dipendente: art. 49 c. 2 lett. a) TUIR (dal 2027 art. 51 c. 2 lett. a) D.Lgs. 117/2026). La quota di ciascun figlio è reddito del figlio, anche minore: non rientra nell'usufrutto legale dei genitori (istruzioni del 730/2026).
 
 ## Fondo pensione e TFR
 
-- **Fondo pensione, morte**: la posizione è riscattata dagli eredi o dalle persone designate (art. 14 c. 3 D.Lgs. 252/2005). Che cosa succeda senza eredi né designati, e la designazione del convivente, sono tra le cose da verificare in fondo alla pagina.
+- **Fondo pensione, morte**: la posizione è riscattata dagli eredi o dai soggetti designati dall'aderente, persone fisiche o giuridiche. Il convivente non è nominato: che si possa designare si ricava da questa formula. Se mancano gli uni e gli altri, in un fondo collettivo la posizione resta al fondo, in una forma individuale va a finalità sociali (art. 14 c. 3 D.Lgs. 252/2005).
 - **Fondo pensione, invalidità**: riscatto totale se la capacità di lavoro scende sotto un terzo (art. 14 c. 2 lett. c).
 - **Imposta sul riscatto**, in entrambi i casi: 15%, che scende di 0,30 punti l'anno oltre il quindicesimo di partecipazione, fino al 9%, al netto delle somme già tassate (art. 14 c. 4 D.Lgs. 252/2005; dal 2027 art. 259 c. 1 D.Lgs. 117/2026).
-- **TFR in azienda, morte**: va al coniuge, ai figli e, se a carico, ai parenti entro il terzo grado e agli affini entro il secondo (art. 2122 c.c.). Il convivente non è in questo elenco.
+- **TFR in azienda, morte**: va al coniuge, ai figli e, se a carico, ai parenti entro il terzo grado e agli affini entro il secondo (art. 2122 c.c.). Il convivente non è in questo elenco. Se mancano tutte queste persone, il TFR segue il testamento o, senza, la successione legittima (art. 2122 c. 3; Corte cost. 8/1972): solo in quel caso il convivente può riceverlo, per testamento.
 
 ## Che cosa semplifica lo script
 
@@ -138,6 +140,6 @@ Le due pensioni sono redditi assimilati a pensione, imponibili IRPEF per chi le 
 
 ## Fonti e da verificare
 
-Fuori dal marcatore: che la quota complessiva passi alla riga corrispondente della tabella quando un figlio perde il diritto è come lo script legge le aliquote, non una frase della norma; gli importi INAIL e dell'invalidità civile non sono stati letti; i valori 2027 del trattamento minimo e delle soglie non erano pubblicati al 29/12/2026. Da verificare, sul fondo pensione: che in un fondo collettivo, senza eredi né designati, la posizione resti al fondo, e che il convivente possa essere designato.
+Fuori dal marcatore: che la quota complessiva passi alla riga corrispondente della tabella quando un figlio perde il diritto è come lo script legge le aliquote, non una frase della norma; gli importi INAIL e dell'invalidità civile non sono stati letti; i valori 2027 del trattamento minimo e delle soglie non erano pubblicati al 29/12/2026.
 
-*Beneficiari, requisiti, quote, regola del coefficiente dei 57 anni, cumulo e soglie 2026, maggiorazione, aliquote di computo, riscatto del fondo e TFR in caso di morte, letti su Normattiva, sulle circolari INPS 180/1996, 140/2013, 184/2015, 185/2015, 153/2025 e 8/2026, sulle istruzioni del 730/2026 e sulle sentenze citate. Riga per riga, con gli indirizzi letti: `docs/sviluppo/revisioni/verifica-fonti-ondata-4.md` — Verificato: 2026-12.*
+*Beneficiari, requisiti, quote, regola del coefficiente dei 57 anni, cumulo e soglie 2026, maggiorazione, aliquote di computo, riscatto del fondo e TFR in caso di morte, letti su Normattiva, sulle circolari INPS 180/1996, 140/2013, 184/2015, 185/2015, 108/2023, 153/2025 e 8/2026, sulle istruzioni del 730/2026 e sulle sentenze citate. Riga per riga, con gli indirizzi letti: `docs/sviluppo/revisioni/verifica-fonti-ondata-4.md` — Verificato: 2026-12.*
