@@ -21,7 +21,19 @@ Ogni skill ha anche una versione propria (`metadata.version` nel frontmatter di 
   - Gestione Separata: il 25% vale per i professionisti con partita IVA, non per tutti (33% per i collaboratori senza altra copertura, 24% per chi ne ha un'altra o è pensionato);
   - requisito «3 anni negli ultimi 5» per la pensione ai superstiti: il valore resta, la fonte è la circolare INPS 185/2015 e non l'art. 13 RDL 636/1939;
   - riduzione di 440 euro oltre 200.000 euro: le spese sanitarie sono escluse dal totale;
-  - scelte prese in esecuzione (spec §14): pensione ai superstiti contata fino al minore tra orizzonte di dipendenza ed età finale di chi muore, detrazione da lavoro non alzata dalla pensione, diritto dei figli guardato a fine anno, detrazione utilizzabile entro l'IRPEF lorda, tetto di 750 euro solo per il caso morte.
+
+  Scelte prese in esecuzione (spec §14), che non sono correzioni delle fonti:
+  - pensione ai superstiti contata fino al minore tra orizzonte di dipendenza ed età finale di chi muore;
+  - netto con un altro reddito: la pensione non alza la detrazione da lavoro;
+  - diritto dei figli guardato a fine anno;
+  - `detrazione_utilizzabile` entro l'IRPEF lorda, e premio netto su questa;
+  - premi oltre il tetto: entrano prima quelli con il tetto più basso e, a parità di tetto, i contratti di prima e dal 2025 in proporzione; la norma non fissa un ordine e un avviso lo dice;
+  - tetto di 750 euro solo per il caso morte;
+  - andamento `crescente poi decrescente` solo con un calo finale oltre il 5% del picco;
+  - `premio_detratto_dal_datore` in più rispetto a `premio_annuo`;
+  - `contributi_solo_dal_1996: true` con il senso di `importa-previdenza.py`: ci sono retribuzioni prima del 1996 e il montante conta solo i contributi successivi;
+  - spese oltre il tetto dei 75.000 euro: premi contati per ultimi, dopo gli altri oneri dichiarati, quindi la detrazione è quella marginale del premio; un avviso dà quella con i premi per primi;
+  - Gestione Separata: computo al 25%, con avviso sugli altri due casi.
 
 ## v0.14.0 (01/12/2026)
 

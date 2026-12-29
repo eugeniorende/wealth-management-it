@@ -6771,6 +6771,11 @@ def t_o4_documentazione():
     for atteso in ("Step 9", "fabbisogno-protezione.py", "${CLAUDE_SKILL_DIR}", "protezione.json", "legame", "a_carico", "bisogni",
                    "coperture", "references/fabbisogno-protezione.md", "mai un prodotto"):
         assert atteso in skill, atteso
+    step9 = skill.split("### Step 9")[1].split("\n## ")[0]
+    m = carica_modulo(FP)
+    for tupla in ("CHIAVI_DATI", "CHIAVI_A_CARICO", "CHIAVI_PERSONA", "CHIAVI_BISOGNI", "CHIAVI_DEBITO", "CHIAVI_COPERTURA"):
+        for chiave in getattr(m, tupla):
+            assert f"`{chiave}`" in step9 or f'"{chiave}"' in step9, f"Step 9: manca la chiave {chiave} ({tupla})"
     assert "superstiti-e-invalidita.md" in L("skills", "it-pianificazione", "SKILL.md")
     assert "polizze-rischio.md" in L("skills", "it-tax-optimization", "SKILL.md")
     cu = L("skills", "it-pianificazione-obiettivi", "references", "capitale-umano.md")

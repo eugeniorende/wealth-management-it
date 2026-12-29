@@ -1,6 +1,6 @@
 ---
 name: it-pianificazione-obiettivi
-description: "Pianificazione finanziaria per obiettivi (goals-based) per investitori privati italiani: più obiettivi (fondo di emergenza, casa, università dei figli, pensione integrativa, obiettivi liberi), ciascuno con orizzonte, importo e priorità, profilo di allocazione e piano di accumulo. Usa questa skill quando l'utente parla di pianificare gli investimenti, da dove iniziare, quanto mettere da parte al mese, fondo di emergenza, risparmiare per la casa o per i figli, asset allocation per obiettivo, orizzonte e rischio, «ho X € e non so come allocarli», PAC, bucket strategy, probabilità di raggiungere un obiettivo, Monte Carlo del piano, glide path, capitale umano (reddito da lavoro nella ricchezza totale, «sono un'azione o un'obbligazione?»). È il passo a monte di `it-rebalance`: definisce l'allocazione target che quella mantiene. Postura educativa e metodologica: mostra allocazioni-tipo come esempi, NON raccomanda titoli specifici, NON sceglie l'allocazione al posto dell'utente e NON è consulenza di investimento."
+description: "Pianificazione finanziaria per obiettivi (goals-based) per investitori privati italiani: più obiettivi (casa, figli, pensione integrativa, obiettivi liberi), ciascuno con orizzonte, importo e priorità, profilo di allocazione e piano di accumulo. Usa questa skill quando l'utente parla di pianificare gli investimenti, da dove iniziare, quanto mettere da parte al mese, fondo di emergenza, risparmiare per casa o figli, asset allocation per obiettivo, orizzonte e rischio, «ho X € e non so come allocarli», PAC, bucket strategy, probabilità di raggiungere un obiettivo, Monte Carlo del piano, glide path, capitale umano (reddito da lavoro nella ricchezza totale, «sono un'azione o un'obbligazione?»), fabbisogno di protezione («polizza vita», «se muoio», «se divento invalido»). È a monte di `it-rebalance`, che mantiene l'allocazione target. Postura educativa: mostra allocazioni-tipo come esempi, NON raccomanda titoli specifici, NON sceglie l'allocazione al posto dell'utente e NON è consulenza di investimento."
 metadata:
   version: "0.27"
 ---
@@ -264,7 +264,7 @@ python "${CLAUDE_SKILL_DIR}/assets/fabbisogno-protezione.py" --from cu.json --da
 
 Un secondo `--from inps.json` (il `--json` di `importa-previdenza.py`) porta montante, anzianità, RAL e `contributi_solo_dal_1996` della **persona 1**; dove c'è la stessa chiave prevale `--dati`. Un `cu.json` scritto da una versione precedente va rigenerato. Con `--json -` esce il solo JSON. Senza argomenti lo script gira sull'esempio, lo dichiara e non mostra le letture.
 
-**Lo schema di `protezione.json`.** Importi in euro di oggi; le chiavi che iniziano con `_` sono note libere, le altre non riconosciute sono ignorate con un avviso (un refuso vale zero).
+**Lo schema di `protezione.json`.** Importi in euro di oggi; le chiavi che iniziano con `_` sono note libere, le altre non riconosciute sono ignorate con un avviso (un refuso vale zero). Importi, età, anni e percentuali non possono essere negativi.
 
 Blocco `legame`: `"coniugi"` (anche unione civile) o `"conviventi"`. Obbligatorio se nel nucleo c'è un partner (due persone nella lente, o un `partner` a carico), altrimenti non va indicato. Al convivente la pensione ai superstiti non spetta.
 
@@ -307,7 +307,7 @@ Blocco `bisogni`, facoltativo: senza, la misura di controllo non si calcola.
 |---|---|---|
 | `spese_annue` | spese annue del nucleo | obbligatoria |
 | `quota_spese_persona` | quota delle spese che se ne va con chi muore, da 0 a 1 | 1 / (componenti + 1): con due adulti e un figlio 25% |
-| `debiti` | lista di `{"residuo": euro, "anni_residui": anni}`, ammortizzati in linea retta; un mutuo coperto da una polizza resta qui e la polizza va tra le `coperture` | nessuno |
+| `debiti` | lista di `{"residuo": euro, "anni_residui": anni}`, con `anni_residui` maggiore di zero, ammortizzati in linea retta; un mutuo coperto da una polizza resta qui e la polizza va tra le `coperture` | nessuno |
 | `spese_una_tantum` | spese da pagare una volta, alla morte o all'invalidità | 0 |
 
 Blocco `coperture`, le polizze che ci sono già, una voce per contratto:
@@ -322,12 +322,14 @@ Blocco `coperture`, le polizze che ci sono già, una voce per contratto:
 | `premio_annuo` | premio annuo pagato dal contraente, euro | 0 |
 | `premio_detratto_dal_datore` | premio già detratto in busta paga: è **in più** rispetto a `premio_annuo`, non compreso, e occupa il tetto per primo | 0 |
 | `quota_premio_rischio` | quota detraibile del premio, da 0 a 1 (polizze miste, invalidità coperta anche sotto il 5%) | 1 |
-| `invalidita_minima` | grado minimo di invalidità coperto, in percentuale; sotto 5 il premio non è ammesso | 5 |
+| `invalidita_minima` | grado minimo di invalidità coperto, in percentuale da 0 a 100; sotto 5 il premio non è ammesso | 5 |
 | `stipulata_dal_2025` | contratto stipulato dal 1/1/2025: il premio entra nel tetto alle spese | `false` |
 | `pagamento_tracciabile` | pagamento tracciabile: senza, niente detrazione | `true` |
 | `tutela_disabilita_grave` | contratto a tutela di persone con disabilità grave: tetto di 750 euro, solo per il caso morte | `false` |
 
-**Le convenzioni** si cambiano con `--set NOME=VALORE`: `QUOTA_CONSUMO_PROPRIO` (0,25), `ETA_AUTONOMIA` (26), `QUOTA_PATRIMONIO_DISPONIBILE` (1: tutto il portafoglio conta contro il fabbisogno), `SOGLIA_FABBISOGNO` (un anno di reddito netto), `ETA_FINE_A_CARICO` (90). Le altre costanti di `--help` sono norme: si cambiano solo per provare un valore diverso da quello di legge.
+**Le convenzioni** si cambiano con `--set NOME=VALORE`: `QUOTA_CONSUMO_PROPRIO` (0,25), `ETA_AUTONOMIA` (26), `QUOTA_PATRIMONIO_DISPONIBILE` (1: tutto il portafoglio conta contro il fabbisogno), `SOGLIA_FABBISOGNO` (un anno di reddito netto), `ETA_FINE_A_CARICO` (90).
+
+`--help` elenca anche delle **ipotesi**, che non sono norme e si cambiano allo stesso modo: `ADDIZIONALE_REGIONALE` (0,0173) e `ADDIZIONALE_COMUNALE` (0,005), addizionali IRPEF medie e indicative sulle pensioni, da sostituire con quelle della propria regione e del proprio comune; `PIL_REALE` (0,005), rendimento reale annuo del montante; `RIDUZIONE_COEFF_ANNUA` (0,007), riduzione relativa annua attesa dei coefficienti di trasformazione; `TOLLERANZA_ANDAMENTO` (0,05), risalita o discesa in quota del picco che non cambia l'andamento. Soglie, aliquote, tetti e massimali previdenziali e fiscali che restano in `--help` sono norme: si cambiano solo per provare un valore diverso da quello di legge. Il resto (elenchi di chiavi, testi, percorsi) è interno allo script e non si tocca.
 
 **Come leggere il risultato.**
 
