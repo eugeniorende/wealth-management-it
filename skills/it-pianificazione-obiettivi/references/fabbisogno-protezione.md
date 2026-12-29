@@ -149,7 +149,8 @@ python "${CLAUDE_SKILL_DIR}/assets/fabbisogno-protezione.py" --from cu.json --fr
 - `--from` legge il JSON della lente e, per la persona 1, quello di `importa-previdenza.py`; `--dati` prevale.
 - `--dati` porta `legame`, `a_carico`, `persone`, `bisogni` e `coperture`; `assets/esempio-protezione.json` è un esempio completo.
 - Senza argomenti gira sull'esempio, lo dichiara e non mostra le letture.
-- `--set NOME=VALORE` cambia le convenzioni della tabella sopra.
+- `--set NOME=VALORE` cambia le convenzioni scritte in maiuscolo nella tabella sopra: `QUOTA_CONSUMO_PROPRIO`, `ETA_AUTONOMIA`, `QUOTA_PATRIMONIO_DISPONIBILE`, `SOGLIA_FABBISOGNO`, `ETA_FINE_A_CARICO`. `--help` elenca anche le altre costanti: le norme si cambiano solo per provare un valore diverso da quello di legge.
+- Sono chiavi di `--dati`: `quota_spese_persona` (in `bisogni`), `consumo_proprio` (in `persone`, al posto di `QUOTA_CONSUMO_PROPRIO`) e `eta_fine` (in `a_carico`, al posto di `ETA_FINE_A_CARICO`). `R_F` e la crescita del reddito vengono dalla lente. L'ordine dei premi non è un parametro.
 
 **Il conto fiscale.** Per chi paga i premi il report dà la detrazione. Tre punti da sapere:
 

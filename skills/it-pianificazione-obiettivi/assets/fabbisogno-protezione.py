@@ -957,8 +957,9 @@ def conto_fiscale(k, n, coperture):
                                   "qui i premi dei contratti dal 2025 sono contati per ultimi, dopo altri_oneri_detraibili: "
                                   f"contati per primi la detrazione sarebbe {euro(primi, 2)}")
             if not altri:
-                avvisi.append("tetto alle spese calcolato con altri_oneri_detraibili a zero: con altre spese detraibili la "
-                              "detrazione può essere più bassa")
+                avvisi.append("tetto alle spese calcolato con altri_oneri_detraibili a zero: con altre spese che "
+                              "entrano nel tetto (non le sanitarie, gli investimenti in start-up e PMI innovative, i mutui "
+                              "e le rate fino al 2024) la detrazione può essere più bassa")
         if (limite is not None and riduzione and dal_2025_max - dal_2025_min > 0.005
                 and p.get("altri_oneri_detraibili", 0) + dal_2025_max > limite):
             avvisi.append("premi oltre il tetto con contratti di prima e dal 2025: la norma non fissa un ordine; qui entrano "

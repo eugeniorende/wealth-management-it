@@ -6514,6 +6514,7 @@ def t_o4_fisco():
     assert r["premio_dopo_tetto_spese"] == 530
     # soglie esatte: a 75.000 niente tetto alle spese, a 100.000 la base è ancora 14.000, a 120.000 e 200.000 nessuna riduzione
     nuovo = cop(530, stipulata_dal_2025=True)
+    assert any("start-up" in a and "sanitarie" in a for a in conto([nuovo], 80_000)["avvisi"])   # le spese fuori dal tetto
     assert conto([nuovo], 75_000, altri_oneri_detraibili=20_000)["premio_dopo_tetto_spese"] == 530
     assert conto([nuovo], 100_000, altri_oneri_detraibili=6_470)["premio_dopo_tetto_spese"] == 530
     assert round(conto([cop(530)], 120_000)["detrazione"], 2) == 100.70

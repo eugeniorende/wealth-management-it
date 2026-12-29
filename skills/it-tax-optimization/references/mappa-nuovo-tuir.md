@@ -72,6 +72,7 @@ Dal **1° gennaio 2027** si applicano i testi unici della riforma fiscale, che a
 | art. 11 c. 6-bis D.Lgs. 252/2005 (durata definita, prelievi, riscatto del residuo per decesso) | art. 258 c. 5 |
 | art. 11 c. 6-ter D.Lgs. 252/2005 (erogazione frazionata) | art. 258 c. 6 |
 | art. 14 c. 4 D.Lgs. 252/2005 (riscatto per invalidità o morte: 15%→9%) | art. 259 c. 1 |
+| art. 14 c. 5 D.Lgs. 252/2005 (riscatto per cause diverse: 23%) | art. 259 c. 2 |
 | art. 8 c. 4, 7, 7-quater; art. 11 c. 4 (requisiti RITA); art. 14 c. 6 D.Lgs. 252/2005 | invariati (restano nel D.Lgs. 252/2005) |
 
 ## Monitoraggio, versamenti, sanzioni

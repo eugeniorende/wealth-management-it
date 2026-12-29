@@ -23,9 +23,9 @@ Si chiama **di reversibilità** se chi muore era già in pensione, **indiretta**
 
 | Chi resta | Spetta | Fino a quando |
 |---|---|---|
-| Coniuge, o parte dell'unione civile (art. 1 c. 20 L. 76/2016) | sì | a vita; con un nuovo matrimonio cessa e si riceve una volta sola l'importo di due annualità |
-| Coniuge separato | sì | come sopra |
-| Coniuge divorziato | sì, se titolare dell'assegno di divorzio e non risposato | come sopra; se c'è anche un nuovo coniuge le quote le fissa il tribunale |
+| Coniuge, o parte dell'unione civile (art. 1 c. 20 L. 76/2016) | sì | a vita; con un nuovo matrimonio cessa e si riceve una volta sola l'importo di due annualità (art. 3 D.Lgs. Lgt. 39/1945) |
+| Coniuge separato | sì; con addebito della separazione, solo se il tribunale gli ha riconosciuto un assegno di mantenimento (circolare INPS 185/2015) | come sopra |
+| Coniuge divorziato | sì, se titolare dell'assegno di divorzio, non risposato e con il rapporto assicurativo di chi muore iniziato prima della sentenza (art. 9 L. 898/1970) | come sopra; se c'è anche un nuovo coniuge le quote le fissa il tribunale |
 | **Convivente di fatto** | **no** | il testo elenca il solo coniuge (Corte cost. 461/2000); la L. 76/2016 sulle convivenze non prevede questa pensione |
 | Figli minori | sì | 18 anni |
 | Figli studenti a carico che non lavorano | sì | 21 anni a scuola, 26 all'università entro la durata legale del corso |
@@ -39,7 +39,7 @@ Norma: art. 13 RDL 636/1939, sostituito dall'art. 22 L. 903/1965.
 
 ## Requisito contributivo
 
-Alla data della morte servono **15 anni** di assicurazione e contribuzione, oppure **5 anni, di cui almeno 3 nel quinquennio precedente** (circolare INPS 185/2015). Sotto questa soglia la pensione non spetta; può spettare un'indennità una tantum.
+Alla data della morte servono **15 anni** di assicurazione e contribuzione, oppure **5 anni, di cui almeno 3 nel quinquennio precedente** (circolare INPS 185/2015). Sotto questa soglia la pensione non spetta; può spettare un'indennità una tantum (nel sistema contributivo, art. 1 c. 20 L. 335/1995).
 
 ## Quanto spetta
 
@@ -55,7 +55,7 @@ La base è la pensione che sarebbe spettata a chi muore: montante contributivo p
 | Tre o più figli soli | 100% |
 | Genitori, fratelli e sorelle | 15% ciascuno |
 
-La quota si ricalcola quando un figlio perde il diritto. Norma: art. 22 L. 903/1965; per il figlio solo, art. 1 c. 41 L. 335/1995.
+Norma: art. 22 L. 903/1965; per il figlio solo, art. 1 c. 41 L. 335/1995.
 
 **Esempio.** Montante di €300.000, morte a 45 anni: pensione di base 300.000 × 4,153% = €12.459 lordi l'anno. Al coniuge solo vanno €7.475,40; con un figlio minore, in tutto €9.967,20.
 
@@ -94,7 +94,7 @@ Se per lo stesso evento c'è una rendita INAIL, la pensione INPS si paga solo pe
 
 ## Assegno ordinario di invalidità
 
-È un'altra prestazione: spetta quando la capacità di lavoro, in occupazioni adatte, è ridotta **a meno di un terzo** (art. 1 L. 222/1984), con lo stesso requisito contributivo. Dura tre anni, è rinnovabile e dopo tre riconoscimenti di fila è confermato automaticamente, salvo revisione. È compatibile con il lavoro, con riduzioni per reddito (Tabella G L. 335/1995), e **non** passa ai superstiti. Lo script non lo calcola: modella solo l'invalidità totale e permanente.
+È un'altra prestazione: spetta quando la capacità di lavoro, in occupazioni adatte, è ridotta **a meno di un terzo** (art. 1 L. 222/1984), con lo stesso requisito contributivo. Dura tre anni, è rinnovabile e dopo tre riconoscimenti di fila è confermato automaticamente, salvo revisione. È compatibile con il lavoro, con una riduzione del 25% se il reddito da lavoro supera 4 volte il trattamento minimo annuo e del 50% oltre 5 volte (art. 1 c. 42 e Tabella G L. 335/1995), e **non** passa ai superstiti. Lo script non lo calcola: modella solo l'invalidità totale e permanente.
 
 ## Gestione Separata
 
@@ -110,7 +110,7 @@ Con `gestione: separata` lo script usa il **25%**, e lo dice in un avviso: per u
 
 ## Fisco
 
-Le due pensioni sono redditi assimilati a pensione, imponibili IRPEF per chi le riceve: art. 49 c. 2 lett. a) TUIR (dal 2027 art. 51 c. 2 lett. a) D.Lgs. 117/2026). La quota di ciascun figlio è reddito del figlio.
+Le due pensioni sono redditi assimilati a pensione, imponibili IRPEF per chi le riceve: art. 49 c. 2 lett. a) TUIR (dal 2027 art. 51 c. 2 lett. a) D.Lgs. 117/2026). La quota di ciascun figlio è reddito del figlio, anche minore: non rientra nell'usufrutto legale dei genitori (istruzioni del 730/2026).
 
 ## Fondo pensione e TFR
 
@@ -134,10 +134,10 @@ Le due pensioni sono redditi assimilati a pensione, imponibili IRPEF per chi le 
 - **Casse professionali**: regole proprie per superstiti e inabilità; si leggono nel regolamento della cassa.
 - **INAIL**: rendite per infortunio sul lavoro e malattia professionale, anche ai superstiti (DPR 1124/1965).
 - **Invalidità civile**: prestazioni assistenziali, senza requisito contributivo, con limiti di reddito che dipendono dalla prestazione.
-- **Dipendenti pubblici**: la pensione di inabilità ha limiti propri (circolare INPS 140/2013).
+- **Dipendenti pubblici**: la pensione di inabilità non supera l'80% della base pensionabile, né il trattamento privilegiato se l'inabilità dipende da causa di servizio (circolare INPS 140/2013, § 4.2).
 
 ## Fonti e da verificare
 
-Fuori dal marcatore: gli importi INAIL e dell'invalidità civile non sono stati letti; i valori 2027 del trattamento minimo e delle soglie non erano pubblicati al 29/12/2026.
+Fuori dal marcatore: che la quota complessiva passi alla riga corrispondente della tabella quando un figlio perde il diritto è come lo script legge le aliquote, non una frase della norma; gli importi INAIL e dell'invalidità civile non sono stati letti; i valori 2027 del trattamento minimo e delle soglie non erano pubblicati al 29/12/2026.
 
-*Beneficiari, requisiti, quote, coefficiente dei 57 anni, cumulo e soglie 2026, maggiorazione, aliquote di computo, riscatto del fondo e TFR in caso di morte, letti su Normattiva, sulle circolari INPS 180/1996, 184/2015, 185/2015, 153/2025 e 8/2026 e sulle sentenze citate — Verificato: 2026-12.*
+*Beneficiari, requisiti, quote, coefficiente dei 57 anni, cumulo e soglie 2026, maggiorazione, aliquote di computo, riscatto del fondo e TFR in caso di morte, letti su Normattiva, sulle circolari INPS 180/1996, 140/2013, 184/2015, 185/2015, 153/2025 e 8/2026, sulle istruzioni del 730/2026 e sulle sentenze citate. Riga per riga, con gli indirizzi letti: `docs/sviluppo/revisioni/verifica-fonti-ondata-4.md` — Verificato: 2026-12.*

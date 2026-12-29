@@ -20,7 +20,7 @@ Le citazioni sono doppie, fino al 2026 e dal 1° gennaio 2027 (`mappa-nuovo-tuir
 
 ## Quali premi si detraggono
 
-Detrazione del **19%** (art. 15 c. 1 lett. f) TUIR; dal 2027 art. 14 c. 1 lett. o) D.Lgs. 117/2026) per i contratti dal 2001 che coprono:
+Detrazione del **19%** (art. 15 c. 1 lett. f) TUIR; dal 2027 art. 14 c. 1 lett. o) D.Lgs. 117/2026) per i contratti stipulati o rinnovati dal 2001 (istruzioni del 730/2026) che coprono:
 
 - il rischio di **morte**;
 - il rischio di **invalidità permanente non inferiore al 5%**, da qualsiasi causa;
@@ -30,10 +30,10 @@ Regole che tagliano fuori un premio, o una sua parte:
 
 - **Pagamento non tracciabile**: nessuna detrazione (art. 1 c. 679-680 L. 160/2019; dal 2027 art. 14 c. 2-3 D.Lgs. 117/2026).
 - **Polizza mista**, con una parte di risparmio: si detrae solo la quota di premio del rischio, che la polizza indica (art. 13 c. 2 D.Lgs. 47/2000).
-- **Invalidità coperta anche sotto il 5%**: si detrae solo la quota di premio dal 5% in su.
-- **Inabilità temporanea** (una diaria): il premio non si detrae.
+- **Invalidità coperta anche sotto il 5%**: si detrae solo la quota di premio dal 5% in su (guida 2026 dell'Agenzia delle Entrate).
+- **Invalidità temporanea**, anche totale: il premio non si detrae (stessa guida, che cita la circolare 29/E/2001).
 
-I contratti fino al 2000 seguono regole diverse (durata di almeno cinque anni, nessun prestito nel periodo minimo).
+I contratti stipulati o rinnovati fino al 2000 seguono regole diverse: vita e infortuni, durata di almeno cinque anni, nessun prestito nel periodo di durata minima (istruzioni del 730/2026).
 
 ## Chi detrae
 
@@ -87,7 +87,7 @@ tetto = importo base × coefficiente
 | oltre 100.000 | €8.000 | €4.000 | €5.600 | €6.800 | €8.000 |
 
 - **Dentro**: i premi dei contratti stipulati **dal 1° gennaio 2025**, con le altre spese detraibili (per i lavori in casa conta la rata dell'anno).
-- **Fuori**: i premi dei contratti stipulati **fino al 31 dicembre 2024**, le spese sanitarie, gli interessi dei mutui contratti fino al 2024, le rate di spese sostenute fino al 2024.
+- **Fuori** (art. 16-ter c. 4 e 5 TUIR; dal 2027 art. 18 c. 4 e 5 D.Lgs. 117/2026): i premi dei contratti stipulati **fino al 31 dicembre 2024**, le spese sanitarie, le somme investite in start-up e PMI innovative, gli interessi di mutui e prestiti agrari contratti fino al 2024, le rate di spese sostenute fino al 2024. La circolare AdE 6/E/2025 aggiunge le detrazioni forfetarie.
 
 **Se le spese superano il tetto, quali contare lo sceglie il contribuente** (circolare AdE 6/E/2025): può mettere per prime quelle con la detrazione più alta, come i lavori in casa al 50%. Il premio, al 19%, è allora tra gli ultimi, e può restare fuori del tutto. Lo script conta i premi **per ultimi**, nel posto che lasciano gli `altri_oneri_detraibili`: la detrazione che stampa è quanto il premio **aggiunge** a quella delle altre spese. È una convenzione, ed è la più prudente; un avviso dà anche la detrazione con i premi contati per primi. Tra spese al 19% l'ordine non cambia il totale: contare prima il premio toglie posto a un'altra.
 
@@ -113,7 +113,7 @@ Righi da **E8 a E10** del quadro E, con il codice che dipende dal rischio e dall
 | Morte, a tutela di persone con disabilità grave | 38 | 52 |
 | Non autosufficienza | 39 | 53 |
 
-La somma dei codici 36, 38, 51 e 52 non supera 750 euro; con 39 e 53 non supera 1.291,14. I premi che il datore ha già considerato sono nella Certificazione Unica, punti da 341 a 352, con gli stessi codici, e vanno compresi nell'importo. Servono la polizza, le quietanze e la prova del pagamento tracciabile.
+La somma dei codici 36, 38, 51 e 52 non supera 750 euro; con 39 e 53 non supera 1.291,14. I premi che il datore ha già considerato sono nella Certificazione Unica, punti da 341 a 352, con gli stessi codici, e vanno compresi nell'importo. Servono la polizza, le quietanze e la prova del pagamento tracciabile (guida 2026).
 
 ## All'incasso
 
@@ -137,7 +137,7 @@ Le chiavi del blocco `coperture` che cambiano il conto:
 | `stipulata_dal_2025` | la data del contratto decide se il premio entra nel tetto alle spese |
 | `tutela_disabilita_grave` | alza il tetto a 750 euro solo per il caso morte |
 
-Per il contribuente, `altri_oneri_detraibili` è la spesa dell'anno che entra nel tetto oltre 75.000 euro: **senza** spese sanitarie, mutui fino al 2024 e rate di spese fino al 2024.
+Per il contribuente, `altri_oneri_detraibili` è la spesa dell'anno che entra nel tetto oltre 75.000 euro: **senza** quelle elencate sopra come «fuori» (spese sanitarie, investimenti in start-up e PMI innovative, detrazioni forfetarie, mutui e prestiti fino al 2024, rate di spese fino al 2024).
 
 Due ordini che la norma non fissa e lo script sì: se i premi superano il tetto di 530, 750 o 1.291,14 euro entrano prima quelli con il tetto più basso, e a parità di tetto i contratti di prima e dal 2025 in proporzione. Un avviso lo dice quando un altro ordine cambierebbe il risultato.
 
@@ -149,4 +149,4 @@ Fuori dal marcatore:
 - **440 euro e contratti fino al 2024**: il testo non li esclude dal taglio; nessuna prassi trovata.
 - **Legge di bilancio 2027**: non pubblicata al 29/12/2026.
 
-*Rischi ammessi, tetti, contraente e assicurato, tracciabilità, riduzioni per reddito, tetto alle spese, codici e righi, trattamento all'incasso, con le norme dal 2027: Normattiva; istruzioni del 730/2026 e guida «Premi di assicurazione» 2026; circolari AdE 17/E/2006, 8/E/2016 e 6/E/2025 — Verificato: 2026-12.*
+*Rischi ammessi, tetti, contraente e assicurato, tracciabilità, riduzioni per reddito, tetto alle spese, codici e righi, trattamento all'incasso, con le norme dal 2027: Normattiva; istruzioni del 730/2026 e guida «Premi di assicurazione» 2026; circolari AdE 17/E/2006, 8/E/2016 e 6/E/2025. Riga per riga, con gli indirizzi letti: `docs/sviluppo/revisioni/verifica-fonti-ondata-4.md` — Verificato: 2026-12.*
