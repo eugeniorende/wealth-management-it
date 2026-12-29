@@ -344,6 +344,16 @@ def verifica_eta(persona, c, nome="persona", due=False):
                "chi è già in pensione mette netto_annuo e tfr_annuo a 0")
 
 
+def crescita_reale(persona):
+    """Crescita reale annua del reddito della persona; senza il dato, l'1%."""
+    return persona.get("crescita_reale", 0.01)
+
+
+def frazione_del_profilo(prof):
+    """Frazione lavorata attesa con il profilo (`frazione_lavorata` sui suoi tre parametri)."""
+    return frazione_lavorata(prof["p_u"], prof["durata_anni"], prof["sostituzione_naspi"])
+
+
 def vista_nucleo(dati, profilo, c):
     """La vista interna del nucleo, uguale per le due forme dell'ingresso: la lista delle persone (1 o 2), con
     per ciascuna il profilo effettivo, le età, la pensione, il fondo pensione e il TFR, più le costanti comuni
@@ -383,8 +393,8 @@ def bilancio(dati, profilo, c):
         eta = pers["eta"]
         anni_lavoro = max(int(p["eta_pensione"] - eta), 0)
         reddito0 = pers.get("netto_annuo", 0) + pers.get("tfr_annuo", 0) + pers.get("contributo_datore_fp", 0)
-        frazione = frazione_lavorata(prof["p_u"], prof["durata_anni"], prof["sostituzione_naspi"])
-        HC_i = valore_capitale_umano(reddito0, pers.get("crescita_reale", 0.01), anni_lavoro, R_F, prof["nu"], frazione)
+        frazione = frazione_del_profilo(prof)
+        HC_i = valore_capitale_umano(reddito0, crescita_reale(pers), anni_lavoro, R_F, prof["nu"], frazione)
         s_i = quota_azionaria_effettiva(prof["quota_azionaria_hc"], pers.get("quota_reddito_azioni_datore", 0))
         PP_i = valore_pensione(p["pensione_netta"], int(p["eta_pensione"] - eta), int(p["eta_fine"] - eta),
                                R_F, v["NU_PENSIONE"])
@@ -510,10 +520,10 @@ def proiezione(dati, profilo, c, quote_glide, n_sim, seed):
         tfr_annuo, contributo = pers.get("tfr_annuo", 0), pers.get("contributo_datore_fp", 0)
         persone.append({
             "eta0": pers["eta"], "ep": x["eta_pensione"], "ef": x["eta_fine"], "pensione": x["pensione_netta"],
-            "g": pers.get("crescita_reale", 0.01), "tfr_annuo": tfr_annuo, "contributo": contributo,
+            "g": crescita_reale(pers), "tfr_annuo": tfr_annuo, "contributo": contributo,
             "nel_fondo": bool(pers.get("tfr_nel_fondo", False)),
             "reddito0": pers.get("netto_annuo", 0) + tfr_annuo + contributo,
-            "frazione": frazione_lavorata(prof["p_u"], prof["durata_anni"], prof["sostituzione_naspi"]),
+            "frazione": frazione_del_profilo(prof),
             "s": quota_azionaria_effettiva(prof["quota_azionaria_hc"], pers.get("quota_reddito_azioni_datore", 0)),
             "nu": prof["nu"], "rho": prof["rho"], "sigma_h": prof["sigma_h"],
             "q_fondo": x["fondo"]["quota_azionaria"], "FP0": x["fondo"]["valore"], "TFR0": x["tfr"]})
@@ -1119,8 +1129,8 @@ def main():
             pers, prof = x["persona"], x["profilo"]
             return {"eta": pers["eta"], "eta_pensione": x["eta_pensione"], "eta_fine": x["eta_fine"],
                     "pensione_netta": x["pensione_netta"], "netto_annuo": pers.get("netto_annuo", 0),
-                    "crescita_reale": pers.get("crescita_reale", 0.01), "nu": prof["nu"],
-                    "frazione_lavorata": frazione_lavorata(prof["p_u"], prof["durata_anni"], prof["sostituzione_naspi"])}
+                    "crescita_reale": crescita_reale(pers), "nu": prof["nu"],
+                    "frazione_lavorata": frazione_del_profilo(prof)}
 
         def profilo_usato(x):
             return {**{k: val for k, val in x["profilo"].items() if k not in ("fonte", "natura")},

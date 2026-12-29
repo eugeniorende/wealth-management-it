@@ -18,7 +18,7 @@ debiti e spese una tantum al netto di redditi, pensioni e patrimonio) richiede i
 Per la morte redditi e pensione persi si contano solo finché qualcuno dipende da quel reddito.
 
 Il report dà, nell'ordine: perimetro del nucleo e dati mancanti; per persona ed evento il fabbisogno di oggi
-nelle due misure con la scomposizione; la tabella anno per anno (ogni cinque anni, il picco e l'ultimo); forma
+nelle due misure con la scomposizione; la tabella anno per anno (ogni cinque anni, il picco, l'esaurimento e l'ultimo); forma
 (picco, anno di esaurimento, andamento), scoperto rispetto alle coperture dichiarate e lettura in durata e forma,
 o i motivi per cui non è mostrata; sensibilità del picco alle ipotesi; per chi paga i premi il conto della
 detrazione IRPEF, nell'ordine di legge; una nota sul trattamento all'incasso. Senza dati previdenziali le
@@ -380,6 +380,11 @@ def nucleo(cu, dati):
             "partner_di": {i: partner_di(i) for i in range(len(persone))}}
 
 
+def anni_a_carico_figlio(figlio, eta_autonomia):
+    """Anni da oggi per cui il figlio dipende: fino a `eta_autonomia`, se inabile fino alla sua età finale."""
+    return (figlio["eta_fine"] if figlio["inabile"] else eta_autonomia) - figlio["eta"]
+
+
 def orizzonte_morte(i, n, c=None):
     """Anni da oggi fino a che qualcuno dipende dal reddito della persona i (il più lungo tra le persone che ne
     dipendono): il partner fino alla sua età finale, un figlio fino a ETA_AUTONOMIA (se inabile fino alla sua
@@ -392,7 +397,7 @@ def orizzonte_morte(i, n, c=None):
         anni.append(partner["eta_fine"] - partner["eta"])
     for a in n["a_carico"]:
         if a["tipo"] == "figlio":
-            anni.append((a["eta_fine"] if a["inabile"] else eta_autonomia) - a["eta"])
+            anni.append(anni_a_carico_figlio(a, eta_autonomia))
         elif a["tipo"] == "altro":
             anni.append((a["eta_fine"] if a["fino_a_eta"] is None else a["fino_a_eta"]) - a["eta"])
     return int(max(max(anni), 0)) if anni else None
@@ -417,10 +422,8 @@ def valore_da(flussi, t, tasso, fino_a=None):
 
 def patrimonio_disponibile(i, t, cu, quota):
     """Patrimonio all'anno t contro il fabbisogno: la quota del portafoglio del nucleo, più fondo pensione e TFR
-    della persona colpita; zero se la proiezione non arriva all'anno t."""
-    if t >= len(cu["proiezione"]):
-        return 0
-    riga = cu["proiezione"][t]
+    della persona colpita; oltre l'ultima riga della proiezione resta quello dell'ultima."""
+    riga = cu["proiezione"][min(t, len(cu["proiezione"]) - 1)]
     return quota * riga["portafoglio"] + riga["persone"][i]["fondo"] + riga["persone"][i]["tfr"]
 
 
@@ -518,7 +521,8 @@ def netto_pensione(lorda, altro_reddito=0.0):
     if altro_reddito > 0:
         # la pensione non alza la detrazione: il salto oltre 15.000 euro compensa il trattamento integrativo, qui assente
         detrazione = min(detrazione_lavoro(totale), detrazione_lavoro(altro_reddito))
-    return lorda - (imposta(totale, detrazione) - imposta(altro_reddito, detrazione_lavoro(altro_reddito)))
+    # mai sotto zero: vicino alla soglia d'imposta le addizionali sull'intero reddito possono superare la pensione
+    return max(0.0, lorda - (imposta(totale, detrazione) - imposta(altro_reddito, detrazione_lavoro(altro_reddito))))
 
 
 def dati_mancanti(p):
@@ -588,6 +592,13 @@ def prestazioni(i, evento, t, n, cu, c=None):
     else:
         flussi = [pensione_inabilita(i, t, n)[1]] * anni
     return valore_da([0, *flussi], 0, cu["costanti"]["R_F"] + cu["costanti"]["NU_PENSIONE"])
+
+
+def prestazioni_del_nucleo(n, cu, c):
+    """`prestazioni` per le serie di un nucleo: la funzione di (persona, evento, anno)."""
+    def valore(i, evento, t):
+        return prestazioni(i, evento, t, n, cu, c)
+    return valore
 
 
 def avvisi_prestazioni(n, c=None):
@@ -671,6 +682,21 @@ def debiti_residui(debiti, t):
     return sum(d["residuo"] * max(0, d["anni_residui"] - t) / d["anni_residui"] for d in debiti)
 
 
+def componenti_a_carico(n, c):
+    """Le persone a carico che oggi sono componenti del nucleo: un figlio già autonomo (e non inabile) non lo è."""
+    return [a for a in n["a_carico"] if a["tipo"] != "figlio" or a["inabile"] or a["eta"] < c["ETA_AUTONOMIA"]]
+
+
+def avvisi_bisogni(n, c, bisogni):
+    """La quota di spese per persona che, con un partner che resta, azzera le spese quando i figli escono. La quota di
+    default sta sempre sotto: succede solo con una quota dichiarata."""
+    figli = sum(a["tipo"] == "figlio" for a in componenti_a_carico(n, c))
+    if any(n["partner_di"].values()) and bisogni.get("quota_spese_persona", 0) * (1 + figli) >= 1:
+        return ["bisogni.quota_spese_persona × (1 + figli a carico) arriva al 100%: dopo la morte le spese si azzerano "
+                "quando i figli diventano autonomi, anche se resta il partner"]
+    return []
+
+
 def serie_bisogni(i, evento, n, cu, c, bisogni, prestazioni=None):
     """La misura di controllo, con le righe di `serie_reddito_perso`: spese del nucleo dopo l'evento, debiti
     residui e spese una tantum, al netto dei redditi e delle pensioni dell'altra persona della lente, delle
@@ -684,11 +710,10 @@ def serie_bisogni(i, evento, n, cu, c, bisogni, prestazioni=None):
     if morte and not orizzonte:
         return []
     r_f = cu["costanti"]["R_F"]
-    a_carico = [a for a in n["a_carico"] if a["tipo"] != "figlio" or a["inabile"] or a["eta"] < c["ETA_AUTONOMIA"]]
+    a_carico = componenti_a_carico(n, c)
     quota = bisogni.get("quota_spese_persona", 1 / (len(n["persone"]) + len(a_carico) + 1))
     # anni da oggi dopo i quali ciascun figlio è autonomo (se inabile, la sua età finale)
-    uscite = [(a["eta_fine"] if a["inabile"] else c["ETA_AUTONOMIA"]) - a["eta"]
-              for a in a_carico if a["tipo"] == "figlio"]
+    uscite = [anni_a_carico_figlio(a, c["ETA_AUTONOMIA"]) for a in a_carico if a["tipo"] == "figlio"]
     assistenza = 0 if morte else p.get("costi_assistenza_annui", 0)
     oggi = bisogni["spese_annue"]
     spese = [max(0, oggi - oggi * quota * (morte + sum(k > u for u in uscite))) + assistenza
@@ -816,8 +841,7 @@ def sensibilita(i, n, cu, c):
     evento = "morte" if orizzonte_morte(i, n, c) else "invalidita"
 
     def serie(n_, cu_, c_):
-        inps = lambda j, e, t: prestazioni(j, e, t, n_, cu_, c_)
-        return serie_reddito_perso(i, evento, n_, cu_, c_, inps)
+        return serie_reddito_perso(i, evento, n_, cu_, c_, prestazioni_del_nucleo(n_, cu_, c_))
 
     base = serie(n, cu, c)
     if not base:
@@ -825,7 +849,8 @@ def sensibilita(i, n, cu, c):
     picco_base = max(r["fabbisogno"] for r in base)
     quota = n["persone"][i].get("consumo_proprio", c["QUOTA_CONSUMO_PROPRIO"])
     varianti = []
-    for nome, passo in (("+10 punti", 0.10), ("−10 punti", -0.10)):
+    # la quota di consumo proprio non entra nell'invalidità: nessuna variante
+    for nome, passo in (("+10 punti", 0.10), ("−10 punti", -0.10)) if evento == "morte" else ():
         persone = list(n["persone"])
         persone[i] = {**persone[i], "consumo_proprio": min(1, max(0, quota + passo))}
         varianti.append(("QUOTA_CONSUMO_PROPRIO", nome, {**n, "persone": persone}, cu, c))
@@ -898,15 +923,31 @@ def premi_nel_tetto(k, coperture):
             ammesso = premio * x.get("quota_premio_rischio", 1)
             ammessi[tipo] += ammesso
             dal_2025[tipo] += ammesso if x.get("stipulata_dal_2025", False) else 0
-    piu_alto = max((j for j in range(3) if ammessi[j] or datore[j]), default=0)
+    # oltre il tetto del suo tipo il premio del datore non toglie posto agli altri tipi
+    datore_oltre = [tetti[j] for j in range(3) if datore[j] > tetti[j]]
+    datore = [min(d, tetto) for d, tetto in zip(datore, tetti)]
+    tipi = [j for j in range(3) if ammessi[j] or datore[j]]
+    piu_alto = max(tipi, default=0)
     dentro = riempi_tetti(ammessi, datore, tetti)
+    # quanto posto resta ai premi di ciascun tipo: conta il più stretto tra il suo tetto e quelli più alti
+    posto = [max(0, min(tetti[j] - sum(datore[:j + 1]) - sum(dentro[:j + 1]) for j in range(tipo, 3))) for tipo in range(3)]
     di_prima = [a - nuovi for a, nuovi in zip(ammessi, dal_2025)]
     return {"premi": premi, "premio_pagato": sum(x["premio"] for x in premi), "premio_ammesso": sum(ammessi),
             "premio_nel_tetto": sum(dentro),
             "nel_tetto_dal_2025": sum(d * nuovi / a for d, nuovi, a in zip(dentro, dal_2025, ammessi) if a),
             "dal_2025_min": sum(dentro) - sum(riempi_tetti(di_prima, datore, tetti)),
             "dal_2025_max": sum(riempi_tetti(dal_2025, datore, tetti)), "tetto": tetti[piu_alto],
-            "tetto_residuo": max(0, tetti[piu_alto] - sum(datore[:piu_alto + 1]) - sum(dentro[:piu_alto + 1]))}
+            "tetto_residuo": posto[piu_alto], "tipi": tipi, "posto": posto, "datore_oltre": datore_oltre}
+
+
+def vale_per(tipi, posto):
+    """Con premi di tipi diversi, a quali premi va il tetto residuo (quello del tetto più alto); «» con un tipo solo."""
+    if len(tipi) < 2:
+        return ""
+    nomi = ("ordinari", "per il rischio di morte a tutela di persone con disabilità grave", "per la non autosufficienza")
+    piu_alto = tipi[-1]
+    altri = ", ".join(f"{nomi[j]}: {euro(posto[j], 2)}" for j in tipi[:-1])
+    return f"; vale per i premi {nomi[piu_alto]} (di questo, resta ai premi {altri})"
 
 
 def tetto_spese(p):
@@ -927,6 +968,7 @@ def conto_fiscale(k, n, coperture):
     p = n["persone"][k]
     conto = premi_nel_tetto(k, coperture)
     tetto, dal_2025 = conto.pop("tetto"), conto.pop("nel_tetto_dal_2025")
+    tipi, posto, datore_oltre = conto.pop("tipi"), conto.pop("posto"), conto.pop("datore_oltre")
     dal_2025_min, dal_2025_max = conto.pop("dal_2025_min"), conto.pop("dal_2025_max")
     pagato, nel_tetto, reddito = conto["premio_pagato"], conto["premio_nel_tetto"], p.get("reddito_complessivo")
     proprie = [coperture[x["indice"]] for x in conto["premi"]]
@@ -934,6 +976,9 @@ def conto_fiscale(k, n, coperture):
     if any(x.get("tutela_disabilita_grave") and x["evento"] != "morte" for x in proprie):
         avvisi.append(f"il tetto di {euro(TETTO_DISABILITA_GRAVE)} vale per il solo rischio di morte: le altre coperture con "
                       "tutela_disabilita_grave seguono il tetto del loro evento")
+    for massimo in datore_oltre:
+        avvisi.append(f"premio_detratto_dal_datore oltre il tetto di {euro(massimo, 2)}: per il posto residuo è contato "
+                      "fino al tetto")
     if any(x["evento"] == "non_autosufficienza" for x in proprie):
         avvisi.append("non autosufficienza: il premio è contato supponendo che l'impresa non possa recedere dal contratto, "
                       "condizione della detrazione")
@@ -958,8 +1003,8 @@ def conto_fiscale(k, n, coperture):
                                   f"contati per primi la detrazione sarebbe {euro(primi, 2)}")
             if not altri:
                 avvisi.append("tetto alle spese calcolato con altri_oneri_detraibili a zero: con altre spese che "
-                              "entrano nel tetto (non le sanitarie, gli investimenti in start-up e PMI innovative, i mutui "
-                              "e le rate fino al 2024) la detrazione può essere più bassa")
+                              "entrano nel tetto (non le sanitarie, gli investimenti in start-up e PMI innovative, le "
+                              "detrazioni forfetarie, i mutui e le rate fino al 2024) la detrazione può essere più bassa")
         if (limite is not None and riduzione and dal_2025_max - dal_2025_min > 0.005
                 and p.get("altri_oneri_detraibili", 0) + dal_2025_max > limite):
             avvisi.append("premi oltre il tetto con contratti di prima e dal 2025: la norma non fissa un ordine; qui entrano "
@@ -984,11 +1029,13 @@ def conto_fiscale(k, n, coperture):
         if incrociati:
             letture.append(f"{euro(incrociati, 2)} di premio sono su una polizza con contraente e assicurato diversi: la "
                            "detrazione spetta se coincidono o se l'altro è un familiare fiscalmente a carico")
-        letture.append(f"tetto residuo della persona {k + 1}: {euro(conto['tetto_residuo'], 2)} su {euro(tetto, 2)}")
+        letture.append(f"tetto residuo della persona {k + 1}: {euro(conto['tetto_residuo'], 2)} su {euro(tetto, 2)}"
+                       + vale_per(tipi, posto))
         if len(n["persone"]) == 2:
             altro = premi_nel_tetto(1 - k, coperture)
             letture.append(f"il tetto è per ciascun contribuente: tetto residuo della persona {2 - k}: "
-                           f"{euro(altro['tetto_residuo'], 2)} su {euro(altro['tetto'], 2)}")
+                           f"{euro(altro['tetto_residuo'], 2)} su {euro(altro['tetto'], 2)}"
+                           + vale_per(altro["tipi"], altro["posto"]))
         if limite is not None and dal_2025:
             letture.append(f"{euro(dal_2025, 2)} di premio vengono da contratti stipulati dal 2025: con un reddito oltre "
                            f"{euro(SOGLIA_TETTO_SPESE)} entrano nel tetto alle spese, qui {euro(limite, 2)}")
@@ -1067,14 +1114,15 @@ def stampa_perimetro(n, orizzonti):
             print(f"   persona {i + 1}: dipendenza dal reddito per {_anni(anni)} da oggi (caso di morte)")
 
 
-def scomposizione_reddito_perso(riga, coperto):
-    """Da dove viene il fabbisogno di oggi, e quanto ne coprono le coperture dichiarate."""
-    return (f"perso {euro(riga['perso'])} − INPS {euro(riga['prestazioni'])} − patrimonio {euro(riga['patrimonio'])} "
+def scomposizione_reddito_perso(riga, coperto, assistenza=""):
+    """Da dove viene il fabbisogno di oggi, e quanto ne coprono le coperture dichiarate. `assistenza` è « e
+    assistenza» quando i costi di assistenza sono dentro il primo addendo."""
+    return (f"perso{assistenza} {euro(riga['perso'])} − INPS {euro(riga['prestazioni'])} − patrimonio {euro(riga['patrimonio'])} "
             f"= {euro(riga['fabbisogno_segno'])}; coperture dichiarate {euro(coperto)}")
 
 
-def scomposizione_bisogni(riga, coperto):
-    return (f"spese {euro(riga['spese'])} + debiti {euro(riga['debiti'])} + una tantum {euro(riga['una_tantum'])} "
+def scomposizione_bisogni(riga, coperto, assistenza=""):
+    return (f"spese{assistenza} {euro(riga['spese'])} + debiti {euro(riga['debiti'])} + una tantum {euro(riga['una_tantum'])} "
             f"− redditi di chi resta {euro(riga['redditi_di_chi_resta'])} − INPS {euro(riga['prestazioni'])} "
             f"− patrimonio {euro(riga['patrimonio'])} = {euro(riga['fabbisogno_segno'])}; "
             f"coperture dichiarate {euro(coperto)}")
@@ -1094,7 +1142,8 @@ def stampa_fabbisogni(serie, n, coperture, misura="FABBISOGNO (reddito perso", s
         print(f"   {nome_caso(i, evento)}: fabbisogno oggi {euro(righe[0]['fabbisogno'])}, "
               f"picco {euro(picco['fabbisogno'])} ({quando})"
               + (", al lordo delle prestazioni INPS" if senza[i] and not all(senza) else ""))
-        print(f"      {scomposizione(righe[0], capitale_coperto(i, evento, 0, coperture))}")
+        assiste = evento == "invalidita" and n["persone"][i].get("costi_assistenza_annui", 0) > 0
+        print(f"      {scomposizione(righe[0], capitale_coperto(i, evento, 0, coperture), ' e assistenza' if assiste else '')}")
 
 
 def stampa_confronto(perso, bisogni):
@@ -1120,8 +1169,8 @@ def calcola_forme(serie, n, orizzonti, coperture, dati_esempio):
 
 
 def stampa_tabella(serie, forme, controllo, coperture):
-    """Il fabbisogno anno per anno: ogni cinque anni, più l'anno del picco e l'ultimo. Coperto e scoperto sono
-    quelli della misura del reddito perso."""
+    """Il fabbisogno anno per anno: ogni cinque anni, più gli anni del picco e dell'esaurimento e l'ultimo. Coperto
+    e scoperto sono quelli della misura del reddito perso."""
     print("\nANNO PER ANNO (fabbisogno del reddito perso; coperto e scoperto riferiti a questa misura)")
     for j, ((i, evento, righe), (_, _, f, _, _)) in enumerate(zip(serie, forme)):
         if not righe:
@@ -1129,7 +1178,8 @@ def stampa_tabella(serie, forme, controllo, coperture):
         print(f"   {nome_caso(i, evento)}")
         print(f"      {'Anni':>4}{'Età':>6}{'Fabbisogno':>14}" + (f"{'Bisogni':>14}" if controllo else "")
               + f"{'Coperto':>14}{'Scoperto':>14}")
-        for t in sorted({*range(0, len(righe), 5), f["anno_picco"], len(righe) - 1}):
+        anni = {*range(0, len(righe), 5), f["anno_picco"], f["esaurimento"], len(righe) - 1}
+        for t in sorted(anni - {None}):
             r = righe[t]
             bisogni = f"{euro(controllo[j][2][t]['fabbisogno']):>14}" if controllo else ""
             print(f"      {t:>4}{r['eta']:>6}{euro(r['fabbisogno']):>14}{bisogni}"
@@ -1148,7 +1198,8 @@ def stampa_forme(forme, titolo, con_lettura=True):
             continue
         fine = ("fino alla pensione" if f["esaurimento"] is None else
                 f"si esaurisce a {f['eta_esaurimento']} anni")
-        print(f"   {nome}: picco a {f['eta_picco']} anni, {fine}, andamento {f['andamento']}")
+        andamento = "all'incirca costante" if f["costante"] else f["andamento"]
+        print(f"   {nome}: picco a {f['eta_picco']} anni, {fine}, andamento {andamento}")
         primo = f["primo_anno_scoperto"]
         if primo is None:
             print("      nessuno scoperto con le coperture dichiarate")
@@ -1170,9 +1221,6 @@ def stampa_sensibilita(tabelle):
             continue
         print(f"   {nome_caso(i, righe[0]['evento'])}")
         for r in righe:
-            # la quota di consumo proprio non entra nell'invalidità: la sua riga a zero non dice nulla
-            if r["parametro"] == "QUOTA_CONSUMO_PROPRIO" and r["evento"] == "invalidita" and not r["delta"]:
-                continue
             segno = "+" if r["delta"] > 0 else ""
             print(f"      {r['parametro']} {r['variante']}: picco {euro(r['picco'])} ({segno}{euro(r['delta'])})")
 
@@ -1270,9 +1318,11 @@ def main():
     n = nucleo(cu, unisci_previdenza(dati, previdenza))
     c = {k: globals()[k] for k in ("QUOTA_CONSUMO_PROPRIO", "QUOTA_PATRIMONIO_DISPONIBILE", "ETA_AUTONOMIA")}
     avvisi += avvisi_prestazioni(n, c)
+    if "bisogni" in dati:
+        avvisi += avvisi_bisogni(n, c, dati["bisogni"])
     orizzonti = [orizzonte_morte(i, n, c) for i in range(len(n["persone"]))]
     dati_esempio = esempio or bool(cu.get("dati_esempio"))
-    inps = lambda i, evento, t: prestazioni(i, evento, t, n, cu, c)
+    inps = prestazioni_del_nucleo(n, cu, c)
     serie = [(i, evento, serie_reddito_perso(i, evento, n, cu, c, inps))
              for i in range(len(n["persone"])) for evento in ("morte", "invalidita")
              if evento == "invalidita" or orizzonti[i]]

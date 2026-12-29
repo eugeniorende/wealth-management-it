@@ -86,7 +86,7 @@ Per ogni strumento del plugin, i test che lo esercitano (contati dal runner: que
 | `it-pianificazione/assets/netto-pensione.py` | 52: O2 cruscotto ×4; O2 volatilità; O4 coerenza; O4 inabilità; O4 reference; T12 --json previdenziali … |
 | `it-pianificazione/assets/ponte-pensione.py` | 41: O2 cruscotto ×4; O4 reference; T12 --json previdenziali; T14 postura e fonti; T15 capitale umano; T16 look-through … |
 | `it-pianificazione/assets/proiezione-inps.py` | 49: O2 cruscotto ×4; O2 volatilità; O4 coerenza; O4 reference; T12 rami avanzati; T13 riscatto della laurea … |
-| `it-pianificazione/assets/proiezione-pensione.xlsx` | 34: Excel previdenziali; O2 nucleo ×3; O4 fisco ×2; O4 inabilità; O4 protezione ×12; O4 superstiti … |
+| `it-pianificazione/assets/proiezione-pensione.xlsx` | 35: Excel previdenziali; O2 nucleo ×3; O4 fisco ×2; O4 inabilità; O4 lente; O4 protezione ×12 … |
 | `it-pianificazione/assets/rendimenti-storici.csv` | 7: obiettivi ×2; pensione; ponte-pensione; serie storica ×2; sincronia |
 | `it-pianificazione/assets/riscatto-laurea.py` | 38: O2 cruscotto ×4; O4 reference; T13 riscatto della laurea ×3; T14 skill; T15 capitale umano; T16 look-through … |
 | `it-pianificazione-autonomi/assets/proiezione-pensione-autonomi.xlsx` | 7: Excel previdenziali; T12 Excel; coerenza tra skill; proiezione-pensione-autonomi.xlsx ×4 |

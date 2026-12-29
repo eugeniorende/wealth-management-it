@@ -43,7 +43,7 @@ Alla data della morte servono **15 anni** di assicurazione e contribuzione, oppu
 
 ## Quanto spetta
 
-La base è la pensione che sarebbe spettata a chi muore: montante contributivo per coefficiente di trasformazione alla sua età. Sotto i **57 anni** si usa il coefficiente dei 57 anni (art. 1 c. 14 L. 335/1995), 4,153% nel biennio 2027-2028. Non c'è nessuna maggiorazione per gli anni di lavoro mancanti: per questo la pensione indiretta di chi muore giovane è bassa. Nel sistema contributivo non c'è nemmeno l'integrazione al minimo (art. 1 c. 16 L. 335/1995).
+La base è la pensione che sarebbe spettata a chi muore: montante contributivo per coefficiente di trasformazione alla sua età. Sotto i **57 anni** si usa il coefficiente dei 57 anni (art. 1 c. 14 L. 335/1995), 4,153% nel biennio 2027-2028: è il valore di `COEFF_VIGENTI` in `it-pianificazione/assets/proiezione-inps.py`, che lo prende dal decreto direttoriale Min. Lavoro-MEF del 16/10/2026 (verificato lì). Non c'è nessuna maggiorazione per gli anni di lavoro mancanti: per questo la pensione indiretta di chi muore giovane è bassa. Nel sistema contributivo non c'è nemmeno l'integrazione al minimo (art. 1 c. 16 L. 335/1995).
 
 | Superstiti | Quota della pensione |
 |---|---|
@@ -114,7 +114,7 @@ Le due pensioni sono redditi assimilati a pensione, imponibili IRPEF per chi le 
 
 ## Fondo pensione e TFR
 
-- **Fondo pensione, morte**: la posizione è riscattata dagli eredi o dalle persone designate (art. 14 c. 3 D.Lgs. 252/2005). In un fondo collettivo, se non c'è nessuno dei due, resta al fondo. Il convivente può essere designato.
+- **Fondo pensione, morte**: la posizione è riscattata dagli eredi o dalle persone designate (art. 14 c. 3 D.Lgs. 252/2005). Che cosa succeda senza eredi né designati, e la designazione del convivente, sono tra le cose da verificare in fondo alla pagina.
 - **Fondo pensione, invalidità**: riscatto totale se la capacità di lavoro scende sotto un terzo (art. 14 c. 2 lett. c).
 - **Imposta sul riscatto**, in entrambi i casi: 15%, che scende di 0,30 punti l'anno oltre il quindicesimo di partecipazione, fino al 9%, al netto delle somme già tassate (art. 14 c. 4 D.Lgs. 252/2005; dal 2027 art. 259 c. 1 D.Lgs. 117/2026).
 - **TFR in azienda, morte**: va al coniuge, ai figli e, se a carico, ai parenti entro il terzo grado e agli affini entro il secondo (art. 2122 c.c.). Il convivente non è in questo elenco.
@@ -138,6 +138,6 @@ Le due pensioni sono redditi assimilati a pensione, imponibili IRPEF per chi le 
 
 ## Fonti e da verificare
 
-Fuori dal marcatore: che la quota complessiva passi alla riga corrispondente della tabella quando un figlio perde il diritto è come lo script legge le aliquote, non una frase della norma; gli importi INAIL e dell'invalidità civile non sono stati letti; i valori 2027 del trattamento minimo e delle soglie non erano pubblicati al 29/12/2026.
+Fuori dal marcatore: che la quota complessiva passi alla riga corrispondente della tabella quando un figlio perde il diritto è come lo script legge le aliquote, non una frase della norma; gli importi INAIL e dell'invalidità civile non sono stati letti; i valori 2027 del trattamento minimo e delle soglie non erano pubblicati al 29/12/2026. Da verificare, sul fondo pensione: che in un fondo collettivo, senza eredi né designati, la posizione resti al fondo, e che il convivente possa essere designato.
 
 *Beneficiari, requisiti, quote, coefficiente dei 57 anni, cumulo e soglie 2026, maggiorazione, aliquote di computo, riscatto del fondo e TFR in caso di morte, letti su Normattiva, sulle circolari INPS 180/1996, 140/2013, 184/2015, 185/2015, 153/2025 e 8/2026, sulle istruzioni del 730/2026 e sulle sentenze citate. Riga per riga, con gli indirizzi letti: `docs/sviluppo/revisioni/verifica-fonti-ondata-4.md` — Verificato: 2026-12.*
