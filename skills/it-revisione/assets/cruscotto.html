@@ -85,6 +85,7 @@ section {
 }
 section h2 { font-size: 18px; margin: 0 0 4px; font-weight: 650; }
 .nota { color: var(--testo-2); font-size: 14px; margin: 0 0 14px; }
+#sez-protezione .indicatori + .nota, #sez-protezione .tabella + .nota { margin-top: 10px; }
 h3 { font-size: 15px; margin: 18px 0 6px; font-weight: 600; }
 .indicatori { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
 .tile { border: 1px solid var(--bordo); border-radius: 10px; padding: 12px 14px; }
@@ -588,7 +589,8 @@ footer .fonti { color: var(--muto); }
   }
 
   var SEZIONI_CONFRONTO = [["indicatori", "In sintesi"], ["allocazione", "Allocazione"], ["glide_path", "Glide path"], ["pensione", "Pensione"],
-                           ["capitale_umano", "Capitale umano"], ["fiscalita", "Fiscalità"], ["look_through", "Look-through"]];
+                           ["capitale_umano", "Capitale umano"], ["protezione", "Protezione"], ["fiscalita", "Fiscalità"],
+                           ["look_through", "Look-through"]];
 
   function sezioneConfronto(c) {
     if (!c) return null;
@@ -612,6 +614,9 @@ footer .fonti { color: var(--muto); }
     });
     if (c.nucleo_cambiato) {     // un confronto della 0.13.0 non ha il campo: falso
       s.appendChild(el("p", { class: "nota", testo: "Capitale umano: non confrontato, perché tra le due revisioni è cambiato il numero dei redditi del nucleo." }));
+    }
+    if (c.protezione_cambiata) {
+      s.appendChild(el("p", { class: "nota", testo: "Protezione: non confrontata, perché tra le due revisioni è cambiato il perimetro (legame, persone a carico, numero delle persone o prestazioni INPS)." }));
     }
     var presenti = c.obiettivi.filter(function (o) { return o.stato === "presente"; });
     if (presenti.length) {
@@ -924,6 +929,87 @@ footer .fonti { color: var(--muto); }
     return s;
   }
 
+  // ─── protezione: il fabbisogno calcolato da fabbisogno-protezione.py, senza ricalcoli ───
+  function durata(e) {
+    return e.eta_esaurimento === null ? "fino alla pensione" : "si esaurisce verso i " + anni(e.eta_esaurimento) + " anni";
+  }
+  // Un evento (morte o invalidità) di una persona: valori di oggi e di picco, durata, gate e curve per età.
+  function riquadroEvento(s, titolo, e) {
+    s.appendChild(el("h3", { testo: titolo }));
+    var tile = function (nome, valore, sotto) {
+      return el("div", { class: "tile" }, el("div", { class: "etichetta", testo: nome }), el("div", { class: "valore", testo: valore }),
+                el("div", { class: "fonte", testo: frasi([IND.trim(), sotto], " · ") }));
+    };
+    var due = e.oggi_bisogni !== null, bisogni = due ? tile("Fabbisogno oggi, bisogni di chi resta", euro(e.oggi_bisogni)) : null;
+    if (!(e.picco > 0)) {
+      // picco, età di esaurimento e curva sono della sola misura del reddito perso: quella dei bisogni resta
+      s.appendChild(el("p", { class: "nota", testo: "Con la misura del reddito perso non c'è fabbisogno in nessun anno." }));
+      if (due) s.appendChild(el("div", { class: "indicatori" }, bisogni));
+    } else {
+      s.appendChild(el("div", { class: "indicatori" },
+        tile("Fabbisogno oggi" + (due ? ", reddito perso" : ""), euro(e.oggi)), bisogni,
+        tile("Picco", euro(e.picco), "a " + anni(e.eta_picco) + " anni")));
+    }
+    var andamento = e.costante ? "all'incirca costante" : S(e.andamento);
+    // a gate aperto la frase è la lettura: durata e forma, mai importi
+    if (e.gate_aperto) {
+      s.appendChild(el("p", { class: "nota", testo: "Lettura: il fabbisogno " + (e.eta_esaurimento === null ? "dura " : "") + durata(e) +
+        ", andamento " + andamento + ". È la lettura di una stima, non è consulenza." }));
+    } else {
+      s.appendChild(el("p", { class: "nota", testo: frasi([
+        e.picco > 0 ? "Il fabbisogno " + (e.eta_esaurimento === null ? "dura " : "") + durata(e) + ", andamento " + andamento + "." : "",
+        "Lettura non mostrata: " + e.motivi_gate.join(", ") + "."], " ") }));
+    }
+    if (!(e.picco > 0)) return;
+    var col = function (k) { return e.serie.map(function (r) { return r[k]; }); };
+    s.appendChild(linee({ x: col("eta"), fmtX: function (x) { return anni(x); }, fmtY: euro, margineSx: 72, altezza: 190,
+      etichetta: titolo + ": fabbisogno e capitale coperto per età",
+      serie: [{ nome: "Fabbisogno", valori: col("fabbisogno"), colore: colore(0) },
+              { nome: "Capitale coperto", valori: col("coperto"), colore: colore(1) }] }));
+  }
+
+  function sezioneProtezione(p) {
+    if (!p) return null;
+    var n = p.n_a_carico, altro = p.persone.length === 2 ? "nessun'altra persona a carico" : "nessuna persona a carico";
+    var s = sezione("protezione", "Protezione", "Il capitale che mancherebbe in caso di morte o di invalidità, anno per anno, contro quello " +
+      "già coperto. In ascissa l'età della persona." + (ANON ? " Importi in indice." : ""));
+    s.appendChild(el("p", { class: "nota", testo: frasi([p.legame ? "Legame: " + p.legame : "",
+      n === 0 ? altro : ok(n) ? n + (n === 1 ? " persona a carico" : " persone a carico") : "",
+      p.prestazioni_inps ? "" : "al lordo delle prestazioni INPS", p.dati_esempio ? "dati d'esempio" : ""], " · ") }));
+    p.persone.forEach(function (x) {
+      var nome = "Persona " + x.persona + " (" + anni(x.eta) + " anni)";
+      [["morte", "in caso di morte"], ["invalidita", "in caso di invalidità"]].forEach(function (ev) {
+        var titolo = nome + " · " + ev[1];
+        if (x[ev[0]]) return riquadroEvento(s, titolo, x[ev[0]]);
+        s.appendChild(el("h3", { testo: titolo }));
+        // senza serie: chi lavora ha comunque l'invalidità, quindi manca solo chi dipende dal reddito
+        s.appendChild(el("p", { class: "nota", testo: ev[0] === "morte" && x.invalidita ?
+          "Nessun grafico: nessuna persona dipende da questo reddito." : "Nessun grafico: già in pensione." }));
+      });
+    });
+    var paganti = (p.fisco || []).filter(function (c) { return c.premio_pagato > 0; });
+    if (paganti.length) {
+      var cella = function (v) { return v === null ? "—" : euro(v); };
+      s.appendChild(el("h3", { testo: "Detrazione dei premi" }));
+      s.appendChild(tabella(["Contribuente", "Premio pagato", "Nel tetto", "Detrazione", "Premio netto", "Tetto residuo", "Premi non ammessi"],
+        paganti.map(function (c) {
+          var ridotta = ok(c.detrazione_utilizzabile) && ok(c.detrazione) && c.detrazione_utilizzabile < c.detrazione;
+          return ["Persona " + c.persona, cella(c.premio_pagato), cella(c.premio_nel_tetto),
+                  cella(c.detrazione) + (ridotta ? " (utilizzabile " + euro(c.detrazione_utilizzabile) + ")" : ""),
+                  cella(c.premio_netto), cella(c.tetto_residuo), nf0.format(c.n_premi_non_ammessi)];
+        }), [false, true, true, true, true, true, true], true));
+      if (paganti.some(function (c) { return c.detrazione === null; })) {
+        s.appendChild(el("p", { class: "nota", testo: "«—»: manca il reddito complessivo, la detrazione non è calcolata." }));
+      }
+    }
+    if (p.avvisi_omessi > 0) {
+      s.appendChild(el("p", { class: "nota", testo: (p.avvisi_omessi === 1 ? "Lo script ha stampato 1 avviso: è" :
+        "Lo script ha stampato " + p.avvisi_omessi + " avvisi: sono") + " nel suo resoconto a terminale, non in questa pagina." }));
+    }
+    s.appendChild(el("p", { class: "nota", testo: p.disclaimer }));
+    return s;
+  }
+
   function sezioneFiscalita(f) {
     if (!f) return null;
     var s = sezione("fiscalita", "Fiscalità",
@@ -1011,6 +1097,7 @@ footer .fonti { color: var(--muto); }
       ["glide_path", "Glide path", function () { return sezioneGlide(B.glide_path); }],
       ["pensione", "Pensione", function () { return sezionePensione(B.pensione); }],
       ["capitale_umano", "Capitale umano", function () { return sezioneCapitaleUmano(B.capitale_umano); }],
+      ["protezione", "Protezione", function () { return sezioneProtezione(B.protezione); }],
       ["fiscalita", "Fiscalità", function () { return sezioneFiscalita(B.fiscalita); }],
       ["ribilanciamento", "Ribilanciamento", function () { return sezioneRibilanciamento(B.ribilanciamento); }]
     ].map(prova).filter(function (x) { return x; });

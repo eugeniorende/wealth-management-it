@@ -1,8 +1,8 @@
 ---
 name: it-pianificazione-obiettivi
-description: "Pianificazione finanziaria per obiettivi (goals-based) per investitori privati italiani: più obiettivi (fondo di emergenza, casa, università dei figli, pensione integrativa, obiettivi liberi), ciascuno con orizzonte, importo e priorità, profilo di allocazione e piano di accumulo. Usa questa skill quando l'utente parla di pianificare gli investimenti, da dove iniziare, quanto mettere da parte al mese, fondo di emergenza, risparmiare per la casa o per i figli, asset allocation per obiettivo, orizzonte e rischio, «ho X € e non so come allocarli», PAC, bucket strategy, probabilità di raggiungere un obiettivo, Monte Carlo del piano, glide path, capitale umano (reddito da lavoro nella ricchezza totale, «sono un'azione o un'obbligazione?»). È il passo a monte di `it-rebalance`: definisce l'allocazione target che quella mantiene. Postura educativa e metodologica: mostra allocazioni-tipo come esempi, NON raccomanda titoli specifici, NON sceglie l'allocazione al posto dell'utente e NON è consulenza di investimento."
+description: "Pianificazione finanziaria per obiettivi (goals-based) per investitori privati italiani: più obiettivi (casa, figli, pensione integrativa, obiettivi liberi), ciascuno con orizzonte, importo e priorità, profilo di allocazione e piano di accumulo. Usa questa skill quando l'utente parla di pianificare gli investimenti, da dove iniziare, quanto mettere da parte al mese, fondo di emergenza, risparmiare per casa o figli, asset allocation per obiettivo, orizzonte e rischio, «ho X € e non so come allocarli», PAC, bucket strategy, probabilità di raggiungere un obiettivo, Monte Carlo del piano, glide path, capitale umano (reddito da lavoro nella ricchezza totale, «sono un'azione o un'obbligazione?»), fabbisogno di protezione («polizza vita», «se muoio», «se divento invalido»). È a monte di `it-rebalance`, che mantiene l'allocazione target. Postura educativa: mostra allocazioni-tipo come esempi, NON raccomanda titoli specifici, NON sceglie l'allocazione al posto dell'utente e NON è consulenza di investimento."
 metadata:
-  version: "0.26"
+  version: "0.27"
 ---
 
 # it-pianificazione-obiettivi
@@ -37,6 +37,7 @@ Per le scelte concrete di portafoglio e per una valutazione personalizzata, la s
 **Cosa NON fa:**
 - ❌ Non sceglie l'asset allocation al posto dell'utente (no robo-advisory)
 - ❌ Non raccomanda strumenti finanziari specifici
+- ❌ Non consiglia polizze: il fabbisogno di protezione (Step 9) è una stima, senza prodotti, compagnie o premi
 - ❌ Non gestisce il ribilanciamento nel tempo (quello è `it-rebalance`)
 - ❌ Non fa la pianificazione pensionistica dettagliata (quella è `it-pianificazione`: il fondo pensione è un veicolo dedicato con fiscalità propria)
 - ❌ Non fa previsioni puntuali: il Monte Carlo (`assets/montecarlo-obiettivi.py`) dà probabilità e distribuzioni sotto ipotesi dichiarate, non garanzie
@@ -250,6 +251,96 @@ python "${CLAUDE_SKILL_DIR}/assets/look-through-portafoglio.py" --composizione c
 
 Le posizioni sono il `--json` di `importa-estratto-broker.py` (it-tax-optimization; un file per broker, la stessa posizione su due broker si somma) oppure il `--dati` del capitale umano; il confronto con il CSV avviene per **ISIN** e poi per nome, quindi con l'estratto del broker si importa ogni ETF con `--isin` (alias di `--strumento`). Si riportano i pesi **con la copertura accanto** (la quota del controvalore che ha quella dimensione), i titoli come **minimo** della concentrazione (sono i primi di ogni ETF) e le posizioni senza composizione per nome: per quelle si importa il file dell'emittente, o si compilano a mano le righe (una singola azione o un BTP: il paese, il titolo). Il look-through legge e riporta, non cambia i target; `it-revisione` lo riprende nel passo 3 e il cruscotto lo disegna. Per le classi di azioni **con copertura del cambio** («EUR Hedged») le valute dei titoli non sono l'esposizione: si importa con `--copertura CHIAVE=VALUTA`, che scrive una sola valuta al 100% (l'importatore avvisa quando il file sembra coperto e l'opzione manca, ma per gli emittenti il cui file non porta il nome del fondo non può farlo: **prima di importare guarda il nome di ogni posizione nell'estratto del broker, e la pagina del fondo nel dubbio, per «Hedged», «EUR Hedged», «con copertura»**, e per quelle passa `--copertura CHIAVE=VALUTA` con la valuta verso cui la classe è coperta: EUR per «EUR Hedged», USD per «USD Hedged»). Il report dice anche quanto del portafoglio è in euro (`quota_euro`, sulla parte coperta dalle valute). Dettagli in `references/composizione-etf.md`, «Classi con copertura del cambio» e «Il look-through del portafoglio».
 
+### Step 9 (facoltativo): il fabbisogno di protezione
+
+Se domani un reddito si ferma per sempre, quanto manca a chi ne dipende? Lo step stima, per ciascun reddito del nucleo, il fabbisogno in caso di **morte** e di **invalidità totale e permanente**, anno per anno, e il conto della detrazione dei premi delle coperture che ci sono già. Parte dalla lente dello Step 8. Metodo, parametri e limiti in `references/fabbisogno-protezione.md`; le norme in `it-pianificazione/references/superstiti-e-invalidita.md` e `it-tax-optimization/references/polizze-rischio.md`.
+
+**Dove lavorare.** Come in «Dove lavorare» qui sopra: `cu.json`, `protezione.json` (compilato dall'utente, con `assets/esempio-protezione.json` come modello) e `protezione-esito.json` stanno nella cartella di lavoro, mai nel plugin.
+
+```
+python "${CLAUDE_SKILL_DIR}/assets/capitale-umano.py" --dati capitale-umano.json --json cu.json
+python "${CLAUDE_SKILL_DIR}/assets/fabbisogno-protezione.py" --from cu.json --dati protezione.json --json protezione-esito.json
+```
+
+Un secondo `--from inps.json` (il `--json` di `importa-previdenza.py`) porta montante, anzianità, RAL e `contributi_solo_dal_1996` della **persona 1**; dove c'è la stessa chiave prevale `--dati`. Un `cu.json` scritto da una versione precedente va rigenerato. Con `--json -` esce il solo JSON. Senza argomenti lo script gira sull'esempio, lo dichiara e non mostra le letture.
+
+**Lo schema di `protezione.json`.** Importi in euro di oggi; le chiavi che iniziano con `_` sono note libere, le altre non riconosciute sono ignorate con un avviso (un refuso vale zero). Importi, età, anni e percentuali non possono essere negativi.
+
+Blocco `legame`: `"coniugi"` (anche unione civile) o `"conviventi"`. Obbligatorio se nel nucleo c'è un partner (due persone nella lente, o un `partner` a carico), altrimenti non va indicato. Al convivente la pensione ai superstiti non spetta.
+
+Blocco `a_carico`, la lista di chi dipende dai redditi:
+
+| Chiave | Significato | Default |
+|---|---|---|
+| `tipo` | `partner` (solo con una persona nella lente), `figlio`, `altro` | obbligatoria |
+| `eta` | anni di oggi | obbligatoria |
+| `eta_fine` | età fino a cui si conta chi è a carico | `ETA_FINE_A_CARICO`, 90 |
+| `studi` | `scuola`, `universita`, `nessuno`: decide fino a quando il figlio ha la pensione ai superstiti (21, 26, 18 anni) | `nessuno` |
+| `inabile` | `true` o `false`: se inabile dipende fino a `eta_fine` | `false` |
+| `fino_a_eta` | per `altro`: l'età a cui smette di dipendere | `eta_fine` |
+| `reddito_imponibile` | per `partner`: il suo reddito imponibile IRPEF annuo | 0 |
+
+Un figlio che ha già l'età dell'autonomia (26 anni) e non è inabile non serve elencarlo.
+
+Blocco `persone`, una voce per ciascuna persona della lente e **nello stesso ordine**:
+
+| Chiave | Significato | Default |
+|---|---|---|
+| `consumo_proprio` | quota del proprio reddito che la persona consuma per sé, da 0 a 1 | `QUOTA_CONSUMO_PROPRIO`, 0,25 |
+| `montante_contributivo` | montante dall'estratto contributivo, euro | assente: prestazioni INPS a zero |
+| `anzianita_contributiva` | anni di contributi (servono almeno 5) | assente: prestazioni INPS a zero |
+| `ral` | retribuzione lorda annua, euro | assente: prestazioni INPS a zero |
+| `gestione` | `fpld` (dipendenti, computo al 33%) o `separata` | `fpld` |
+| `contributi_solo_dal_1996` | ha il senso di `importa-previdenza.py`: `true` se l'estratto ha retribuzioni **prima** del 1996 e il montante conta solo i contributi successivi (chi lavora dal 1992: `true`; chi ha iniziato nel 2003: `false`). Con `true` le prestazioni sono sottostimate, con un avviso | `false` |
+| `reddito_imponibile` | reddito imponibile IRPEF annuo: serve quando è la persona che resta (imposta e riduzione per cumulo sulla pensione ai superstiti) | 0, con un avviso |
+| `reddito_complessivo` | reddito complessivo annuo, al netto dell'abitazione principale: serve al conto della detrazione | assente: detrazione non calcolata |
+| `figli_a_carico` | numero intero di figli fiscalmente a carico, per il tetto alle spese oltre 75.000 euro | 0 |
+| `figlio_con_disabilita` | `true` se un figlio a carico ha una disabilità: coefficiente 1 nel tetto alle spese | `false` |
+| `altri_oneri_detraibili` | solo le spese dell'anno che **contano nel tetto** oltre 75.000 euro: senza spese sanitarie, investimenti in start-up e PMI innovative, detrazioni forfetarie, mutui e prestiti fino al 2024, rate di spese fino al 2024 (vedi `polizze-rischio.md`) | 0 |
+| `costi_assistenza_annui` | costi annui di assistenza in caso di invalidità | 0, con un avviso |
+
+`gestione: separata` usa il 25%, il computo dei professionisti con partita IVA: per i collaboratori senza altra copertura è il 33% (prestazioni sottostimate), per chi ha un'altra copertura o una pensione il 24%.
+
+Blocco `bisogni`, facoltativo: senza, la misura di controllo non si calcola.
+
+| Chiave | Significato | Default |
+|---|---|---|
+| `spese_annue` | spese annue del nucleo | obbligatoria |
+| `quota_spese_persona` | quota delle spese che se ne va con chi muore, da 0 a 1 | 1 / (componenti + 1): con due adulti e un figlio 25% |
+| `debiti` | lista di `{"residuo": euro, "anni_residui": anni}`, con `anni_residui` maggiore di zero, ammortizzati in linea retta; un mutuo coperto da una polizza resta qui e la polizza va tra le `coperture` | nessuno |
+| `spese_una_tantum` | spese da pagare una volta, alla morte o all'invalidità | 0 |
+
+Blocco `coperture`, le polizze che ci sono già, una voce per contratto:
+
+| Chiave | Significato | Default |
+|---|---|---|
+| `evento` | `morte`, `invalidita`, `morte_e_invalidita`, `non_autosufficienza` (quest'ultima conta solo per il fisco) | obbligatoria |
+| `capitale` | capitale pagato, euro | obbligatoria |
+| `anni_residui` | anni di copertura rimasti, maggiore di zero | a vita intera |
+| `assicurato` | `1`, `2` o `"familiare_a_carico"` | obbligatoria |
+| `contraente` | `1` o `2`, chi paga e detrae | l'assicurato; obbligatoria se l'assicurato è un familiare a carico e c'è un premio |
+| `premio_annuo` | premio annuo pagato dal contraente, euro | 0 |
+| `premio_detratto_dal_datore` | premio già detratto in busta paga: è **in più** rispetto a `premio_annuo`, non compreso, e occupa il tetto per primo | 0 |
+| `quota_premio_rischio` | quota detraibile del premio, da 0 a 1 (polizze miste, invalidità coperta anche sotto il 5%) | 1 |
+| `invalidita_minima` | grado minimo di invalidità coperto, in percentuale da 0 a 100; sotto 5 il premio non è ammesso | 5 |
+| `stipulata_dal_2025` | contratto stipulato dal 1/1/2025: il premio entra nel tetto alle spese | `false` |
+| `pagamento_tracciabile` | pagamento tracciabile: senza, niente detrazione | `true` |
+| `tutela_disabilita_grave` | contratto a tutela di persone con disabilità grave: tetto di 750 euro, solo per il caso morte | `false` |
+
+**Le convenzioni** si cambiano con `--set NOME=VALORE`: `QUOTA_CONSUMO_PROPRIO` (0,25), `ETA_AUTONOMIA` (26), `QUOTA_PATRIMONIO_DISPONIBILE` (1: tutto il portafoglio conta contro il fabbisogno), `SOGLIA_FABBISOGNO` (un anno di reddito netto), `ETA_FINE_A_CARICO` (90).
+
+`--help` elenca anche delle **ipotesi**, che non sono norme e si cambiano allo stesso modo: `ADDIZIONALE_REGIONALE` (0,0173) e `ADDIZIONALE_COMUNALE` (0,005), addizionali IRPEF medie e indicative sulle pensioni, da sostituire con quelle della propria regione e del proprio comune; `PIL_REALE` (0,005), rendimento reale annuo del montante; `RIDUZIONE_COEFF_ANNUA` (0,007), riduzione relativa annua attesa dei coefficienti di trasformazione; `TOLLERANZA_ANDAMENTO` (0,05), risalita o discesa in quota del picco che non cambia l'andamento. Soglie, aliquote, tetti, massimali, età, requisiti e importi di legge previdenziali e fiscali che restano in `--help` sono norme: si cambiano solo per provare un valore diverso da quello di legge. Il resto (elenchi di chiavi, testi, percorsi) è interno allo script e non si tocca.
+
+**Come leggere il risultato.**
+
+- **Prima gli avvisi** in testa: dicono che cosa manca. Senza i dati previdenziali il fabbisogno è al lordo delle prestazioni INPS.
+- **Le due misure** rispondono a due domande diverse. Il *reddito perso* chiede quanto serve per conservare il tenore di vita costruito su quel reddito, risparmio compreso; i *bisogni di chi resta* quanto serve per pagare le spese dichiarate. Possono differire molto: il nucleo spende molto meno di quanto guadagna o chi resta ha un buon reddito (perso più alto), oppure ci sono debiti, spese una tantum o spese che oggi si reggono anche sul patrimonio (bisogni più alti). Si presentano entrambe: non si fa la media e non si sceglie la più alta. Oltre il 30% di differenza conviene ricontrollare `spese_annue`.
+- **Il gate**: la frase su durata e forma esce solo se è aperto. I motivi che lo chiudono sono dati d'esempio, nessuna persona a carico (per la morte), fabbisogno sotto la soglia. Con il gate chiuso non sostituire la frase con una tua.
+- **Il fisco**: `detrazione` è quella teorica, `detrazione_utilizzabile` non supera l'IRPEF lorda, e il premio al netto si calcola su quest'ultima. Nel tetto alle spese oltre 75.000 euro i premi sono contati **per ultimi**: la detrazione è quanto il premio aggiunge alle altre.
+- **La sensibilità** dice quanto il picco dipende dalle ipotesi: se si dimezza cambiando una sola voce, il numero singolo vale poco.
+
+**La regola della risposta.** Riporta le grandezze con le loro ipotesi, **mai un prodotto, una compagnia, un premio stimato**. Non trasformare i numeri in una raccomandazione di stipulare, cambiare, tenere o disdire una polizza, né in un capitale da assicurare: nemmeno se l'utente lo chiede, e in quel caso si rinvia a un consulente abilitato. In fondo va il disclaimer dello script: strumento educativo, non è consulenza finanziaria, assicurativa o fiscale.
+
 ## Strumento operativo: il pianificatore Excel
 
 La skill include un template Excel editabile, `assets/pianificatore-obiettivi.xlsx`, complemento operativo del report. Va offerto quando l'utente vuole uno strumento riutilizzabile in cui inserire i propri obiettivi e vedere il piano aggiornarsi.
@@ -390,11 +481,14 @@ Workflow tipico end-to-end: l'utente parte da qui per definire obiettivi e alloc
 - `assets/decumulo-obiettivi.py` — simulazione del decumulo: probabilità di successo, sensibilità sul tasso di prelievo, dimostrazione del rischio di sequenza, confronto con/senza buffer, lente USA vs scenario globale (de-rating) (richiede numpy; usa rendimenti-storici.csv)
 - `references/mercati-e-correlazione.md` — le due correzioni di onestà al Monte Carlo: la **non-USA-centricità** (l'azionario mondiale rende ~5,2% reale vs gli USA eccezionali, fonte DMS; de-rating e calibrazione globale) e la **correlazione sistemica** tra obiettivi (un crollo li colpisce insieme; l'indipendenza sottostima il rischio che saltino tutti nello stesso scenario)
 - `references/capitale-umano.md` — il capitale umano nella ricchezza totale: modello (Ibbotson, Milevsky, Chen e Zhu 2007), quota azionaria per profilo di lavoro, NASpI, le cinque diagnosi, esempio svolto, limiti e bibliografia verificata
+- `references/fabbisogno-protezione.md` — il fabbisogno in caso di morte e di invalidità totale: le due misure (reddito perso e bisogni di chi resta) e come leggerle, chi dipende dal reddito, forma e scoperto, parametri con la loro natura (convenzione, norma, stima), limiti
 - `references/composizione-etf.md` — l'importatore della composizione degli ETF: dove si scarica il file delle posizioni per emittente, colonne riconosciute, esclusioni (liquidità, derivati, righe non classificate), stato dei layout verificati, limiti e licenza
 - `assets/capitale-umano.py` — la lente del capitale umano: bilancio patrimoniale totale, esposizione azionaria del portafoglio contro quella della ricchezza totale (con la riga di equivalenza), proiezione con fascia Monte Carlo, sovrapposizione settoriale, sensibilità; non modifica i target (richiede numpy)
 - `assets/profili-capitale-umano.csv` — i sei profili di lavoro (quota azionaria del capitale umano, premio ν, correlazione e volatilità del reddito, probabilità di perdere il lavoro, NASpI), con la fonte e la natura di ogni valore
 - `assets/esempio-capitale-umano.json` — dati d'esempio di `capitale-umano.py` (sviluppatore di 35 anni nel privato), da copiare nella cartella di lavoro e compilare
 - `assets/esempio-capitale-umano-nucleo.json` — lo stesso per un nucleo di due redditi (`persone`), con persone di fantasia
+- `assets/fabbisogno-protezione.py` — il fabbisogno di protezione del nucleo (Step 9): dal JSON di `capitale-umano.py`, per ciascun reddito, morte e invalidità in due misure, forma nel tempo, scoperto rispetto alle coperture, sensibilità e detrazione dei premi
+- `assets/esempio-protezione.json` — dati d'esempio di fantasia di `fabbisogno-protezione.py`
 - `assets/esempio-composizione.csv` — composizione settoriale d'esempio (pesi illustrativi) per `capitale-umano.py --composizione`
 - `assets/importa-composizione-etf.py` — importatore della composizione degli ETF: dal file delle posizioni dell'emittente (iShares, Xtrackers, Vanguard, Amundi, SPDR; CSV o XLSX, in italiano, inglese, tedesco o francese) a `composizione.csv` per settore GICS, paese, valuta di negoziazione e primi titoli (con il loro ISIN, in una quinta colonna `isin`), con l'ISIN dello strumento come chiave (`--isin`); `--copertura CHIAVE=VALUTA` per le classi con copertura del cambio; richiede openpyxl per gli XLSX
 - `assets/look-through-portafoglio.py` — il look-through del portafoglio: settori, regioni (derivate dai paesi), paesi, valute (con la quota in euro) e primi titoli (uniti per ISIN o per nome) aggregati su tutte le posizioni (dal `--json` dell'importatore dei broker o dal `--dati` del capitale umano), pesati per controvalore, con la copertura e le posizioni senza composizione; `--json` per `it-revisione` e per il cruscotto

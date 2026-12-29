@@ -344,6 +344,16 @@ def verifica_eta(persona, c, nome="persona", due=False):
                "chi è già in pensione mette netto_annuo e tfr_annuo a 0")
 
 
+def crescita_reale(persona):
+    """Crescita reale annua del reddito della persona; senza il dato, l'1%."""
+    return persona.get("crescita_reale", 0.01)
+
+
+def frazione_del_profilo(prof):
+    """Frazione lavorata attesa con il profilo (`frazione_lavorata` sui suoi tre parametri)."""
+    return frazione_lavorata(prof["p_u"], prof["durata_anni"], prof["sostituzione_naspi"])
+
+
 def vista_nucleo(dati, profilo, c):
     """La vista interna del nucleo, uguale per le due forme dell'ingresso: la lista delle persone (1 o 2), con
     per ciascuna il profilo effettivo, le età, la pensione, il fondo pensione e il TFR, più le costanti comuni
@@ -383,8 +393,8 @@ def bilancio(dati, profilo, c):
         eta = pers["eta"]
         anni_lavoro = max(int(p["eta_pensione"] - eta), 0)
         reddito0 = pers.get("netto_annuo", 0) + pers.get("tfr_annuo", 0) + pers.get("contributo_datore_fp", 0)
-        frazione = frazione_lavorata(prof["p_u"], prof["durata_anni"], prof["sostituzione_naspi"])
-        HC_i = valore_capitale_umano(reddito0, pers.get("crescita_reale", 0.01), anni_lavoro, R_F, prof["nu"], frazione)
+        frazione = frazione_del_profilo(prof)
+        HC_i = valore_capitale_umano(reddito0, crescita_reale(pers), anni_lavoro, R_F, prof["nu"], frazione)
         s_i = quota_azionaria_effettiva(prof["quota_azionaria_hc"], pers.get("quota_reddito_azioni_datore", 0))
         PP_i = valore_pensione(p["pensione_netta"], int(p["eta_pensione"] - eta), int(p["eta_fine"] - eta),
                                R_F, v["NU_PENSIONE"])
@@ -497,7 +507,9 @@ def proiezione(dati, profilo, c, quote_glide, n_sim, seed):
     portafoglio in proporzione ai redditi ancora in corso, il suo contributo del datore nel suo fondo e il suo
     TFR nel suo contenitore TFR, o nel fondo con tfr_nel_fondo: quello che esce dal capitale umano entra nel
     patrimonio. L'anno 0 è la fotografia di oggi e coincide con la diagnosi 2. Le righe hanno l'età della
-    persona 1 (`eta`) e, con due persone, quella della persona 2 (`eta_2`).
+    persona 1 (`eta`) e, con due persone, quella della persona 2 (`eta_2`), e in `persone` i numeri di ciascuna:
+    HC, PP, fondo, TFR e `reddito`, il flusso di quell'anno che il capitale umano sconta (zero nell'anno 0 e dalla
+    pensione).
     Monte Carlo: la persona 1 usa il generatore del seme; la parte propria dello shock della persona 2 viene
     da un secondo generatore (seme + 1), con correlazione `correlazione_propria` con quella della persona 1."""
     v = vista_nucleo(dati, profilo, c)
@@ -508,10 +520,10 @@ def proiezione(dati, profilo, c, quote_glide, n_sim, seed):
         tfr_annuo, contributo = pers.get("tfr_annuo", 0), pers.get("contributo_datore_fp", 0)
         persone.append({
             "eta0": pers["eta"], "ep": x["eta_pensione"], "ef": x["eta_fine"], "pensione": x["pensione_netta"],
-            "g": pers.get("crescita_reale", 0.01), "tfr_annuo": tfr_annuo, "contributo": contributo,
+            "g": crescita_reale(pers), "tfr_annuo": tfr_annuo, "contributo": contributo,
             "nel_fondo": bool(pers.get("tfr_nel_fondo", False)),
             "reddito0": pers.get("netto_annuo", 0) + tfr_annuo + contributo,
-            "frazione": frazione_lavorata(prof["p_u"], prof["durata_anni"], prof["sostituzione_naspi"]),
+            "frazione": frazione_del_profilo(prof),
             "s": quota_azionaria_effettiva(prof["quota_azionaria_hc"], pers.get("quota_reddito_azioni_datore", 0)),
             "nu": prof["nu"], "rho": prof["rho"], "sigma_h": prof["sigma_h"],
             "q_fondo": x["fondo"]["quota_azionaria"], "FP0": x["fondo"]["valore"], "TFR0": x["tfr"]})
@@ -549,13 +561,14 @@ def proiezione(dati, profilo, c, quote_glide, n_sim, seed):
     righe, sorpasso, sorpasso_2, sopra_prima = [], None, None, None
     for t in range(anni):
         eta = [x["eta0"] + t for x in persone]
-        HC_i, HC_sim_i, PP = [], [], 0.0
+        HC_i, HC_sim_i, PP_i, PP = [], [], [], 0.0
         for x, e, hs in zip(persone, eta, h_sim):
             anni_lavoro = max(int(x["ep"] - e), 0)
             fattore_hc = valore_capitale_umano(1.0, x["g"], anni_lavoro, R_F, x["nu"], x["frazione"])
             HC_i.append(x["reddito0"] * (1 + x["g"]) ** t * fattore_hc if anni_lavoro > 0 else 0.0)
             HC_sim_i.append(hs * fattore_hc if anni_lavoro > 0 else np.zeros(n_sim))
-            PP += valore_pensione(x["pensione"], int(x["ep"] - e), int(x["ef"] - e), R_F, NU_P)
+            PP_i.append(valore_pensione(x["pensione"], int(x["ep"] - e), int(x["ef"] - e), R_F, NU_P))
+            PP += PP_i[-1]
         HC = sum(HC_i)
         q = quota(t)
         F = P + sum(FP) + sum(TFR)
@@ -573,6 +586,12 @@ def proiezione(dati, profilo, c, quote_glide, n_sim, seed):
                      "quota_hc": float(HC / W), "esposizione": float(esposizione),
                      "p10": float(np.percentile(esp_sim, 10)), "p50": float(np.percentile(esp_sim, 50)),
                      "p90": float(np.percentile(esp_sim, 90))})
+        riga["persone"] = [
+            # all'anno 0 il capitale umano è quello del bilancio, senza la differenza di arrotondamento del fattore
+            {"HC": float(b0["persone"][i]["HC"] if t == 0 else HC_i[i]), "PP": float(PP_i[i]),
+             "reddito": float(x["reddito0"] * (1 + x["g"]) ** t * x["frazione"])
+                        if 1 <= t <= int(x["ep"] - x["eta0"]) else 0.0,
+             "fondo": FP[i], "tfr": TFR[i]} for i, x in enumerate(persone)]
         righe.append(riga)
         sopra = F > HC
         if sopra_prima is False and sopra and sorpasso is None:
@@ -1105,6 +1124,14 @@ def main():
     if args.json:
         origini = origine if isinstance(origine, list) else [origine]
 
+        def ingressi(x):
+            """I dati della persona con cui un altro script ricostruisce i suoi flussi."""
+            pers, prof = x["persona"], x["profilo"]
+            return {"eta": pers["eta"], "eta_pensione": x["eta_pensione"], "eta_fine": x["eta_fine"],
+                    "pensione_netta": x["pensione_netta"], "netto_annuo": pers.get("netto_annuo", 0),
+                    "crescita_reale": crescita_reale(pers), "nu": prof["nu"],
+                    "frazione_lavorata": frazione_del_profilo(prof)}
+
         def profilo_usato(x):
             return {**{k: val for k, val in x["profilo"].items() if k not in ("fonte", "natura")},
                     "eta_pensione": x["eta_pensione"], "pensione_netta": x["pensione_netta"],
@@ -1124,9 +1151,11 @@ def main():
             # vero senza --dati: il JSON può circolare da solo, e il cruscotto anonimo rifiuta gli importi d'esempio
             "dati_esempio": esempio,
             "n_persone": b["n_persone"],
-            "persone": [{**voce, "profilo_usato": profilo_usato(x)} for voce, x in zip(b["persone"], v["persone"])],
+            "persone": [{**voce, **ingressi(x), "profilo_usato": profilo_usato(x)}
+                        for voce, x in zip(b["persone"], v["persone"])],
             "settori": settori,
             "eta_sorpasso_2": p["eta_sorpasso_2"],
+            "costanti": {"R_F": c["R_F"], "NU_PENSIONE": c["NU_PENSIONE"]},
         })
 
 

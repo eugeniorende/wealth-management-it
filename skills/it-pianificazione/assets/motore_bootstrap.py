@@ -274,7 +274,7 @@ def applica_override(spazio, argv=None, flusso=None):
     Mantiene il pattern "costanti in testa allo script" aggiungendo la via non
     distruttiva e riproducibile:
         python script.py --set N_SIM=2000 --set MODELLO=bootstrap [altri argomenti]
-    - NOME deve già esistere nello script (protegge dai refusi)
+    - NOME deve già esistere nello script (protegge dai refusi) e non iniziare con «_»: quelli sono fissi
     - VALORE è interpretato con ast.literal_eval (numeri, liste, None, True/False);
       se non interpretabile resta stringa (comodo per MODELLO=bootstrap), ma una
       costante numerica non accetta una stringa (RAL_ATTUALE=abc → ERRORE, rc 1)
@@ -299,7 +299,7 @@ def applica_override(spazio, argv=None, flusso=None):
             continue
         nome, sep, val = espr.partition("=")
         nome = nome.strip()
-        if not sep or nome not in spazio:
+        if not sep or nome.startswith("_") or nome not in spazio:
             raise SystemExit(f"ERRORE: --set: costante sconosciuta o malformata '{espr}' "
                              f"(i nomi validi sono le costanti in testa allo script)")
         try:

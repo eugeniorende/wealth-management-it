@@ -12,6 +12,7 @@ regressione di un bug reale), non l'output cosmetico. La suite protegge i
 refactor: se passa, la meccanica di calcolo non è cambiata.
 """
 
+import contextlib
 import copy
 import csv
 import glob
@@ -4539,13 +4540,14 @@ _NORME_2027 = re.compile(
     r"|" + _ART + r"\s?6[78]\b[^;\n()]{0,15}?\bc-(?:bis|ter|quater|quinquies|sexies)\b|\((?i:art)\.\s?44\)"
     r"|D\.\s?Lgs\.\s?461/(?:19)?97|L\.\s?77/1983|26-quinquies|DL 167/1990|D\.\s?Lgs\.\s?472/(?:19)?97"
     r"|D\.\s?Lgs\.\s?74/2000|L\.\s?228/2012|DPR 642/(?:19)?72|" + _ART + r"\s?19\b[^;\n]{0,20}?DL 201/2011|D\.\s?Lgs\.\s?346/(?:19)?90"
-    r"|" + _ART + r"\s?(?:17|11 c\.\s?(?:6|4-ter|4-quater|4-quinquies))\b[^;\n()]{0,40}?D\.\s?Lgs\.\s?252/2005"
+    r"|" + _ART + r"\s?(?:17|14 c\.\s?[45]|11 c\.\s?(?:6|4-ter|4-quater|4-quinquies))\b[^;\n()]{0,40}?D\.\s?Lgs\.\s?252/2005"
     r"|" + _ART + r"\s?27\b[^;\n()]{0,30}?DPR 600/(?:19)?73"
     r"|L\.\s?232/2016,?\s?c\.\s?(?:153 e )?158\b|\bc\.\s?158\b[^;\n]{0,10}L\.\s?232/2016"
     r"|L\.\s?190/2014|L\.\s?383/2001|L\.\s?207/2024[^.;\n]{0,10}c\.\s?24\b|1 c\.\s?(?:24|6) L\.\s?207/2024"
     r"|" + _ART + r"\s?11 c\.\s?3 D\.\s?Lgs\.\s?47/2000|D\.\s?Lgs\.\s?47/2000,? art\.\s?11 c\.\s?3\b"
     r"|lett(?:era|\.)\s?c-(?:bis|ter|quater|quinquies|sexies)"
-    r"|c\.\s?5-bis,?(?: ultimo periodo,?)? D\.\s?Lgs\.\s?184/1997")
+    r"|c\.\s?5-bis,?(?: ultimo periodo,?)? D\.\s?Lgs\.\s?184/1997"
+    r"|c\.\s?679-680 L\.\s?160/2019")
 # il riferimento dal 2027: «dal 2027», una freccia o il numero di uno dei testi unici (non l'anno nudo,
 # che è anche una data)
 _SUCCESSORE_2027 = re.compile(r"(?i:dal (?:1/1/|1° gennaio )?2027)|→|TU 2027|117/2026|141/2026|173/2024|174/2024"
@@ -5866,6 +5868,1076 @@ def t_o2_nucleo_documenti():
 CE = ("it-pianificazione-obiettivi", "importa-composizione-etf.py")
 
 
+@test("O4 lente: il JSON porta costanti, dati per persona e flussi annui; report e numeri di prima invariati")
+def t_o4_lente_campi():
+    CU = asset("it-pianificazione-obiettivi", "capitale-umano.py")
+    m = carica_modulo(CU)
+    for esempio, n in (("esempio-capitale-umano.json", 1), ("esempio-capitale-umano-nucleo.json", 2)):
+        tmp = tempfile.mkdtemp()
+        rc, out = run_script(CU, "--dati", asset("it-pianificazione-obiettivi", esempio), "--json", "cu.json", cwd=tmp)
+        assert rc == 0, out[-300:]
+        d = json.load(open(os.path.join(tmp, "cu.json"), encoding="utf-8"))
+        assert d["costanti"] == {"R_F": m.R_F, "NU_PENSIONE": m.NU_PENSIONE}
+        assert len(d["persone"]) == n
+        for i, p in enumerate(d["persone"]):
+            for k in ("eta", "eta_pensione", "eta_fine", "pensione_netta", "netto_annuo", "crescita_reale", "nu", "frazione_lavorata"):
+                assert k in p, k
+            N = p["eta_pensione"] - p["eta"]
+            flussi = [r["persone"][i]["reddito"] for r in d["proiezione"]]
+            assert flussi[0] == 0 and all(f > 0 for f in flussi[1:N + 1]) and all(f == 0 for f in flussi[N + 1:])
+            # i flussi, scontati come nella lente, ridanno il capitale umano del bilancio
+            hc = sum(f / (1 + m.R_F + p["nu"]) ** k for k, f in enumerate(flussi))
+            assert abs(hc - d["bilancio"]["persone"][i]["HC"]) < 0.01, (hc, d["bilancio"]["persone"][i]["HC"])
+            assert d["proiezione"][0]["persone"][i]["HC"] == d["bilancio"]["persone"][i]["HC"]
+        assert all(abs(sum(x[k] for x in r["persone"]) - r[k]) < 0.01
+                   for r in d["proiezione"] for k in ("HC", "PP", "fondo", "tfr"))
+        ingresso = json.load(open(asset("it-pianificazione-obiettivi", esempio), encoding="utf-8"))
+        grezze = [(x, x) for x in ingresso["persone"]] if n == 2 else [(ingresso["persona"], ingresso)]
+        for p, (persona, sede) in zip(d["persone"], grezze):
+            pensione = sede["pensione"]
+            assert (p["eta"], p["eta_pensione"]) == (persona["eta"], persona["eta_pensione"]), p
+            assert p["pensione_netta"] == pensione["netta_annua"], p
+            assert p["eta_fine"] == pensione.get("eta_fine", m.ETA_FINE), p
+
+    # la crescita scritta nel JSON è quella di ciascuna persona, non il default: da lì dipende il montante
+    tmp = tempfile.mkdtemp()
+    ingresso = json.load(open(asset("it-pianificazione-obiettivi", "esempio-capitale-umano-nucleo.json"), encoding="utf-8"))
+    ingresso["persone"][0]["crescita_reale"], ingresso["persone"][1]["crescita_reale"] = 0.0, 0.03
+    rc, out = run_script(CU, "--dati", _scrivi_json(os.path.join(tmp, "in.json"), ingresso), "--json", "cu.json", cwd=tmp)
+    assert rc == 0, out[-300:]
+    d = json.load(open(os.path.join(tmp, "cu.json"), encoding="utf-8"))
+    assert [p["crescita_reale"] for p in d["persone"]] == [0.0, 0.03], d["persone"]
+
+# ── O4 protezione ──────────────────────────────────────────────────────────
+FP = asset("it-pianificazione-obiettivi", "fabbisogno-protezione.py")
+
+
+def _cu_sintetico(due=True):
+    """JSON del capitale umano a tassi zero: persona 1 di 40 anni, pensione a 45, fine a 50, reddito 30.000 (netto 28.000),
+    pensione 10.000; persona 2 uguale con reddito 20.000 (netto 19.000) e pensione 8.000. Portafoglio 20.000 oggi, +10.000 l'anno."""
+    def persona(reddito, netto, pensione):
+        return {"eta": 40, "eta_pensione": 45, "eta_fine": 50, "pensione_netta": pensione, "netto_annuo": netto,
+                "crescita_reale": 0.0, "nu": 0.0, "frazione_lavorata": 1.0, "_reddito": reddito}
+    pp = [persona(30_000, 28_000, 10_000)] + ([persona(20_000, 19_000, 8_000)] if due else [])
+    righe = []
+    for k in range(11):
+        righe.append({"eta": 40 + k, "portafoglio": 20_000 + 10_000 * k, "persone": [
+            {"HC": p["_reddito"] * max(5 - k, 0), "PP": p["pensione_netta"] * min(5, 10 - k),
+             "reddito": p["_reddito"] if 1 <= k <= 5 else 0, "fondo": 5_000, "tfr": 5_000} for p in pp]})
+    return {"dati_esempio": False, "costanti": {"R_F": 0.0, "NU_PENSIONE": 0.0}, "n_persone": len(pp),
+            "persone": [{k: v for k, v in p.items() if k != "_reddito"} for p in pp],
+            "bilancio": {}, "esposizione_totale": 0.0, "proiezione": righe}
+
+
+def _protezione_ricca():
+    """Dati di protezione sul nucleo sintetico che percorrono ogni campo in euro: bisogni, una copertura con premio, reddito."""
+    return {"legame": "coniugi", "persone": [{"reddito_complessivo": 40_000}],
+            "bisogni": {"spese_annue": 36_000, "debiti": [{"residuo": 120_000, "anni_residui": 20}], "spese_una_tantum": 10_000},
+            "coperture": [{"evento": "morte", "capitale": 150_000, "anni_residui": 3, "premio_annuo": 420,
+                           "contraente": 1, "assicurato": 1, "stipulata_dal_2025": True}]}
+
+
+def _n(mod, a_carico=(), legame=None, due=False, persone=None):
+    dati = {"a_carico": list(a_carico)} | ({"legame": legame} if legame else {}) | ({"persone": persone} if persone else {})
+    return mod.nucleo(mod.leggi_capitale_umano(_cu_sintetico(due)), dati)
+
+
+@test("O4 protezione: orizzonte di dipendenza per partner, figli, inabile, altro; nessuno a carico")
+def t_o4_orizzonte():
+    mod = carica_modulo(FP)
+    assert mod.orizzonte_morte(0, _n(mod)) is None                                              # sola, nessuno a carico
+    assert mod.orizzonte_morte(0, _n(mod, due=True, legame="coniugi")) == 10                    # partner della lente: 50 − 40
+    assert mod.orizzonte_morte(0, _n(mod, [{"tipo": "partner", "eta": 38}], "conviventi")) == 52  # 90 − 38
+    assert mod.orizzonte_morte(0, _n(mod, [{"tipo": "partner", "eta": 38, "eta_fine": 60}], "coniugi")) == 22
+    assert mod.orizzonte_morte(0, _n(mod, [{"tipo": "figlio", "eta": 20}, {"tipo": "figlio", "eta": 10}])) == 16
+    assert mod.orizzonte_morte(0, _n(mod, [{"tipo": "figlio", "eta": 30}])) == 0                # già autonomo
+    assert mod.orizzonte_morte(0, _n(mod, [{"tipo": "figlio", "eta": 30, "inabile": True}])) == 60
+    assert mod.orizzonte_morte(0, _n(mod, [{"tipo": "altro", "eta": 70, "fino_a_eta": 85}])) == 15
+    assert mod.orizzonte_morte(0, _n(mod, [{"tipo": "altro", "eta": 70}])) == 20
+
+
+@test("O4 protezione: ingresso validato, JSON della lente di prima rifiutato con il rimedio, nessuna data di oggi")
+def t_o4_ingresso():
+    tmp = tempfile.mkdtemp()
+    cu = _scrivi_json(os.path.join(tmp, "cu.json"), _cu_sintetico())
+    vecchio = _cu_sintetico(); del vecchio["costanti"]
+    for r in vecchio["proiezione"]:
+        del r["persone"]
+    rc, out = run_script(FP, "--from", _scrivi_json(os.path.join(tmp, "v.json"), vecchio), cwd=tmp)
+    assert rc == 1 and "ERRORE:" in out and "capitale-umano.py --json" in out and "Traceback" not in out, out[-300:]
+    for cattivo, atteso in (({"a_carico": []}, "legame"),                                       # due persone senza legame
+                            ({"legame": "sposati"}, "legame"),
+                            ({"legame": "coniugi", "a_carico": [{"tipo": "partner", "eta": 40}]}, "partner"),
+                            ({"legame": "coniugi", "a_carico": [{"tipo": "nonno", "eta": 80}]}, "tipo"),
+                            ({"legame": "coniugi", "a_carico": [{"tipo": "figlio", "eta": 5, "studi": "liceo"}]}, "studi"),
+                            ({"legame": "coniugi", "persone": [{}, {}, {}]}, "persone")):
+        rc, out = run_script(FP, "--from", cu, "--dati", _scrivi_json(os.path.join(tmp, "d.json"), cattivo), cwd=tmp)
+        assert rc == 1 and "ERRORE:" in out and atteso in out and "Traceback" not in out, (cattivo, out[-300:])
+    rc, out = run_script(FP, "--from", cu, "--dati", _scrivi_json(os.path.join(tmp, "d.json"), {"legame": "coniugi", "polizze": []}), cwd=tmp)
+    assert rc == 0 and "polizze" in out and "non riconosciut" in out, out[-400:]
+    assert run_script(FP, "--help")[0] == 0 and run_script(FP, "--boh")[0] == 2
+    # quote fuori da [0, 1]: errore, da --set come da --dati
+    fuori = _scrivi_json(os.path.join(tmp, "q.json"), {"legame": "coniugi", "persone": [{"consumo_proprio": 1.5}]})
+    for extra in (["--dati", fuori], ["--set", "QUOTA_CONSUMO_PROPRIO=1.5"], ["--set", "QUOTA_PATRIMONIO_DISPONIBILE=2"]):
+        rc, out = run_script(FP, "--from", cu, "--dati", _scrivi_json(os.path.join(tmp, "d.json"), {"legame": "coniugi"}),
+                             *extra, cwd=tmp)
+        assert rc == 1 and "ERRORE:" in out and "tra 0 e 1" in out and "Traceback" not in out, (extra, out[-300:])
+    # orizzonte 0: «nessuno dipende», non «0 anni»; una riga di fabbisogno per persona ed evento
+    autonomo = _scrivi_json(os.path.join(tmp, "a.json"), {"a_carico": [{"tipo": "figlio", "eta": 30}]})
+    solo = _scrivi_json(os.path.join(tmp, "s.json"), _cu_sintetico(due=False))
+    rc, out = run_script(FP, "--from", solo, "--dati", autonomo, cwd=tmp)
+    assert rc == 0 and "nessuna persona dipende" in out and "per 0 anni" not in out, out[-600:]
+    assert "invalidità: fabbisogno oggi" in out and "morte: fabbisogno" not in out, out[-600:]
+    sorgente = open(FP, encoding="utf-8").read()
+    assert "datetime" not in sorgente
+
+
+@test("O4 protezione: reddito perso e patrimonio a tassi zero, valori chiusi; taglio all'orizzonte; pensionati; tassi veri uguali alla lente")
+def t_o4_reddito_perso():
+    mod = carica_modulo(FP)
+    cu = mod.leggi_capitale_umano(_cu_sintetico())
+    n = mod.nucleo(cu, {"legame": "coniugi"})
+    c = {"QUOTA_CONSUMO_PROPRIO": 0.25, "QUOTA_PATRIMONIO_DISPONIBILE": 1.0, "ETA_AUTONOMIA": 26}
+    m = mod.serie_reddito_perso(0, "morte", n, cu, c)
+    assert [r["fabbisogno_segno"] for r in m] == [120_000, 87_500, 55_000, 22_500, -10_000]
+    assert [r["fabbisogno"] for r in m][-1] == 0 and [r["eta"] for r in m] == [40, 41, 42, 43, 44]
+    assert m[0]["perso"] == 150_000 and m[0]["patrimonio"] == 30_000 and m[0]["prestazioni"] == 0
+    v = mod.serie_reddito_perso(0, "invalidita", n, cu, c)
+    assert [r["fabbisogno_segno"] for r in v] == [170_000, 130_000, 90_000, 50_000, 10_000]
+    assert mod.serie_reddito_perso(0, "morte", n, cu, dict(c, QUOTA_PATRIMONIO_DISPONIBILE=0.5))[0]["patrimonio"] == 20_000
+    assert mod.serie_reddito_perso(0, "morte", n, cu, dict(c, QUOTA_CONSUMO_PROPRIO=1.0))[0]["perso"] == 0
+    # soli figli: un figlio di 23 anni tiene l'orizzonte a 3 anni, quindi si perdono 3 anni di reddito e nessuna pensione
+    solo = mod.leggi_capitale_umano(_cu_sintetico(due=False))
+    nf = mod.nucleo(solo, {"a_carico": [{"tipo": "figlio", "eta": 23}]})
+    assert mod.serie_reddito_perso(0, "morte", nf, solo, c)[0]["perso"] == 0.75 * 90_000
+    assert mod.serie_reddito_perso(0, "morte", nf, solo, c)[3]["perso"] == 0          # dal terzo anno nessuno dipende più
+    # invariante: un figlio in più non riduce il reddito perso al lordo delle prestazioni
+    n2 = mod.nucleo(solo, {"a_carico": [{"tipo": "figlio", "eta": 23}, {"tipo": "figlio", "eta": 12}]})
+    assert mod.serie_reddito_perso(0, "morte", n2, solo, c)[0]["perso"] >= mod.serie_reddito_perso(0, "morte", nf, solo, c)[0]["perso"]
+    # nessuno a carico: niente morte, invalidità sull'intera vita
+    n0 = mod.nucleo(solo, {})
+    assert mod.serie_reddito_perso(0, "morte", n0, solo, c) == []
+    assert mod.serie_reddito_perso(0, "invalidita", n0, solo, c)[0]["perso"] == 200_000
+    # costi di assistenza: 2.000 l'anno per 10 anni, a tasso zero
+    na = mod.nucleo(solo, {"persone": [{"costi_assistenza_annui": 2_000}]})
+    assert mod.serie_reddito_perso(0, "invalidita", na, solo, c)[0]["perso"] == 220_000
+    # già in pensione, e a un anno dalla pensione
+    vecchia = _cu_sintetico(due=False); vecchia["persone"][0]["eta_pensione"] = 40
+    assert mod.serie_reddito_perso(0, "invalidita", mod.nucleo(vecchia, {}), vecchia, c) == []
+    quasi = _cu_sintetico(due=False); quasi["persone"][0]["eta_pensione"] = 41
+    assert len(mod.serie_reddito_perso(0, "invalidita", mod.nucleo(quasi, {}), quasi, c)) == 1
+    # solo figli già autonomi (orizzonte 0): come se nessuno dipendesse
+    ng = mod.nucleo(solo, {"a_carico": [{"tipo": "figlio", "eta": 30}]})
+    assert mod.serie_reddito_perso(0, "morte", ng, solo, c) == []
+    # le prestazioni (Task 4) si sottraggono al fabbisogno
+    r = mod.serie_reddito_perso(0, "morte", n, cu, c, prestazioni=lambda i, evento, t: 1_000)[0]
+    assert r["prestazioni"] == 1_000 and r["fabbisogno_segno"] == 119_000
+    # con i dati previdenziali le prestazioni INPS riducono il fabbisogno; ai conviventi non spettano
+    prev = {"montante_contributivo": 100_000, "anzianita_contributiva": 15, "ral": 30_000}
+
+    def con_inps(legame):
+        np = mod.nucleo(cu, {"legame": legame, "persone": [prev]})
+        return mod.serie_reddito_perso(0, "morte", np, cu, c, lambda i, evento, t: mod.prestazioni(i, evento, t, np, cu, c))
+    m = con_inps("coniugi")
+    assert m[0]["prestazioni"] > 0 and m[0]["fabbisogno_segno"] == 120_000 - m[0]["prestazioni"]
+    assert con_inps("conviventi")[0]["fabbisogno"] > m[0]["fabbisogno"]
+    # proiezione più corta della vita attesa: le righe che mancano valgono zero reddito
+    corta = _cu_sintetico(due=False); del corta["proiezione"][3:]
+    assert mod.serie_reddito_perso(0, "invalidita", mod.nucleo(corta, {}), corta, c)[0]["perso"] == 110_000
+    # oltre l'ultima riga il patrimonio resta quello dell'ultima: 40.000 di portafoglio, 5.000 di fondo e 5.000 di TFR
+    assert [r["patrimonio"] for r in mod.serie_reddito_perso(0, "invalidita", mod.nucleo(corta, {}), corta, c)] == [
+        30_000, 40_000, 50_000, 50_000, 50_000]
+    # l'orizzonte taglia a metà della pensione: figlio di 18 anni, 8 anni = 5 di redditi e 3 di pensione
+    n8 = mod.nucleo(solo, {"a_carico": [{"tipo": "figlio", "eta": 18}]})
+    assert mod.orizzonte_morte(0, n8) == 8
+    assert mod.serie_reddito_perso(0, "morte", n8, solo, c)[0]["perso"] == 0.75 * (5 * 30_000 + 3 * 10_000)
+
+
+@test("O4 protezione: sul JSON vero della lente, senza taglio, capitale umano e pensione all'anno 0 sono quelli del bilancio")
+def t_o4_coerenza_lente():
+    mod = carica_modulo(FP)
+    tmp = tempfile.mkdtemp()
+    rc, out = run_script(asset("it-pianificazione-obiettivi", "capitale-umano.py"), "--dati",
+                         asset("it-pianificazione-obiettivi", "esempio-capitale-umano-nucleo.json"), "--json", "cu.json", cwd=tmp)
+    assert rc == 0, out[-300:]
+    cu = mod.leggi_capitale_umano(json.load(open(os.path.join(tmp, "cu.json"), encoding="utf-8")))
+    for i, p in enumerate(cu["persone"]):
+        lav, pens = mod.flussi_persona(p, cu["proiezione"])
+        b = cu["bilancio"]["persone"][i]
+        assert abs(mod.valore_da(lav, 0, cu["costanti"]["R_F"] + p["nu"]) - b["HC"]) < 0.01
+        assert abs(mod.valore_da(pens, 0, cu["costanti"]["R_F"] + cu["costanti"]["NU_PENSIONE"]) - b["PP"]) < 0.01
+
+
+@test("O4 superstiti: aliquote, figli aventi diritto, cumulo con salvaguardia e tetto della Corte, conviventi, requisito")
+def t_o4_superstiti():
+    mod = carica_modulo(FP)
+    al = mod.aliquota_superstiti
+    assert [al(True, 0), al(True, 1), al(True, 2), al(True, 5)] == [0.60, 0.80, 1.00, 1.00]
+    assert [al(False, 0), al(False, 1), al(False, 2), al(False, 3)] == [0.0, 0.70, 0.80, 1.00]
+    f = mod.figlio_avente_diritto
+    assert f(17, "nessuno", False) and not f(18, "nessuno", False)
+    assert f(20, "scuola", False) and not f(21, "scuola", False)
+    assert f(25, "universita", False) and not f(26, "universita", False) and f(40, "nessuno", True)
+    rc = mod.riduzione_cumulo
+    P = 2_491.80
+    assert rc(P, 20_000) == 0
+    # a 5 volte il minimo esatte (39.770,25) vale ancora la fascia del 40%: la salvaguardia garantisce
+    # 31.816,20 + 0,75 × 100.000 − 39.770,25 = 67.045,95, cioè una riduzione di 32.954,05 (con il 50% sarebbe 39.770,25)
+    assert abs(rc(100_000, 5 * mod.TRATTAMENTO_MINIMO_ANNUO) - 32_954.05) < 0.01
+    assert abs(rc(P, 25_000) - 622.95) < 0.01                                # 25% oltre 23.862,15
+    assert abs(rc(P, 23_900) - 37.85) < 0.01                                 # salvaguardia: 23.862,15 + P − 23.900 = 2.453,95
+    assert abs(rc(100_000, 40_000) - 40_000) < 0.01                          # 50% sarebbe 50.000: non oltre il reddito
+    assert abs(rc(P, 33_000) - 0.40 * P) < 0.01 and abs(rc(P, 45_000) - 0.50 * P) < 0.01
+    # coefficiente dei 57 anni sotto quell'età, senza riduzione all'anno 0
+    assert mod.coefficiente_a(40, 0) == mod.COEFF_VIGENTI[57] == 0.04153
+    cu = mod.leggi_capitale_umano(_cu_sintetico())
+    prev = {"montante_contributivo": 100_000, "anzianita_contributiva": 15, "ral": 30_000, "gestione": "fpld", "reddito_imponibile": 0}
+    def flussi(legame, a_carico=(), reddito2=0, **altro):
+        d = {"legame": legame, "a_carico": list(a_carico), "persone": [dict(prev, **altro), {"reddito_imponibile": reddito2}]}
+        return mod.flussi_superstiti(0, 0, mod.nucleo(cu, d))
+    lorda = 100_000 * 0.04153
+    assert abs(flussi("coniugi")[0] - mod.netto_pensione(0.60 * lorda)) < 0.01
+    assert abs(flussi("coniugi", reddito2=25_000)[0]
+               - mod.netto_pensione(0.60 * lorda - mod.riduzione_cumulo(0.60 * lorda, 25_000), 25_000)) < 0.01
+    # imposta sulla pensione con un altro reddito, conto a mano (23% e 33%, addizionali 2,23%, detrazione da lavoro):
+    #  13.000: su 13.000 = 2.990 − 1.955 + 289,90 = 1.324,90; su 16.000 = 3.680 − 1.955 + 356,80 = 2.081,80; in più 756,90
+    #  14.900: su 14.900 = 3.427 − 1.955 + 332,27 = 1.804,27; su 17.900 = 4.117 − 1.955 + 399,17 = 2.561,17; in più 756,90
+    #          (la detrazione sul totale sarebbe 3.008,46 e 2.834,54: resta quella dell'altro reddito, 1.955)
+    #  15.100: su 15.100 = 3.473 − 3.090,85 + 336,73 = 718,88; su 18.100 = 4.163 − 2.816,23 + 403,63 = 1.750,40; in più 1.031,52
+    #  25.000: su 25.000 = 5.750 − 2.184,62 + 557,50 = 4.122,88; su 28.000 = 6.440 − 1.910 + 624,40 = 5.154,40; in più 1.031,52
+    #  30.000: su 30.000 = 7.100 − 1.736,36 + 669 = 6.032,64; su 33.000 = 8.090 − 1.475,91 + 735,90 = 7.349,99; in più 1.317,35
+    for altro, netto in ((13_000, 2_243.10), (14_900, 2_243.10), (15_100, 1_968.48), (25_000, 1_968.48), (30_000, 1_682.65)):
+        assert abs(mod.netto_pensione(3_000, altro) - netto) < 0.01, (altro, mod.netto_pensione(3_000, altro))
+    # superstite con 25.000: 2.491,80 − 622,95 = 1.868,85 lordi, meno 23% + 2,23% + 1.190/13.000 (detrazione persa) = 34,384%
+    assert abs(flussi("coniugi", reddito2=25_000)[0] - 1_226.27) < 0.01
+    con_figlio = flussi("coniugi", [{"tipo": "figlio", "eta": 15}], reddito2=25_000)
+    assert abs(con_figlio[0] - (mod.netto_pensione(0.60 * lorda, 25_000) + 0.20 * lorda)) < 0.01   # nessun cumulo, quota del figlio al lordo
+    assert con_figlio[1] > con_figlio[2]                                     # il terzo anno il figlio ha 18 anni ed esce: da 80% a 60%, torna il cumulo
+    # due figli: il 60% al coniuge e il resto, fino al 100%, ai figli; 4.153 in tutto (coniuge sotto la soglia d'imposta)
+    due_figli = [{"tipo": "figlio", "eta": 5}, {"tipo": "figlio", "eta": 8}]
+    q = mod.quote_superstiti(0, 0, mod.nucleo(cu, {"legame": "coniugi", "a_carico": due_figli, "persone": [prev]}))[0]
+    assert abs(q[0] - 2_491.80) < 0.01 and abs(q[1] - 1_661.20) < 0.01 and q[2] == 2, q
+    assert abs(flussi("coniugi", due_figli)[0] - 4_153.00) < 0.01
+    # mai un netto negativo: vicino alla soglia d'imposta le addizionali sull'intero reddito supererebbero la quota
+    assert mod.netto_pensione(150, 8_400) == 0
+    assert all(0 <= mod.netto_pensione(x, a) <= x for x in (1, 150, 3_000) for a in (0, 8_000, 8_400, 8_499, 20_000))
+    assert flussi("conviventi") == [0.0] * 10
+    assert abs(flussi("conviventi", [{"tipo": "figlio", "eta": 15}])[0] - 0.70 * lorda) < 0.01
+    assert flussi("coniugi", anzianita_contributiva=3)[0] == 0               # sotto i 5 anni
+    assert mod.flussi_superstiti(0, 0, mod.nucleo(cu, {"legame": "coniugi"})) == [0.0] * 10        # senza dati previdenziali
+    # evento tra 2 anni: montante e coefficiente di allora; al primo flusso il figlio di 15 anni ne ha già 18. L'orizzonte è
+    # 11 (figlio a 26 anni), quindi 9 flussi: 8 al coniuge, che finisce a 50 anni, e zero nell'ultimo
+    n = mod.nucleo(cu, {"legame": "coniugi", "a_carico": [{"tipo": "figlio", "eta": 15}], "persone": [prev]})
+    fra2 = mod.flussi_superstiti(0, 2, n)
+    lorda2 = (100_000 * 1.005 ** 2 + 0.33 * 30_000 * (1.005 + 1)) * 0.04153 * 0.993 ** 2
+    assert len(fra2) == 9 and all(abs(x - mod.netto_pensione(0.60 * lorda2)) < 0.01 for x in fra2[:8]) and fra2[8] == 0
+    # il requisito si raggiunge col tempo: 3 anni oggi, 5 tra due anni
+    n = mod.nucleo(cu, {"legame": "coniugi", "persone": [dict(prev, anzianita_contributiva=3)]})
+    assert mod.flussi_superstiti(0, 1, n) == [0.0] * 9 and mod.flussi_superstiti(0, 2, n)[0] > 0
+    # il coniuge conta fino alla sua età finale: dopo resta il solo figlio inabile, dal 60% + 20% al 70% al lordo
+    solo = mod.leggi_capitale_umano(_cu_sintetico(due=False))
+    n = mod.nucleo(solo, {"legame": "coniugi", "persone": [prev], "a_carico": [
+        {"tipo": "partner", "eta": 40, "eta_fine": 43}, {"tipo": "figlio", "eta": 30, "inabile": True, "eta_fine": 35}]})
+    f = mod.flussi_superstiti(0, 0, n)
+    assert len(f) == 5 and abs(f[2] - (mod.netto_pensione(0.60 * lorda) + 0.20 * lorda)) < 0.01
+    assert abs(f[3] - 0.70 * lorda) < 0.01 and abs(f[4] - 0.70 * lorda) < 0.01
+    # soli «altro» a carico: niente, e l'avviso lo dice
+    n = mod.nucleo(solo, {"persone": [prev], "a_carico": [{"tipo": "altro", "eta": 70, "fino_a_eta": 75}]})
+    assert mod.flussi_superstiti(0, 0, n) == [0.0] * 5
+    assert any("nessuna pensione ai superstiti" in a for a in mod.avvisi_prestazioni(n))
+
+    def avvisi(legame="coniugi", a_carico=(), **altro):
+        persone = [dict(prev, **altro), dict(prev)]
+        return " | ".join(mod.avvisi_prestazioni(mod.nucleo(cu, {"legame": legame, "a_carico": list(a_carico), "persone": persone})))
+    assert "è una stima" in avvisi() and "convivent" not in avvisi() and "8.500" not in avvisi() and "una tantum" not in avvisi()
+    assert "convivent" in avvisi("conviventi") and "una tantum" in avvisi(anzianita_contributiva=3)
+
+    def integrativo(legame, reddito):
+        n = mod.nucleo(cu, {"legame": legame, "persone": [prev, {"reddito_imponibile": reddito}]})
+        return any("trattamento integrativo" in a for a in mod.avvisi_prestazioni(n))
+    assert integrativo("coniugi", 14_900) and not integrativo("coniugi", 15_100)
+    assert not integrativo("coniugi", 0) and not integrativo("conviventi", 14_900)
+    assert "8.500" in avvisi(a_carico=[{"tipo": "figlio", "eta": 5}], montante_contributivo=1_200_000)   # 20% di 49.836
+    # la soglia è per figlio: con due figli le quote sono il 20% ciascuna di circa 29.000 euro (5.800), in tutto oltre 8.500
+    # (figli di 10 e 12 anni: escono entrambi prima che il coniuge arrivi all'età finale, quindi nessuna quota al 70%)
+    due_figli = [{"tipo": "figlio", "eta": 10}, {"tipo": "figlio", "eta": 12}]
+    assert "8.500" not in avvisi(a_carico=due_figli, montante_contributivo=700_000)
+    assert "8.500" in avvisi(a_carico=due_figli, montante_contributivo=1_200_000)
+    assert "prima del 1996" in avvisi(contributi_solo_dal_1996=True) and "prima del 1996" not in avvisi()
+    # la maggiorazione resta una stima solo per la RAL al posto della media; l'aliquota di computo è verificata
+    assert "RAL dichiarata al posto della media" in avvisi() and "non verificata" not in avvisi()
+    # Gestione Separata: il 25% è quello dei professionisti con partita IVA, l'avviso dice gli altri due casi
+    assert all(x in avvisi(gestione="separata") for x in ("25%", "33%", "24%", "partita IVA"))
+    assert "partita IVA" not in avvisi() and "partita IVA" not in avvisi(gestione="fpld")
+    vuoti = " | ".join(mod.avvisi_prestazioni(mod.nucleo(cu, {"legame": "coniugi"})))
+    assert "montante_contributivo" in vuoti and "al lordo delle prestazioni INPS" in vuoti and "è una stima" not in vuoti
+
+
+@test("O4 inabilità: maggiorazione fino ai 60 anni entro 40 di anzianità, coefficiente dei 57, netto come netto-pensione.py")
+def t_o4_inabilita():
+    mod = carica_modulo(FP)
+    cu = mod.leggi_capitale_umano(_cu_sintetico(due=False))
+    def inab(**altro):
+        p = dict({"montante_contributivo": 100_000, "anzianita_contributiva": 15, "ral": 30_000, "gestione": "fpld"}, **altro)
+        return mod.pensione_inabilita(0, 0, mod.nucleo(cu, {"persone": [p]}))
+    lorda, netta = inab()
+    assert abs(lorda - (100_000 + 20 * 0.33 * 30_000) * 0.04153) < 0.01      # 20 anni ai 60: 12.375,94
+    assert abs(inab(anzianita_contributiva=30)[0] - (100_000 + 10 * 0.33 * 30_000) * 0.04153) < 0.01   # tetto dei 40 anni
+    assert inab(anzianita_contributiva=4) == (0.0, 0.0)
+    assert mod.pensione_inabilita(0, 0, mod.nucleo(cu, {})) == (0.0, 0.0)   # senza dati previdenziali
+    assert abs(inab(anzianita_contributiva=42)[0] - 100_000 * 0.04153) < 0.01   # oltre i 40 anni: nessuna maggiorazione, mai negativa
+    assert abs(inab(gestione="separata")[0] - (100_000 + 20 * 0.25 * 30_000) * 0.04153) < 0.01   # computo al 25%
+    # RAL oltre il massimale: (100.000 + 20 × 0,33 × 122.295) × 4,153% = 907.147 × 4,153%
+    assert abs(inab(ral=200_000)[0] - 37_673.81) < 0.01
+
+    def fra(t, eta=40, **altro):
+        lente = _cu_sintetico(due=False)
+        lente["persone"][0].update(eta=eta, eta_pensione=eta + 5, eta_fine=eta + 10)
+        p = dict({"montante_contributivo": 100_000, "anzianita_contributiva": 15, "ral": 30_000}, **altro)
+        n = mod.nucleo(mod.leggi_capitale_umano(lente), {"legame": "coniugi", "persone": [p], "a_carico": [
+            {"tipo": "partner", "eta": 40}]})
+        return mod.pensione_inabilita(0, t, n)[0], mod.flussi_superstiti(0, t, n)[0]
+    # evento tra 5 anni, a 45: montante 100.000 × 1,005⁵ + 9.900 × (1 + 1,005 + … + 1,005⁴) = 102.525,13 + 49.997,48 =
+    # 152.522,61; coefficiente 4,153% × 0,993⁵ = 4,0096658%
+    #   15 anni ai 60 (20 ai 40 di anzianità): (152.522,61 + 15 × 9.900) × 4,0096658% = 12.070,00
+    #   anzianità 30, che allora è 35: 5 anni ai 40: (152.522,61 + 5 × 9.900) × 4,0096658% = 8.100,43
+    assert abs(fra(5)[0] - 12_070.00) < 0.01 and abs(fra(5, anzianita_contributiva=30)[0] - 8_100.43) < 0.01
+    # 58 anni, evento tra 2: coefficiente dei 60 anni, 4,475% × 0,993² = 4,4125693%; nessuna maggiorazione; montante
+    # 100.000 × 1,005² + 9.900 × 2,005 = 120.852: inabilità 5.332,68; al coniuge il 60%, 3.199,61, sotto la soglia d'imposta
+    assert abs(fra(2, eta=58)[0] - 5_332.68) < 0.01 and abs(fra(2, eta=58)[1] - 3_199.61) < 0.01
+    N = carica_modulo(asset("it-pianificazione", "netto-pensione.py"))
+    assert abs(netta - N.netto_pensionato(lorda, N.ADDIZIONALE_REGIONALE, N.ADDIZIONALE_COMUNALE)[0]) < 0.01
+
+
+@test("O4 coerenza: coefficienti, massimale, PIL, scaglioni e detrazioni dello script uguali a proiezione-inps.py e netto-pensione.py")
+def t_o4_coerenza_costanti():
+    mod = carica_modulo(FP)
+    I, N = carica_modulo(asset("it-pianificazione", "proiezione-inps.py")), carica_modulo(asset("it-pianificazione", "netto-pensione.py"))
+    for nome in ("COEFF_VIGENTI", "PIL_REALE", "RIDUZIONE_COEFF_ANNUA", "MASSIMALE_CONTRIBUTIVO", "ALIQUOTA_COMPUTO"):
+        assert getattr(mod, nome) == getattr(I, nome), nome
+    for nome in ("SCAGLIONI", "ADDIZIONALE_REGIONALE", "ADDIZIONALE_COMUNALE"):
+        assert getattr(mod, nome) == getattr(N, nome), nome
+    for r in (0, 8_000, 20_000, 40_000, 80_000):
+        assert mod.irpef_lorda(r) == N.irpef_lorda(r) and mod.detrazione_pensione(r) == N.detrazione_pensione(r)
+        assert mod.detrazione_lavoro(r) == N.detrazione_lavoro(r)
+    for eta in (50, 57, 63.5, 67, 75):
+        assert mod.coefficiente_a(eta, 0) == I.coeff_vigente(eta)
+        assert abs(mod.coefficiente_a(eta, 10) - I.coeff_vigente(eta) * (1 - I.RIDUZIONE_COEFF_ANNUA) ** 10) < 1e-12
+    assert abs(mod.montante_a({"montante_contributivo": 50_000, "ral": 30_000, "crescita_reale": I.CRESCITA_REALE_RAL, "gestione": "fpld"}, 10)
+               - I.proietta(50_000, 30_000, I.CRESCITA_REALE_RAL, I.PIL_REALE, 10, 1)[0]) < 0.01
+    # il computo della Gestione Separata non è una costante altrove: è legato alla reference che lo documenta
+    gs = open(os.path.join(SKILLS, "it-pianificazione-autonomi", "references", "previdenza-gestione-separata.md"), encoding="utf-8").read()
+    assert f"va l'aliquota di computo, il {mod.ALIQUOTA_COMPUTO_SEPARATA:.0%} di IVS" in gs
+
+
+@test("O4 protezione: dati previdenziali da --from e da --dati, precedenza, chiavi della lente protette, ETA_AUTONOMIA da --set")
+def t_o4_dati_previdenziali():
+    mod = carica_modulo(FP)
+    tmp = tempfile.mkdtemp()
+    cu = _scrivi_json(os.path.join(tmp, "cu.json"), _cu_sintetico(due=False))
+    prev = _scrivi_json(os.path.join(tmp, "prev.json"), {
+        "montante_attuale": 100_000, "ral_attuale": 30_000, "anzianita_contributiva": 3, "contributi_solo_dal_1996": True})
+    letto = mod.leggi_da([cu, prev])[1]
+    assert letto == {"montante_contributivo": 100_000, "ral": 30_000, "anzianita_contributiva": 3, "contributi_solo_dal_1996": True}
+    # --dati prevale chiave per chiave, le altre restano da --from
+    uniti = mod.unisci_previdenza({"persone": [{"anzianita_contributiva": 15, "contributi_solo_dal_1996": False}]}, letto)
+    assert uniti["persone"] == [dict(letto, anzianita_contributiva=15, contributi_solo_dal_1996=False)]
+    assert mod.unisci_previdenza({}, letto) == {"persone": [letto]}
+
+    def esegui(dati, *altro):
+        rc, out = run_script(FP, "--from", cu, *altro, "--dati", _scrivi_json(os.path.join(tmp, "d.json"), dati), cwd=tmp)
+        assert rc == 0, out[-400:]
+        return out
+    out = esegui({})
+    assert "al lordo delle prestazioni INPS" in out and "montante_contributivo" in out, out
+    assert "invalidità: fabbisogno oggi €170.000" in out, out
+    out = esegui({}, "--from", prev)
+    assert "prima del 1996" in out and "meno di 5 anni" in out and "al lordo delle prestazioni" not in out, out
+    out = esegui({"persone": [{"anzianita_contributiva": 15, "contributi_solo_dal_1996": False}]}, "--from", prev)
+    assert "prima del 1996" not in out and "meno di 5 anni" not in out and "al netto delle prestazioni INPS" in out, out
+    assert "fabbisogno oggi €170.000" not in out, out
+    rotto = _scrivi_json(os.path.join(tmp, "r.json"), {"montante_attuale": 1, "contributi_solo_dal_1996": "forse"})
+    rc, out = run_script(FP, "--from", cu, "--from", rotto, cwd=tmp)
+    assert rc == 1 and "ERRORE:" in out and "contributi_solo_dal_1996" in out and "Traceback" not in out, out[-300:]
+    # di persone[i] passano solo le chiavi note: i valori della lente non si toccano da --dati
+    p = _n(mod, persone=[{"nu": 9, "eta_fine": 99, "pensione_netta": 1, "indice": 7, "ral": 30_000}])["persone"][0]
+    assert (p["nu"], p["eta_fine"], p["pensione_netta"], p["indice"], p["ral"]) == (0.0, 50, 10_000, 0, 30_000)
+    # ETA_AUTONOMIA viene dalle costanti risolte: da chi chiama e da --set
+    n = _n(mod, [{"tipo": "figlio", "eta": 23}])
+    c = {"QUOTA_CONSUMO_PROPRIO": 0.25, "QUOTA_PATRIMONIO_DISPONIBILE": 1.0, "ETA_AUTONOMIA": 24}
+    assert mod.orizzonte_morte(0, n) == 3 and mod.orizzonte_morte(0, n, c) == 1
+    assert mod.serie_reddito_perso(0, "morte", n, _cu_sintetico(due=False), c)[0]["perso"] == 0.75 * 30_000
+    figlio = {"a_carico": [{"tipo": "figlio", "eta": 23}]}
+    assert "per 3 anni" in esegui(figlio) and "per 5 anni" in esegui(figlio, "--set", "ETA_AUTONOMIA=28")
+
+
+@test("O4 protezione: tassi di sconto diversi per redditi, pensioni, assistenza e prestazioni INPS, valori chiusi")
+def t_o4_tassi():
+    # R_F 25%, premio della pensione 75%, premio del profilo 35%: fattori 1,25 (assistenza), 2 (pensioni e INPS), 1,6 (redditi).
+    # Persona di 40 anni, pensione a 42, fine a 44: redditi 32.000 negli anni 1-2, pensione 16.000 negli anni 3-4.
+    #   t = 0: redditi 32.000/1,6 + 32.000/2,56 = 20.000 + 12.500 = 32.500; pensione 16.000/8 + 16.000/16 = 3.000;
+    #          assistenza 3.125 × (1/1,25 + 1/1,25² + 1/1,25³ + 1/1,25⁴) = 2.500 + 2.000 + 1.600 + 1.280 = 7.380
+    #   t = 1: redditi 20.000; pensione 16.000/4 + 16.000/8 = 6.000; assistenza 2.500 + 2.000 + 1.600 = 6.100
+    #   morte (75%): 26.625 e 19.500; invalidità: 42.880 e 32.100
+    mod = carica_modulo(FP)
+    cu = _cu_sintetico(due=False)
+    cu["costanti"] = {"R_F": 0.25, "NU_PENSIONE": 0.75}
+    cu["persone"][0].update(eta_pensione=42, eta_fine=44, pensione_netta=16_000, nu=0.35)
+    for k, riga in enumerate(cu["proiezione"]):
+        riga["persone"][0]["reddito"] = 32_000 if 1 <= k <= 2 else 0
+    cu = mod.leggi_capitale_umano(cu)
+    n = mod.nucleo(cu, {"legame": "coniugi", "a_carico": [{"tipo": "partner", "eta": 40, "eta_fine": 44}], "persone": [
+        {"costi_assistenza_annui": 3_125, "montante_contributivo": 100_000, "anzianita_contributiva": 15, "ral": 30_000}]})
+    c = {"QUOTA_CONSUMO_PROPRIO": 0.25, "QUOTA_PATRIMONIO_DISPONIBILE": 1.0, "ETA_AUTONOMIA": 26}
+    for evento, attesi in (("morte", (26_625, 19_500)), ("invalidita", (42_880, 32_100))):
+        serie = mod.serie_reddito_perso(0, evento, n, cu, c)
+        assert len(serie) == 2 and all(abs(r["perso"] - a) < 0.01 for r, a in zip(serie, attesi)), (evento, serie)
+    # prestazioni costanti per 4 e per 3 anni al fattore 2: 1/2 + 1/4 + 1/8 + 1/16 = 0,9375 e 1/2 + 1/4 + 1/8 = 0,875
+    for t, fattore in ((0, 0.9375), (1, 0.875)):
+        assert abs(mod.prestazioni(0, "morte", t, n, cu) - fattore * mod.flussi_superstiti(0, t, n)[0]) < 0.01
+        assert abs(mod.prestazioni(0, "invalidita", t, n, cu) - fattore * mod.pensione_inabilita(0, t, n)[1]) < 0.01
+        assert mod.prestazioni(0, "morte", t, n, cu) > 0
+    # il partner vive 10 anni oltre l'età finale della persona (50): 20 flussi, ma a tasso zero ne valgono 10 (9 tra un anno)
+    cu = mod.leggi_capitale_umano(_cu_sintetico(due=False))
+    n = mod.nucleo(cu, {"legame": "coniugi", "a_carico": [{"tipo": "partner", "eta": 40, "eta_fine": 60}], "persone": [
+        {"montante_contributivo": 100_000, "anzianita_contributiva": 15, "ral": 30_000}]})
+    assert len(mod.flussi_superstiti(0, 0, n)) == 20
+    assert abs(mod.prestazioni(0, "morte", 0, n, cu) - 10 * 2_491.80) < 0.01      # 60% di 4.153, sotto la soglia d'imposta
+    assert abs(mod.prestazioni(0, "morte", 1, n, cu) - 9 * mod.flussi_superstiti(0, 1, n)[0]) < 0.01
+
+
+@test("O4 protezione: bisogni di chi resta a tassi zero, debiti in linea retta, figli che escono, confronto tra le misure")
+def t_o4_bisogni():
+    mod = carica_modulo(FP)
+    cu = mod.leggi_capitale_umano(_cu_sintetico())
+    n = mod.nucleo(cu, {"legame": "coniugi"})
+    c = {"QUOTA_CONSUMO_PROPRIO": 0.25, "QUOTA_PATRIMONIO_DISPONIBILE": 1.0, "ETA_AUTONOMIA": 26}
+    b = {"spese_annue": 24_000, "debiti": [{"residuo": 50_000, "anni_residui": 10}], "spese_una_tantum": 5_000}
+    serie = mod.serie_bisogni(0, "morte", n, cu, c, b)
+    assert [r["t"] for r in serie] == [0, 1, 2, 3, 4] and [r["eta"] for r in serie] == [40, 41, 42, 43, 44]
+    r = serie[0]
+    # spese 24.000 × 2/3 × 10 anni; redditi di chi resta 5 × 20.000 + 5 × 8.000; patrimonio 30.000
+    assert (r["spese"], r["debiti"], r["una_tantum"], r["redditi_di_chi_resta"], r["patrimonio"]) == (160_000, 50_000, 5_000, 140_000, 30_000)
+    assert r["fabbisogno_segno"] == 45_000 and r["prestazioni"] == 0
+    assert mod.debiti_residui(b["debiti"], 4) == 30_000 and mod.debiti_residui(b["debiti"], 12) == 0
+    v = mod.serie_bisogni(0, "invalidita", n, cu, c, b)[0]
+    assert v["spese"] == 240_000                                           # spese intere fino all'età finale della persona
+    assert v["redditi_di_chi_resta"] == 140_000 and v["fabbisogno_segno"] == 125_000   # il proprio reddito perso non conta
+    assert mod.serie_bisogni(0, "morte", n, cu, c, dict(b, quota_spese_persona=0.5))[0]["spese"] == 120_000
+    assert "30%" in mod.confronto_misure(120_000, 45_000) and mod.confronto_misure(100_000, 90_000) is None
+    assert "fabbisogno di oggi" in mod.confronto_misure(120_000, 45_000)
+    assert mod.confronto_misure(0, 0) is None
+    r = mod.serie_bisogni(0, "morte", n, cu, c, b, prestazioni=lambda i, evento, t: 1_000)[0]
+    assert r["prestazioni"] == 1_000 and r["fabbisogno_segno"] == 44_000
+    # assistenza dell'invalidità: 2.000 l'anno per 10 anni dentro le spese
+    na = mod.nucleo(cu, {"legame": "coniugi", "persone": [{"costi_assistenza_annui": 2_000}]})
+    assert mod.serie_bisogni(0, "invalidita", na, cu, c, b)[0]["spese"] == 260_000
+    assert mod.serie_bisogni(0, "morte", na, cu, c, b)[0]["spese"] == 160_000
+    # una persona sola con un figlio di 23 anni: 2 componenti, quota 1/3, orizzonte 3 anni, nessun reddito di chi resta:
+    # spese 24.000 × 2/3 × 3 = 48.000; fabbisogno 48.000 + 50.000 + 5.000 − 30.000 = 73.000
+    solo = mod.leggi_capitale_umano(_cu_sintetico(due=False))
+    r = mod.serie_bisogni(0, "morte", mod.nucleo(solo, {"a_carico": [{"tipo": "figlio", "eta": 23}]}), solo, c, b)[0]
+    assert (r["spese"], r["redditi_di_chi_resta"], r["fabbisogno_segno"]) == (48_000, 0, 73_000)
+    assert mod.serie_bisogni(0, "morte", mod.nucleo(solo, {}), solo, c, b) == []
+    assert mod.serie_bisogni(0, "morte", mod.nucleo(solo, {"a_carico": [{"tipo": "figlio", "eta": 30}]}), solo, c, b) == []
+    # la quota del figlio esce a ETA_AUTONOMIA: 3 componenti, quota 1/4, orizzonte 10 anni (partner)
+    #   morte: 3 anni al 75% e 7 al 50% → 24.000 × (2,25 + 3,5) = 138.000
+    #   invalidità: 3 anni interi e 7 al 75% → 24.000 × (3 + 5,25) = 198.000
+    # un figlio già autonomo (25 anni con ETA_AUTONOMIA a 25) non conta tra i componenti né tra le quote che escono:
+    # 2 componenti, quota 1/3, orizzonte 10 anni del figlio di 15 → 24.000 × 2/3 × 10 = 160.000; intere 240.000
+    c25 = dict(c, ETA_AUTONOMIA=25)
+    grande = mod.nucleo(solo, {"a_carico": [{"tipo": "figlio", "eta": 25}, {"tipo": "figlio", "eta": 15}]})
+    assert mod.serie_bisogni(0, "morte", grande, solo, c25, b)[0]["spese"] == 160_000
+    assert mod.serie_bisogni(0, "invalidita", grande, solo, c25, b)[0]["spese"] == 240_000
+    # l'inabile di 30 anni resta invece un componente fino alla sua età finale
+    inab = mod.nucleo(solo, {"a_carico": [{"tipo": "figlio", "eta": 30, "inabile": True, "eta_fine": 40}]})
+    assert mod.serie_bisogni(0, "morte", inab, solo, c25, b)[0]["spese"] == 160_000
+    nf = mod.nucleo(cu, {"legame": "coniugi", "a_carico": [{"tipo": "figlio", "eta": 23}]})
+    assert mod.serie_bisogni(0, "morte", nf, cu, c, b)[0]["spese"] == 138_000
+    assert mod.serie_bisogni(0, "invalidita", nf, cu, c, b)[0]["spese"] == 198_000
+    # tassi: R_F 25%, premio della pensione 75%, premio del profilo di chi resta 35%; persona 2 in pensione dopo un anno,
+    # fine a 42: spese 16.000 × (1/1,25 + 1/1,25²) = 23.040; redditi 32.000/1,6 + 16.000/2² = 24.000; debito non scontato
+    t = _cu_sintetico()
+    t["costanti"] = {"R_F": 0.25, "NU_PENSIONE": 0.75}
+    t["persone"][1].update(eta_pensione=41, eta_fine=42, pensione_netta=16_000, nu=0.35)
+    for k, riga in enumerate(t["proiezione"]):
+        riga["persone"][1]["reddito"] = 32_000 if k == 1 else 0
+    t = mod.leggi_capitale_umano(t)
+    r = mod.serie_bisogni(0, "morte", mod.nucleo(t, {"legame": "coniugi"}), t, c, dict(b, quota_spese_persona=1 / 3))[0]
+    assert abs(r["spese"] - 23_040) < 0.01 and abs(r["redditi_di_chi_resta"] - 24_000) < 0.01 and r["debiti"] == 50_000
+
+
+    # i redditi di chi resta si fermano all'orizzonte della misura. Dopo l'invalidità è l'età finale di chi è colpito (50):
+    # l'altra persona, che arriva a 55, porta 5 × 20.000 + 5 × 8.000 = 140.000; dopo la morte l'orizzonte è il suo (15 anni)
+    lungo = _cu_sintetico(); lungo["persone"][1]["eta_fine"] = 55
+    lungo = mod.leggi_capitale_umano(lungo)
+    nl = mod.nucleo(lungo, {"legame": "coniugi"})
+    assert [mod.serie_bisogni(0, e, nl, lungo, c, {"spese_annue": 36_000})[0]["redditi_di_chi_resta"]
+            for e in ("invalidita", "morte")] == [140_000, 180_000]
+
+
+@test("O4 protezione: blocco bisogni validato; la misura si stampa solo se c'è, con il confronto tra le due")
+def t_o4_bisogni_ingresso():
+    tmp = tempfile.mkdtemp()
+    cu = _scrivi_json(os.path.join(tmp, "cu.json"), _cu_sintetico())
+
+    def esegui(bisogni):
+        dati = {"legame": "coniugi"} | ({} if bisogni is None else {"bisogni": bisogni})
+        return run_script(FP, "--from", cu, "--dati", _scrivi_json(os.path.join(tmp, "d.json"), dati), cwd=tmp)
+    ok = {"spese_annue": 24_000}
+    for cattivo, atteso in (([], "bisogni"), ({}, "spese_annue"), ({"spese_annue": -1}, "spese_annue"),
+                            ({"spese_annue": "tante"}, "spese_annue"),
+                            (dict(ok, quota_spese_persona=1.5), "quota_spese_persona"),
+                            (dict(ok, spese_una_tantum=-5), "spese_una_tantum"),
+                            (dict(ok, debiti={}), "debiti"), (dict(ok, debiti=[5]), "debiti"),
+                            (dict(ok, debiti=[{"anni_residui": 5}]), "residuo"),
+                            (dict(ok, debiti=[{"residuo": -1, "anni_residui": 5}]), "residuo"),
+                            (dict(ok, debiti=[{"residuo": 1}]), "anni_residui"),
+                            (dict(ok, debiti=[{"residuo": 1, "anni_residui": 0}]), "anni_residui")):
+        rc, out = esegui(cattivo)
+        assert rc == 1 and "ERRORE:" in out and atteso in out and "Traceback" not in out, (cattivo, out[-300:])
+    rc, out = esegui(None)
+    assert rc == 0 and "misura dei bisogni non calcolata: servono le spese annue del nucleo (blocco `bisogni`)" in out, out
+    rc, out = esegui(ok)
+    assert rc == 0 and "BISOGNI DI CHI RESTA" in out and "non calcolata" not in out and "oltre il 30%" in out, out
+    # quota × (1 + figli a carico) al 100%: le spese dopo la morte si azzerano quando i figli escono
+    for quota, avviso in ((0.5, True), (0.4, False)):
+        dati = {"legame": "coniugi", "a_carico": [{"tipo": "figlio", "eta": 10}],
+                "bisogni": dict(ok, quota_spese_persona=quota)}
+        rc, out = run_script(FP, "--from", cu, "--dati", _scrivi_json(os.path.join(tmp, "d.json"), dati), cwd=tmp)
+        assert rc == 0 and ("quota_spese_persona × (1 + figli a carico)" in out) is avviso, (quota, out[:900])
+
+
+@test("O4 protezione: picco, esaurimento, andamento, scoperto con le coperture; gate nei tre stati; sensibilità")
+def t_o4_forma_gate():
+    mod = carica_modulo(FP)
+    cu = mod.leggi_capitale_umano(_cu_sintetico())
+    n = mod.nucleo(cu, {"legame": "coniugi"})
+    c = {"QUOTA_CONSUMO_PROPRIO": 0.25, "QUOTA_PATRIMONIO_DISPONIBILE": 1.0, "ETA_AUTONOMIA": 26}
+    serie = mod.serie_reddito_perso(0, "morte", n, cu, c)
+    cop = [{"evento": "morte", "capitale": 60_000, "anni_residui": 2, "assicurato": 1},
+           {"evento": "invalidita", "capitale": 99_000, "assicurato": 1}, {"evento": "morte", "capitale": 99_000, "assicurato": 2}]
+    coperto = [mod.capitale_coperto(0, "morte", t, cop) for t in range(5)]
+    assert coperto == [60_000, 60_000, 0, 0, 0]
+    entrambi = [{"evento": "morte_e_invalidita", "capitale": 1_000, "assicurato": 1},
+                {"evento": "non_autosufficienza", "capitale": 5_000, "assicurato": 1}]
+    assert [mod.capitale_coperto(0, e, 30, entrambi) for e in ("morte", "invalidita")] == [1_000, 1_000]
+    f = mod.forma(serie, coperto)
+    assert (f["picco"], f["anno_picco"], f["esaurimento"], f["eta_esaurimento"], f["andamento"]) == (120_000, 0, 4, 44, "decrescente")
+    assert f["eta_picco"] == 40
+    assert f["scoperto"] == [60_000, 27_500, 55_000, 22_500, 0] and f["primo_anno_scoperto"] == 0
+    assert f["scadenza_prima_dell_esaurimento"] == 2
+    inv = mod.forma(mod.serie_reddito_perso(0, "invalidita", n, cu, c), [0] * 5)
+    assert inv["esaurimento"] is None and inv["eta_esaurimento"] is None     # ancora positivo alla pensione
+    assert inv["scadenza_prima_dell_esaurimento"] is None
+
+    def righe(*valori):
+        return [{"t": t, "eta": 40 + t, "fabbisogno": x} for t, x in enumerate(valori)]
+
+    def andamento(*valori):
+        return mod.forma(righe(*valori), [0] * len(valori))["andamento"]
+    assert andamento(10, 50, 30, 0) == "crescente poi decrescente"
+    assert andamento(100, 90, 95, 0) == "decrescente"                       # risale del 5% del picco: entro la tolleranza
+    assert andamento(100, 40, 90, 0) == "irregolare" and andamento(10, 20, 30) == "irregolare"
+    assert andamento(50, 10, 100, 0) == "irregolare"
+    # coperto oltre il fabbisogno: lo scoperto è zero, mai negativo
+    oltre = mod.forma(righe(10, 0), [50, 5])
+    assert oltre["scoperto"] == [0, 0] and oltre["primo_anno_scoperto"] is None
+    zero = righe(0, 0, 0)
+    fz = mod.forma(zero, [0] * 3)
+    assert fz["picco"] == 0 and fz["andamento"] == "nessuno" and fz["esaurimento"] == 0
+    assert fz["primo_anno_scoperto"] is None and fz["scoperto"] == [0, 0, 0]
+    vuota = mod.forma([], [])
+    assert (vuota["picco"], vuota["andamento"], vuota["esaurimento"], vuota["scoperto"]) == (0, "nessuno", None, [])
+    g = mod.gate
+    assert g(serie, f, "morte", 10, False, 28_000) == {"aperto": True, "motivi": []}
+    assert g(serie, f, "morte", 10, True, 28_000)["motivi"] == ["dati d'esempio"]
+    assert "fabbisogno sotto la soglia" in g(zero, fz, "morte", 10, False, 28_000)["motivi"]
+    assert g(serie, f, "invalidita", None, False, 28_000)["aperto"] is True  # l'invalidità non chiede persone a carico
+    assert g(serie, f, "morte", 0, True, 120_000)["motivi"] == ["dati d'esempio", "nessuna persona a carico",
+                                                                "fabbisogno sotto la soglia"]
+    assert mod.lettura(f, {"aperto": False, "motivi": ["dati d'esempio"]}) is None
+    # tabella: ogni cinque anni, il picco (3), l'esaurimento (7) e l'ultimo (13)
+    lunga = righe(10, 20, 30, 50, 30, 20, 10, 0, 0, 0, 0, 0, 0, 0)
+    fl = mod.forma(lunga, [0] * 14)
+    assert (fl["anno_picco"], fl["esaurimento"]) == (3, 7)
+
+    def stampato(funzione, *argomenti):
+        uscita = io.StringIO()
+        with contextlib.redirect_stdout(uscita):
+            funzione(*argomenti)
+        return uscita.getvalue()
+    chiuso = {"aperto": False, "motivi": ["dati d'esempio"]}
+    tabella = stampato(mod.stampa_tabella, [(0, "morte", lunga)], [(0, "morte", fl, chiuso, None)], None, [])
+    assert [int(m) for m in re.findall(r"^\s+(\d+)\s+\d+\s+€", tabella, re.M)] == [0, 3, 5, 7, 10, 13], tabella
+    # serie piatta: la riga dell'andamento dice «all'incirca costante»
+    piatta = mod.forma(righe(100, 99, 100), [0] * 3)
+    testo = stampato(mod.stampa_forme, [(0, "morte", piatta, chiuso, None)], "FORMA")
+    assert "andamento all'incirca costante" in testo and "decrescente" not in testo, testo
+    testo = mod.lettura(f, {"aperto": True, "motivi": []})
+    assert "44" in testo and "non è consulenza" in testo and "€" not in testo  # rimanda alla tabella, nessun capitale
+    assert "scade tra 2 anni" in testo and "cala nel tempo" in testo
+    lungo = mod.lettura(inv, {"aperto": True, "motivi": []})
+    assert "fino alla pensione" in lungo and "non è consulenza" in lungo and "€" not in lungo and "scade" not in lungo
+    s = {(r["parametro"], r["variante"]): r for r in mod.sensibilita(0, n, cu, c)}
+    assert s[("QUOTA_CONSUMO_PROPRIO", "+10 punti")]["picco"] == 100_000     # 0,65 × 200.000 − 30.000
+    assert s[("QUOTA_CONSUMO_PROPRIO", "+10 punti")]["delta"] == -20_000
+    assert s[("QUOTA_CONSUMO_PROPRIO", "−10 punti")]["picco"] == 140_000
+    assert s[("QUOTA_PATRIMONIO_DISPONIBILE", "0,5")]["picco"] == 130_000
+    assert ("legame", "conviventi") in s and {r["evento"] for r in s.values()} == {"morte"}
+    for punti, tasso in (("+1 punto", 0.01), ("−1 punto", -0.01)):           # il patrimonio resta quello del percorso base
+        atteso = 0.75 * (sum(30_000 / (1 + tasso) ** k for k in range(1, 6))
+                         + sum(10_000 / (1 + tasso) ** k for k in range(6, 11))) - 30_000
+        assert abs(s[("R_F", punti)]["picco"] - atteso) < 0.01, punti
+    assert cu["costanti"]["R_F"] == 0.0 and n["legame"] == "coniugi" and "consumo_proprio" not in n["persone"][0]
+    # quota dichiarata dalla persona: la variante parte da quella e resta tra 0 e 1
+    alta = mod.nucleo(cu, {"legame": "coniugi", "persone": [{"consumo_proprio": 0.95}]})
+    r = {(x["parametro"], x["variante"]): x for x in mod.sensibilita(0, alta, cu, c)}
+    assert r[("QUOTA_CONSUMO_PROPRIO", "+10 punti")]["picco"] == 0
+    assert abs(r[("QUOTA_CONSUMO_PROPRIO", "−10 punti")]["picco"] - (0.15 * 200_000 - 30_000)) < 0.01
+    # con le prestazioni INPS il convivente perde la pensione ai superstiti: stesso calcolo del nucleo rifatto a mano
+    dati = {"persone": [{"montante_contributivo": 100_000, "anzianita_contributiva": 10, "ral": 40_000}]}
+    np_ = mod.nucleo(cu, dict(dati, legame="coniugi"))
+    r = {(x["parametro"], x["variante"]): x for x in mod.sensibilita(0, np_, cu, c)}[("legame", "conviventi")]
+    nc = mod.nucleo(cu, dict(dati, legame="conviventi"))
+    atteso = max(x["fabbisogno"] for x in mod.serie_reddito_perso(
+        0, "morte", nc, cu, c, lambda i, evento, t: mod.prestazioni(i, evento, t, nc, cu, c)))
+    assert r["picco"] == atteso and r["delta"] > 0
+    # nessuno dipende dal reddito: la sensibilità è quella dell'invalidità, senza la riga del legame
+    solo = mod.leggi_capitale_umano(_cu_sintetico(due=False))
+    r = mod.sensibilita(0, mod.nucleo(solo, {}), solo, c)
+    # sull'invalidità la quota di consumo proprio non può incidere: nessuna riga, nemmeno nel JSON
+    assert {x["evento"] for x in r} == {"invalidita"} and len(r) == 3
+    assert {x["parametro"] for x in r} == {"R_F", "QUOTA_PATRIMONIO_DISPONIBILE"}
+
+
+@test("O4 protezione: coperture validate; forma, lettura e sensibilità a terminale")
+def t_o4_coperture_ingresso():
+    tmp = tempfile.mkdtemp()
+    cu = _scrivi_json(os.path.join(tmp, "cu.json"), _cu_sintetico())
+
+    def esegui(coperture, *extra, due=True):
+        dati = {"coperture": coperture} | ({"legame": "coniugi"} if due else {})
+        base = cu if due else _scrivi_json(os.path.join(tmp, "s.json"), _cu_sintetico(due=False))
+        return run_script(FP, "--from", base, "--dati", _scrivi_json(os.path.join(tmp, "d.json"), dati), *extra, cwd=tmp)
+    ok = {"evento": "morte", "capitale": 60_000, "anni_residui": 2, "assicurato": 1}
+    for cattivo, atteso in ((dict(ok, evento="furto"), "evento"), ({"capitale": 1, "assicurato": 1}, "evento"),
+                            (dict(ok, capitale=-1), "capitale"), (dict(ok, capitale="tanto"), "capitale"),
+                            ({"evento": "morte", "assicurato": 1}, "capitale"),
+                            (dict(ok, anni_residui=0), "anni_residui"), (dict(ok, anni_residui=None), "anni_residui"),
+                            (dict(ok, assicurato=3), "assicurato"), (dict(ok, assicurato=True), "assicurato"),
+                            ({"evento": "morte", "capitale": 1}, "assicurato")):
+        rc, out = esegui([cattivo])
+        assert rc == 1 and "ERRORE:" in out and atteso in out and "Traceback" not in out, (cattivo, out[-300:])
+    rc, out = esegui([dict(ok, assicurato=2)], due=False)
+    assert rc == 1 and "assicurato" in out and "Traceback" not in out, out[-300:]
+    rc, out = esegui([dict(ok, assicurato="familiare_a_carico")])
+    assert rc == 0, out[-500:]
+    rc, out = esegui([ok], "--set", "SOGLIA_FABBISOGNO=1000")
+    for atteso in ("FORMA DEL FABBISOGNO", "SENSIBILITÀ", "si esaurisce a 44 anni", "fino alla pensione",
+                   "scade tra 2 anni", "non è consulenza", "QUOTA_CONSUMO_PROPRIO +10 punti", "legame conviventi"):
+        assert rc == 0 and atteso in out, (atteso, out)
+    rc, out = esegui([ok], "--set", "SOGLIA_FABBISOGNO=1000000")
+    assert rc == 0 and "lettura non mostrata: fabbisogno sotto la soglia" in out and "non è consulenza" in out, out
+
+
+@test("O4 fisco: tetti che si assorbono, premi del datore, intestazione, tracciabilità, tetto alle spese, riduzioni per reddito, capienza")
+def t_o4_fisco():
+    mod = carica_modulo(FP)
+    cu = mod.leggi_capitale_umano(_cu_sintetico())
+    def conto(coperture, reddito=40_000, k=0, **contribuente):
+        p = dict({"reddito_complessivo": reddito}, **contribuente)
+        n = mod.nucleo(cu, {"legame": "coniugi", "persone": [p, {"reddito_complessivo": 30_000}]})
+        return mod.conto_fiscale(k, n, coperture)
+    def cop(premio, evento="morte", **altro):
+        return dict({"evento": evento, "capitale": 100_000, "premio_annuo": premio, "contraente": 1, "assicurato": 1,
+                     "stipulata_dal_2025": False}, **altro)
+    r = conto([cop(800)])
+    assert (r["premio_nel_tetto"], round(r["detrazione"], 2), round(r["premio_netto"], 2), r["tetto_residuo"]) == (530, 100.70, 699.30, 0)
+    assert any("270" in x for x in r["letture"])                             # euro di premio senza detrazione
+    assert round(conto([cop(400), cop(700, tutela_disabilita_grave=True)])["detrazione"], 2) == 142.50     # 750 assorbe i 530
+    assert round(conto([cop(530), cop(1_000, "non_autosufficienza")])["detrazione"], 2) == 245.32          # 1.291,14 assorbe tutto
+    assert round(conto([cop(400, premio_detratto_dal_datore=300)])["detrazione"], 2) == 43.70             # restano 230 di tetto
+    assert round(conto([cop(1_000, quota_premio_rischio=0.3)])["detrazione"], 2) == 57.00                  # polizza mista: 300 ammessi
+    for non_ammessa, motivo in ((cop(400, pagamento_tracciabile=False), "tracciabile"),
+                                (cop(400, "invalidita", invalidita_minima=3), "5%"),
+                                (cop(400, assicurato=2), "a carico")):
+        r = conto([non_ammessa])
+        assert r["detrazione"] == 0 and motivo in r["premi"][0]["motivo"], r["premi"]
+    assert round(conto([cop(400, assicurato="familiare_a_carico")])["detrazione"], 2) == 76.00
+    assert any("a carico" in x for x in conto([cop(400, assicurato=2)])["letture"])                         # la regola, detta
+    assert conto([cop(400, contraente=2, assicurato=2)])["premio_pagato"] == 0                             # detrae l'altro contribuente
+    # tetto alle spese oltre 75.000: 14.000 × 0,50 = 7.000 (Tabella 11 delle istruzioni del 730/2026)
+    # i premi si contano dopo le altre spese (è quanto il premio aggiunge): di 7.000 non resta nulla per i 530
+    r = conto([cop(530, stipulata_dal_2025=True)], 80_000, altri_oneri_detraibili=7_000)
+    assert (r["premio_dopo_tetto_spese"], r["detrazione"], r["detrazione_utilizzabile"], r["premio_netto"]) == (0, 0, 0, 530)
+    r = conto([cop(530, stipulata_dal_2025=True)], 80_000, altri_oneri_detraibili=6_800)   # restano 200: 200 × 19% = 38
+    assert r["premio_dopo_tetto_spese"] == 200 and (round(r["detrazione"], 2), round(r["premio_netto"], 2)) == (38.00, 492.00)
+    assert conto([cop(530, stipulata_dal_2025=True)], 80_000, altri_oneri_detraibili=20_000)["premio_dopo_tetto_spese"] == 0   # mai negativo
+    assert round(conto([cop(530)], 80_000, altri_oneri_detraibili=7_000)["detrazione"], 2) == 100.70       # contratto del 2024: fuori
+    assert round(conto([cop(530, stipulata_dal_2025=True)], 80_000, altri_oneri_detraibili=7_000, figli_a_carico=3)["detrazione"], 2) == 100.70
+    # con tre figli il coefficiente è 1: 14.000 − 13.800 di altre spese = 200 di posto (con 0,85 sarebbe zero)
+    assert conto([cop(530, stipulata_dal_2025=True)], 80_000, altri_oneri_detraibili=13_800,
+                 figli_a_carico=3)["premio_dopo_tetto_spese"] == 200
+    assert round(conto([cop(530, stipulata_dal_2025=True)], 110_000, altri_oneri_detraibili=7_000, figli_a_carico=1)["detrazione"], 2) == 0  # 8.000 × 0,70 = 5.600, già superati
+    assert round(conto([cop(530)], 180_000)["detrazione"], 2) == 50.35 and conto([cop(530)], 240_000)["detrazione"] == 0
+    assert any("440" in a for a in conto([cop(530)], 210_000)["avvisi"])
+    assert any("capienza" in a for a in conto([cop(530)], 400)["avvisi"])    # IRPEF lorda 92 euro
+    senza = mod.conto_fiscale(0, mod.nucleo(cu, {"legame": "coniugi"}), [cop(530)])
+    assert senza["detrazione"] is None and any("reddito_complessivo" in a for a in senza["avvisi"])
+    assert round(conto([cop(530, stipulata_dal_2025=True)], 80_000)["detrazione"], 2) == 100.70             # altri oneri a zero: nessuna divisione per zero
+    # tetti annidati: 800 ordinari ne usano 530, i 100 per la disabilità grave si aggiungono; il residuo è del tetto più alto
+    r = conto([cop(800), cop(100, tutela_disabilita_grave=True)])
+    assert (r["premio_nel_tetto"], r["tetto_residuo"]) == (630, 120)
+    # con tipi diversi la lettura dice a quali premi vale il residuo
+    residuo = [x for x in r["letture"] if x.startswith("tetto residuo della persona 1")][0]
+    assert "vale per i premi" in residuo and "disabilità grave" in residuo and "ordinari: €0,00" in residuo, residuo
+    assert not any("vale per" in x for x in conto([cop(100)])["letture"])
+    # il datore oltre il tetto del suo tipo occupa posto solo fino a quel tetto: al premio di 400 restano 750 − 530 = 220
+    r = conto([cop(400, tutela_disabilita_grave=True), cop(0, premio_detratto_dal_datore=1_000)])
+    assert (r["premio_nel_tetto"], round(r["detrazione"], 2), r["tetto_residuo"]) == (220, 41.80, 0)
+    assert any("premio_detratto_dal_datore" in a and "€530" in a for a in r["avvisi"]), r["avvisi"]
+    assert not any("premio_detratto_dal_datore" in a for a in conto([cop(400, premio_detratto_dal_datore=530)])["avvisi"])
+    # il datore che riempie il tetto della non autosufficienza lascia agli altri premi solo il resto
+    assert abs(conto([cop(400), cop(0, "non_autosufficienza", premio_detratto_dal_datore=1_000)])["premio_nel_tetto"] - 291.14) < 1e-9
+    # il tetto di 750 vale per il solo rischio di morte
+    r = conto([cop(700, "invalidita", tutela_disabilita_grave=True)])
+    assert r["premio_nel_tetto"] == 530 and any("750" in a for a in r["avvisi"])
+    # contratti di date diverse sotto lo stesso tetto: quota in proporzione ai premi, e solo quella entra nel tetto alle spese
+    r = conto([cop(530), cop(530, stipulata_dal_2025=True)], 80_000, altri_oneri_detraibili=7_000)
+    assert r["premio_dopo_tetto_spese"] == 265                               # i 265 del 2024; per quelli del 2025 non resta posto
+    r = conto([cop(530, stipulata_dal_2025=True)], 80_000, altri_oneri_detraibili=7_000, figlio_con_disabilita=True)
+    assert r["premio_dopo_tetto_spese"] == 530
+    # soglie esatte: a 75.000 niente tetto alle spese, a 100.000 la base è ancora 14.000, a 120.000 e 200.000 nessuna riduzione
+    nuovo = cop(530, stipulata_dal_2025=True)
+    assert any("start-up" in a and "sanitarie" in a and "detrazioni forfetarie" in a
+               for a in conto([nuovo], 80_000)["avvisi"])                     # le spese fuori dal tetto
+    assert conto([nuovo], 75_000, altri_oneri_detraibili=20_000)["premio_dopo_tetto_spese"] == 530
+    assert conto([nuovo], 100_000, altri_oneri_detraibili=6_470)["premio_dopo_tetto_spese"] == 530
+    assert round(conto([cop(530)], 120_000)["detrazione"], 2) == 100.70
+    assert not any("440" in a for a in conto([cop(530)], 200_000)["avvisi"])
+    # senza contraente vale l'assicurato; il tetto residuo dell'altro contribuente è tra le letture; reddito zero non rompe nulla
+    altra = cop(100, assicurato=2); del altra["contraente"]
+    assert conto([altra])["premio_pagato"] == 0 and conto([altra], k=1)["premio_pagato"] == 100
+    assert any("persona 2" in x and "430" in x for x in conto([cop(200), altra])["letture"])
+    # capienza: la detrazione teorica resta, quella utilizzabile non supera l'IRPEF lorda e il premio netto usa questa
+    def capienza(reddito):
+        r = conto([cop(530)], reddito)
+        return ([round(r[x], 2) for x in ("detrazione", "detrazione_utilizzabile", "premio_netto")],
+                [a for a in r["avvisi"] if "l'IRPEF lorda è" in a])
+    valori, avvisi = capienza(0)                                             # IRPEF lorda 0: netto 530 − 0
+    assert valori == [100.70, 0, 530] and len(avvisi) == 1 and "non si usa" in avvisi[0], (valori, avvisi)
+    valori, avvisi = capienza(400)                                           # 400 × 23% = 92; netto 530 − 92 = 438
+    assert valori == [100.70, 92, 438] and len(avvisi) == 1 and "€92,00" in avvisi[0], (valori, avvisi)
+    assert capienza(40_000) == ([100.70, 100.70, 429.30], [])                # 530 − 100,70
+    assert senza["detrazione_utilizzabile"] is None and senza["premio_netto"] is None
+
+    # le detrazioni per lavoro o pensione vengono prima: l'avviso esce se IRPEF lorda − 1.955 < detrazione (100,70), cioè
+    # sotto (1.955 + 100,70) / 23% = 8.937,83 euro; il numero non cambia
+    def imposta_netta(reddito):
+        r = conto([cop(530)], reddito)
+        return round(r["premio_netto"], 2), sum("lavoro o pensione vengono prima" in a for a in r["avvisi"])
+    assert imposta_netta(8_000) == (429.30, 1)
+    assert imposta_netta(8_930) == (429.30, 1) and imposta_netta(8_940) == (429.30, 0)
+    assert imposta_netta(0) == (530, 1)
+    assert not any("vengono prima" in a for a in conto([cop(530)], 240_000)["avvisi"])     # nessuna detrazione, nessun avviso
+    assert not any("vengono prima" in a for a in conto([], 8_000)["avvisi"])
+    # riparto del tetto di premio tra contratti di prima e dal 2025: l'avviso c'è solo se un altro ordine cambia il conto
+    def riparto(coperture, reddito=80_000, altri=20_000):
+        r = conto(coperture, reddito, altri_oneri_detraibili=altri)
+        return round(r["detrazione"], 2), any("non fissa un ordine" in a for a in r["avvisi"])
+    misti = [cop(530), nuovo]
+    assert riparto(misti) == (50.35, True)                                   # restano i soli 265 del 2024: 265 × 19%
+    assert riparto(misti, altri=6_000) == (100.70, False)                    # 6.000 + 530 < 7.000: nessun ordine cambia nulla
+    assert riparto(misti, altri=6_600) == (100.70, True)                     # 6.865 < 7.000, ma con il 2025 per primo 7.130
+    assert riparto([cop(200), cop(300, stipulata_dal_2025=True)])[1] is False   # 500 < 530: ci stanno tutti
+    assert riparto([nuovo, nuovo])[1] is False                               # una sola epoca
+    assert riparto(misti, 70_000) == (100.70, False)                         # sotto 75.000 nessun tetto alle spese
+    assert riparto(misti, 240_000) == (0, False)                             # detrazione azzerata comunque
+    # epoche diverse sotto tetti annidati: 530 del 2024, poi 761,14 del 2025 che le altre spese lasciano fuori: 530 × 19%
+    assert riparto([cop(530), cop(1_291.14, "non_autosufficienza", stipulata_dal_2025=True)]) == (100.70, True)
+    # il contrario: i 530 del 2025 restano fuori dal tetto alle spese, contano i 761,14 del 2024: 761,14 × 19% = 144,62
+    assert riparto([nuovo, cop(1_291.14, "non_autosufficienza")]) == (144.62, True)
+    # oltre il tetto alle spese sceglie il contribuente (circolare AdE 6/E/2025): il conto mette i premi per ultimi,
+    # l'avviso dà la detrazione con i premi per primi
+    def scelta(coperture, reddito=80_000, altri=7_000):
+        r = conto(coperture, reddito, altri_oneri_detraibili=altri)
+        return round(r["detrazione"], 2), [a for a in r["avvisi"] if "6/E/2025" in a]
+    for coperture, reddito, altri, ultimi, primi in (
+            ([nuovo], 80_000, 7_000, 0, "€100,70"),                          # 530 × 19%
+            ([nuovo], 80_000, 6_800, 38.00, "€100,70"),                      # restano 200 × 19%
+            ([nuovo], 180_000, 4_000, 0, "€50,35"),                          # tetto 8.000 × 0,50 = 4.000; metà detrazione
+            (misti, 80_000, 7_000, 50.35, "€100,70"),                        # i 265 del 2024 restano comunque: 265 × 19%
+            # prima il tetto alle spese, poi la riduzione per reddito: restano 200 di posto, 200 × 19% × 0,5
+            ([nuovo], 180_000, 3_800, 19.00, "€50,35")):
+        valore, avvisi = scelta(coperture, reddito, altri)
+        assert valore == ultimi and len(avvisi) == 1 and primi in avvisi[0] and "per ultimi" in avvisi[0], (valore, avvisi)
+    # il tetto non morde, il contratto è del 2024, il reddito è sotto la soglia o azzera la detrazione: nessun avviso
+    assert scelta([nuovo], altri=6_470) == (100.70, [])                      # 6.470 + 530 = 7.000 esatti
+    assert not scelta([cop(530)])[1] and not scelta([nuovo], 70_000)[1] and not scelta([nuovo], 240_000)[1]
+    assert any("spese sanitarie" in a for a in conto([cop(530)], 210_000)["avvisi"])   # fuori dal taglio di 440 euro
+    # stipulata_dal_2025 assente vale «fino al 2024»: fuori dal tetto alle spese (530 × 19%), e oltre 75.000 lo dice
+    senza_data = cop(530); del senza_data["stipulata_dal_2025"]
+    def data_mancante(coperture, reddito):
+        r = conto(coperture, reddito, altri_oneri_detraibili=7_000)
+        return round(r["detrazione"], 2), sum("manca stipulata_dal_2025" in a for a in r["avvisi"])
+    assert data_mancante([senza_data], 80_000) == (100.70, 1)
+    assert data_mancante([senza_data], 75_000) == (100.70, 0)
+    assert data_mancante([cop(530)], 80_000) == (100.70, 0)
+    assert data_mancante([dict(senza_data, premio_annuo=0)], 80_000) == (0, 0)
+    vuoto = conto([])
+    assert (vuoto["detrazione"], vuoto["tetto_residuo"], vuoto["letture"]) == (0, 530, [])
+
+
+@test("O4 fisco: campi fiscali validati, conto a terminale, letture solo con dati veri")
+def t_o4_fisco_ingresso():
+    tmp = tempfile.mkdtemp()
+    cu = _scrivi_json(os.path.join(tmp, "cu.json"), _cu_sintetico())
+    solo = _scrivi_json(os.path.join(tmp, "s.json"), _cu_sintetico(due=False))
+
+    def esegui(copertura, persona=None, base=cu):
+        dati = {"coperture": [copertura], "persone": [persona or {}]} | ({"legame": "coniugi"} if base == cu else {})
+        return run_script(FP, "--from", base, "--dati", _scrivi_json(os.path.join(tmp, "d.json"), dati), cwd=tmp)
+    ok = {"evento": "morte", "capitale": 60_000, "premio_annuo": 800, "assicurato": 1}
+    for campo, valori in (("premio_annuo", (-1, "tanto", None)), ("quota_premio_rischio", (1.5, -0.1, True)),
+                          ("premio_detratto_dal_datore", (-1,)), ("contraente", (3, True, None, "familiare_a_carico")),
+                          ("invalidita_minima", (-1, 101)), ("stipulata_dal_2025", (1, "2025-03")),
+                          ("pagamento_tracciabile", ("si",)), ("tutela_disabilita_grave", (0,))):
+        for valore in valori:
+            rc, out = esegui(dict(ok, **{campo: valore}))
+            assert rc == 1 and "ERRORE:" in out and campo in out and "Traceback" not in out, (campo, valore, out[-300:])
+    for campo, valori in (("reddito_complessivo", (-1, "x")), ("altri_oneri_detraibili", (-1,)),
+                          ("figli_a_carico", (-1, 1.5)), ("figlio_con_disabilita", (1,))):
+        for valore in valori:
+            rc, out = esegui(ok, {campo: valore})
+            assert rc == 1 and "ERRORE:" in out and campo in out and "Traceback" not in out, (campo, valore, out[-300:])
+    rc, out = esegui(dict(ok, contraente=2), base=solo)
+    assert rc == 1 and "contraente" in out and "Traceback" not in out, out[-300:]
+    rc, out = esegui(dict(ok, assicurato="familiare_a_carico"))               # chi detrae non si può dedurre
+    assert rc == 1 and "contraente" in out and "Traceback" not in out, out[-300:]
+    rc, out = esegui(ok, {"reddito_complessivo": 40_000})
+    for atteso in ("DETRAZIONE DEI PREMI", "€100,70", "€699,30", "€270,00"):
+        assert rc == 0 and atteso in out, (atteso, out)
+    assert "utilizzabile" not in out, out[-600:]
+    rc, out = esegui(ok, {"reddito_complessivo": 400})                       # 800 − 92 = 708
+    assert rc == 0 and "utilizzabile €92,00" in out and "€708,00" in out, out[-600:]
+    rc, out = esegui(ok)
+    assert rc == 0 and "manca reddito_complessivo" in out and "Traceback" not in out, out[-600:]
+    rc, out = run_script(FP, cwd=tmp)                                         # l'esempio: il conto sì, le letture no
+    assert rc == 0 and "DETRAZIONE DEI PREMI" in out and "€79,80" in out and "contraente e assicurato diversi" in out, out[-900:]
+    assert "tetto residuo della persona" not in out, out[-900:]
+
+
+@test("O4 protezione: report e JSON sull'esempio e sul nucleo sintetico; la serie all'anno 0 è il fabbisogno di oggi; disclaimer")
+def t_o4_report_json():
+    tmp = tempfile.mkdtemp()
+    rc, out = run_script(FP, "--json", "p.json", cwd=tmp)                    # senza argomenti: l'esempio
+    assert rc == 0 and "dati d'esempio" in out and "Traceback" not in out, out[-400:]
+    d = json.load(open(os.path.join(tmp, "p.json"), encoding="utf-8"))
+    assert d["dati_esempio"] is True and len(d["persone"]) == 2 and d["perimetro"]["bisogni"] is True
+    assert d["perimetro"] == {"n_persone": 2, "legame": "coniugi", "a_carico": 1, "prestazioni_inps": True, "bisogni": True}
+    for p in d["persone"]:
+        for ev in ("morte", "invalidita"):
+            e = p[ev]
+            assert e["serie"][0]["fabbisogno"] == e["oggi"]["reddito_perso"]["fabbisogno"]
+            assert e["serie"][0]["fabbisogno_bisogni"] == e["oggi"]["bisogni"]["fabbisogno"]
+            assert set(e["serie"][0]) == {"t", "eta", "fabbisogno", "fabbisogno_segno", "fabbisogno_bisogni", "coperto",
+                                          "scoperto"}
+            assert e["gate"] == {"aperto": False, "motivi": ["dati d'esempio"]} and e["lettura"] is None
+    assert "è la lettura di una stima" not in out                            # gate chiuso: mai la lettura
+    assert "non è consulenza" in d["disclaimer"] and d["disclaimer"] in out
+    assert [x["persona"] for x in d["fisco"]["contribuenti"]] == [1, 2]
+    assert d["fisco"]["contribuenti"][1]["premi"][0]["ammesso"] is False      # la polizza incrociata dell'esempio
+    assert all(x["letture"] == [] and "detrazione_utilizzabile" in x for x in d["fisco"]["contribuenti"])
+    assert d["avvisi"] and all(a in out for a in d["avvisi"])                  # anche quelli sulle stime INPS
+    assert any("maggiorazione" in a for a in d["avvisi"])
+    assert {x["persona"] for x in d["sensibilita"]} == {1, 2}
+    # ordine delle sezioni (spec §8.2)
+    sezioni = ("PERIMETRO", "FABBISOGNO (reddito perso", "BISOGNI DI CHI RESTA", "ANNO PER ANNO", "FORMA DEL FABBISOGNO",
+               "SENSIBILITÀ", "DETRAZIONE DEI PREMI", "ALL'INCASSO", d["disclaimer"])
+    posizioni = [out.index(x) for x in sezioni]
+    assert posizioni == sorted(posizioni), posizioni
+    cu = _scrivi_json(os.path.join(tmp, "cu.json"), _cu_sintetico())
+    dati = _scrivi_json(os.path.join(tmp, "d.json"), {"legame": "coniugi"})
+    rc, out = run_script(FP, "--from", cu, "--dati", dati, "--json", "s.json", cwd=tmp)
+    s = json.load(open(os.path.join(tmp, "s.json"), encoding="utf-8"))
+    assert rc == 0 and [r["fabbisogno"] for r in s["persone"][0]["morte"]["serie"]] == [120_000, 87_500, 55_000, 22_500, 0]
+    assert s["persone"][0]["morte"]["gate"]["aperto"] is True and "€120.000" in out
+    assert "al lordo delle prestazioni INPS" in out and "misura dei bisogni non calcolata" in out
+    assert s["perimetro"]["prestazioni_inps"] is False and s["perimetro"]["bisogni"] is False
+    assert s["persone"][0]["morte"]["oggi"] == {"reddito_perso": {"perso": 150_000, "prestazioni": 0, "patrimonio": 30_000,
+                                                "fabbisogno": 120_000, "fabbisogno_segno": 120_000}, "bisogni": None}
+    assert s["persone"][0]["morte"]["serie"][4]["fabbisogno_segno"] == -10_000
+    assert s["persone"][0]["morte"]["serie"][0]["fabbisogno_bisogni"] is None
+    assert s["persone"][0]["morte"]["lettura"] in out
+    # un JSON della lente fatto sull'esempio resta d'esempio anche con --from e --dati: gate chiuso
+    finto = _cu_sintetico(); finto["dati_esempio"] = True
+    rc, uscita = run_script(FP, "--from", _scrivi_json(os.path.join(tmp, "es.json"), finto), "--dati", dati, "--json", "es-p.json",
+                         cwd=tmp)
+    es = json.load(open(os.path.join(tmp, "es-p.json"), encoding="utf-8"))
+    assert rc == 0 and es["dati_esempio"] is True and "dati d'esempio" in uscita, uscita[-300:]
+    assert es["persone"][0]["morte"]["gate"] == {"aperto": False, "motivi": ["dati d'esempio"]}
+    assert es["persone"][0]["morte"]["lettura"] is None
+    # minore 2: il disclaimer e la nota sull'incasso non sono costanti sovrascrivibili
+    for nome in ("DISCLAIMER", "NOTA_INCASSO", "_DISCLAIMER", "_NOTA_INCASSO"):
+        rc, uscita = run_script(FP, "--from", cu, "--dati", dati, "--set", f"{nome}='Consulenza personalizzata'", cwd=tmp)
+        assert rc != 0 and "FABBISOGNO DI PROTEZIONE" not in uscita and "Traceback" not in uscita, (nome, uscita[-400:])
+    aiuto = run_script(FP, "--help")[1]
+    assert "DISCLAIMER" not in aiuto and "NOTA_INCASSO" not in aiuto, aiuto[-900:]
+    # tabella: anni 0 e 5…, picco e ultimo, senza doppioni
+    tabella = out.split("ANNO PER ANNO")[1].split("FORMA DEL")[0].split("persona 1, morte")[1].split("persona 1, invalid")[0]
+    assert [int(m) for m in re.findall(r"^\s+(\d+)\s+\d+\s+€", tabella, re.M)] == [0, 4], tabella
+    rc, out = run_script(FP, "--from", cu, "--dati", dati, "--set", "QUOTA_CONSUMO_PROPRIO=0.35", "--json", "s2.json", cwd=tmp)
+    assert rc == 0 and json.load(open(os.path.join(tmp, "s2.json"), encoding="utf-8"))["persone"][0]["morte"]["serie"][0]["fabbisogno"] == 100_000
+    solo = _scrivi_json(os.path.join(tmp, "solo.json"), _cu_sintetico(due=False))
+    rc, out = run_script(FP, "--from", solo, "--json", "s3.json", cwd=tmp)
+    s3 = json.load(open(os.path.join(tmp, "s3.json"), encoding="utf-8"))
+    assert rc == 0 and s3["persone"][0]["morte"] is None and "nessuna persona dipende da questo reddito" in out
+    assert "QUOTA_CONSUMO_PROPRIO" not in out and "R_F +1 punto" in out       # sull'invalidità non può muovere nulla
+    pensionato = _cu_sintetico(due=False); pensionato["persone"][0]["eta_pensione"] = 40
+    rc, out = run_script(FP, "--from", _scrivi_json(os.path.join(tmp, "v.json"), pensionato), "--json", "s4.json", cwd=tmp)
+    s4 = json.load(open(os.path.join(tmp, "s4.json"), encoding="utf-8"))
+    assert rc == 0 and s4["persone"][0]["morte"] is None and s4["persone"][0]["invalidita"] is None
+
+
+@test("O4 protezione: assistenza non contata, serie piatta, soglia di default, picco zero, singolare, --json -, premi assenti")
+def t_o4_report_casi():
+    mod = carica_modulo(FP)
+    tmp = tempfile.mkdtemp()
+
+    def esegui(cu, dati, *altro):
+        rc, out = run_script(FP, "--from", _scrivi_json(os.path.join(tmp, "cu.json"), cu),
+                             "--dati", _scrivi_json(os.path.join(tmp, "d.json"), dati), "--json", "p.json", *altro, cwd=tmp)
+        assert rc == 0, out[-400:]
+        return out, json.load(open(os.path.join(tmp, "p.json"), encoding="utf-8"))
+    coniugi = {"legame": "coniugi"}
+    # costi di assistenza assenti o a zero: lo dice, persona per persona
+    out, d = esegui(_cu_sintetico(), dict(coniugi, persone=[{"costi_assistenza_annui": 0}]))
+    for n in (1, 2):
+        assert any(a.startswith(f"persona {n}: ") and "assistenza" in a for a in d["avvisi"]), d["avvisi"]
+    out, d = esegui(_cu_sintetico(), dict(coniugi, persone=[{"costi_assistenza_annui": 5_000}]))
+    assert not any(a.startswith("persona 1: ") and "assistenza" in a for a in d["avvisi"]), d["avvisi"]
+    # con i costi di assistenza la scomposizione li nomina: solo per l'invalidità di chi li ha
+    out_a, _ = esegui(_cu_sintetico(), dict(coniugi, persone=[{"costi_assistenza_annui": 5_000}],
+                                            bisogni={"spese_annue": 24_000}))
+    assert out_a.count("perso e assistenza €") == 1 and out_a.count("spese e assistenza €") == 1, out_a
+    for misura in ("perso e assistenza €", "spese e assistenza €"):
+        prima = out_a[:out_a.index(misura)].rstrip().splitlines()[-1]
+        assert "persona 1, invalidità" in prima, (misura, prima)
+    # premi assenti: niente avviso sul reddito mancante e niente letture
+    assert all(x["avvisi"] == [] and x["letture"] == [] for x in d["fisco"]["contribuenti"]), d["fisco"]
+    assert "manca reddito_complessivo" not in out and "DETRAZIONE DEI PREMI" not in out
+    # serie piatta: l'andamento resta «decrescente», la lettura non parla di un capitale che cala
+    piatta = mod.forma([{"t": t, "eta": 40 + t, "fabbisogno": x} for t, x in enumerate((100, 99, 100))], [0] * 3)
+    testo = mod.lettura(piatta, {"aperto": True, "motivi": []})
+    assert piatta["andamento"] == "decrescente" and "costante" in testo and "cala" not in testo, testo
+    # soglia di default: il netto annuo della persona (28.000), senza --set
+    for in_piu, aperto in ((92_000, False), (91_999, True)):
+        cu = _cu_sintetico()
+        for riga in cu["proiezione"]:
+            riga["portafoglio"] += in_piu
+        _, d = esegui(cu, coniugi)
+        assert d["persone"][0]["morte"]["gate"]["aperto"] is aperto, (in_piu, d["persone"][0]["morte"]["gate"])
+    # picco zero
+    cu = _cu_sintetico()
+    for riga in cu["proiezione"]:
+        riga["portafoglio"] += 1_000_000
+    out, d = esegui(cu, coniugi)
+    assert "persona 1, morte: nessun fabbisogno in nessun anno" in out, out
+    assert d["persone"][0]["morte"]["forma"]["picco"] == 0 and d["persone"][0]["morte"]["lettura"] is None
+    # singolare: dipendenza di un anno e picco tra un anno
+    out, _ = esegui(_cu_sintetico(due=False), {"a_carico": [{"tipo": "altro", "eta": 70, "fino_a_eta": 71}]})
+    assert "per 1 anno da oggi" in out and "per 1 anni" not in out, out
+    cu = _cu_sintetico()
+    cu["proiezione"][0]["portafoglio"] = 200_000
+    out, _ = esegui(cu, coniugi)
+    assert "(tra 1 anno)" in out and "tra 1 anni" not in out, out
+    # --json - scrive il JSON su stdout, senza report e senza un file chiamato «-»
+    rc, stdout, stderr = run_script_split(FP, "--from", os.path.join(tmp, "cu.json"), "--dati", os.path.join(tmp, "d.json"),
+                                          "--json", "-", cwd=tmp)
+    assert rc == 0 and json.loads(stdout)["persone"] and not os.path.exists(os.path.join(tmp, "-")), stderr
+
+
+@test("O4 reference: numeri uguali allo script, doppia citazione dal 2027, file nuovi obbligati al marcatore")
+def t_o4_reference():
+    mod = carica_modulo(FP)
+    R = lambda skill, nome: open(os.path.join(SKILLS, skill, "references", nome), encoding="utf-8").read()
+    fisco, prev, metodo = R("it-tax-optimization", "polizze-rischio.md"), R("it-pianificazione", "superstiti-e-invalidita.md"), \
+        R("it-pianificazione-obiettivi", "fabbisogno-protezione.md")
+    for valore in ("19%", "530", "750", "1.291,14", "120.000", "240.000", "75.000", "14.000", "8.000", "0,50", "0,70", "0,85", "5%"):
+        assert valore in fisco, valore
+    for vecchia, nuova in (("art. 15 c. 1 lett. f)", "art. 14 c. 1 lett. o)"), ("art. 15 c. 2", "art. 14 c. 6"),
+                           ("art. 15 c. 3-bis", "art. 14 c. 8"), ("art. 16-ter", "art. 18"),
+                           ("art. 12 c. 1 lett. c) D.Lgs. 346/1990", "art. 97 c. 1 lett. c) D.Lgs. 123/2025")):
+        assert vecchia in fisco and nuova in fisco, (vecchia, nuova)
+    mappa = R("it-tax-optimization", "mappa-nuovo-tuir.md")
+    for riga in ("art. 14 c. 1 lett. o)", "art. 14 c. 6", "art. 14 c. 8", "art. 18 c. 5", "art. 51 c. 2 lett. a)"):
+        assert riga in mappa, riga
+    for valore in ("60%", "80%", "100%", "70%", "7.954,05", "57 anni", "60 anni", "40 anni", "162/2022"):
+        assert valore in prev, valore
+    assert _euro_it(mod.TRATTAMENTO_MINIMO_ANNUO) in prev or "7.954,05" in prev
+    for parola in ("QUOTA_CONSUMO_PROPRIO", "ETA_AUTONOMIA", "QUOTA_PATRIMONIO_DISPONIBILE", "Chen", "non è consulenza"):
+        assert parola in metodo, parola
+    for rel in ("it-tax-optimization/references/polizze-rischio.md", "it-pianificazione/references/superstiti-e-invalidita.md",
+                "it-pianificazione-obiettivi/assets/fabbisogno-protezione.py"):
+        assert rel in OBBLIGATI_FRESHNESS, rel
+    frase = ("Le detrazioni per lavoro o pensione vengono prima di quella dei premi: con un reddito basso la detrazione dei "
+             "premi può essere in tutto o in parte inutilizzabile e il premio netto può essere pari al premio pagato.")
+    spec = open(os.path.join(ROOT, "docs", "sviluppo", "specs", "2026-12-29-ondata-4-protezione-design.md"),
+                encoding="utf-8").read()
+    esecuzione = spec.split("**Scelte prese in esecuzione**")[1].split("## 15.")[0]
+    for nome, testo in (("polizze-rischio", fisco), ("fabbisogno-protezione", metodo), ("spec §14", esecuzione)):
+        assert frase in testo, nome
+    for scelta in ("protezione_cambiata", "conto fiscale dei premi è tolto", "anche a gate chiuso"):
+        assert scelta in esecuzione, scelta
+    assert "regola del coefficiente dei 57 anni" in prev
+    assert "più €300 già detratti dal datore" in fisco and "interessi dei mutui e dei prestiti agrari" in fisco
+    # le costanti dello script come le scrivono le reference
+    it = lambda x: f"{x:,.2f}".replace(",", "§").replace(".", ",").replace("§", ".")
+    for volte, quota in mod.FASCE_CUMULO:
+        soglia = it(volte * mod.TRATTAMENTO_MINIMO_ANNUO)
+        assert any(soglia in r and f"{quota:.0%}" in r for r in prev.splitlines()), (soglia, quota)
+    assert it(mod.TRATTAMENTO_MINIMO_ANNUO) in prev and it(mod.TETTO_NON_AUTOSUFFICIENZA) in fisco
+
+
+@test("igiene O4: nessuna uscita di fabbisogno-protezione.py raccomanda, nomina compagnie o stima un premio")
+def t_o4_igiene_uscite():
+    tmp = tempfile.mkdtemp()
+    cu = _scrivi_json(os.path.join(tmp, "cu.json"), _cu_sintetico())
+    dati = _scrivi_json(os.path.join(tmp, "d.json"), json.load(open(asset("it-pianificazione-obiettivi", "esempio-protezione.json"), encoding="utf-8")))
+    rc, out = run_script(FP, "--from", cu, "--dati", dati, "--json", "p.json", cwd=tmp)   # gate aperto: il caso peggiore
+    assert rc == 0, out[-300:]
+    d = json.load(open(os.path.join(tmp, "p.json"), encoding="utf-8"))
+    assert d["persone"][0]["morte"]["gate"]["aperto"] is True and d["persone"][0]["morte"]["lettura"] in out
+    testo = (out + open(os.path.join(tmp, "p.json"), encoding="utf-8").read() + open(FP, encoding="utf-8").read()).lower()
+    for vietato in ("compra", "sottoscriv", "devi assicurar", "ti consigli", "conviene stipular", "preventivo", "premio stimato"):
+        assert vietato not in testo, vietato
+
+
+@test("O4 documentazione: comando, Step 9, schema dei dati, rimandi, README, CHANGELOG e ROADMAP allineati")
+def t_o4_documentazione():
+    L = lambda *p: open(os.path.join(ROOT, *p), encoding="utf-8").read()
+    comando = L("commands", "protezione.md")
+    assert "disable-model-invocation" in comando and "$ARGUMENTS" in comando and "non è consulenza" in comando
+    skill = L("skills", "it-pianificazione-obiettivi", "SKILL.md")
+    for atteso in ("Step 9", "fabbisogno-protezione.py", "${CLAUDE_SKILL_DIR}", "protezione.json", "legame", "a_carico", "bisogni",
+                   "coperture", "references/fabbisogno-protezione.md", "mai un prodotto"):
+        assert atteso in skill, atteso
+    step9 = skill.split("### Step 9")[1].split("\n## ")[0]
+    m = carica_modulo(FP)
+    for tupla in ("CHIAVI_DATI", "CHIAVI_A_CARICO", "CHIAVI_PERSONA", "CHIAVI_BISOGNI", "CHIAVI_DEBITO", "CHIAVI_COPERTURA"):
+        for chiave in getattr(m, tupla):
+            assert f"`{chiave}`" in step9 or f'"{chiave}"' in step9, f"Step 9: manca la chiave {chiave} ({tupla})"
+    assert "superstiti-e-invalidita.md" in L("skills", "it-pianificazione", "SKILL.md")
+    assert "polizze-rischio.md" in L("skills", "it-tax-optimization", "SKILL.md")
+    cu = L("skills", "it-pianificazione-obiettivi", "references", "capitale-umano.md")
+    assert "Sono sviluppi futuri: polizza vita" not in cu and "fabbisogno-protezione.md" in cu
+    readme, changelog, roadmap = L("README.md"), L("CHANGELOG.md"), L("ROADMAP.md")
+    assert "/protezione" in readme and "fabbisogno-protezione.py" in readme
+    assert "fabbisogno-protezione.py" in changelog.split("## v0.14.0")[0]
+    assert re.search(r"\[x\][^\n]*[Pp]olizza vita[^\n]*fabbisogno-protezione\.py|\[x\][^\n]*fabbisogno-protezione\.py", roadmap), "ROADMAP: voce della polizza vita non spuntata"
+
+
 @test("T16 composizione ETF: lettura della tabella (intestazione, preambolo, fine, numeri, formati di file)")
 def t_ce_lettura():
     m = carica_modulo(asset(*CE))
@@ -6223,7 +7295,7 @@ def t_ce_documentazione():
     step8 = skill.split("Step 8")[1]
     assert "${CLAUDE_SKILL_DIR}/assets/importa-composizione-etf.py" in step8 and "--strumento" in step8
     assert step8.index("importa-composizione-etf.py") < step8.index("capitale-umano.py\" --dati"), step8[:600]
-    assert "references/composizione-etf.md" in skill and 'version: "0.26"' in skill
+    assert "references/composizione-etf.md" in skill and 'version: "0.27"' in skill
     ref = open(os.path.join(ob, "references", "composizione-etf.md"), encoding="utf-8").read()
     for parola in ("iShares", "Xtrackers", "Vanguard", "Amundi", "SPDR", "ICB", "da confermare", "non si ridistribuisc",
                    "${CLAUDE_SKILL_DIR}/assets/importa-composizione-etf.py"):
@@ -6236,7 +7308,7 @@ def t_ce_documentazione():
     t16 = open(os.path.join(ROOT, "ROADMAP.md"), encoding="utf-8").read().split("**T16")[1]
     assert "composizione-etf" in t16 and "Look-through" in t16 and "tedesc" in t16, t16[:400]
     readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
-    assert "Tutti i 18 script" in readme and "importa-composizione-etf.py" in readme
+    assert "Tutti i 19 script" in readme and "importa-composizione-etf.py" in readme
     assert "importatore della composizione" in open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8").read().lower()
 
 
@@ -7282,6 +8354,9 @@ def _json_esempio():
              [os.path.join(FIXTURES, "estratto-look-through.csv"), "--anno", "2026"]),
             ("lt.json", OB("look-through-portafoglio.py"),
              ["--composizione", os.path.join(FIXTURES, "composizione-look-through-v5.csv"), "--posizioni", "broker-lt.json"]),
+            # la protezione (O4) gira sull'esempio dello script (dati_esempio vero) e NON entra in _tutti_i_json(): le prove
+            # anonimizzate su quell'elenco la rifiuterebbero, come il capitale umano e il piano d'esempio
+            ("protezione.json", OB("fabbisogno-protezione.py"), []),
         ]
         for nome, script, args in lanci:
             rc, out = run_script(script, *args, "--json", nome, cwd=tmp)
@@ -7331,6 +8406,266 @@ def _piano_utente(modifica=None, prefisso="utente-"):
     return _json_variante("piano.json", come_da_dati, prefisso=prefisso)
 
 
+@test("O4 cruscotto: il JSON di protezione riconosciuto con una firma sola, bundle con i valori di origine e senza testi dell'utente")
+def t_o4_cruscotto_bundle():
+    mod, js = carica_modulo(asset("it-revisione", "genera-cruscotto.py")), _json_esempio()
+    p = json.load(open(js["protezione.json"], encoding="utf-8"))
+    assert mod.riconosci(p) == "protezione" and sum(1 for _, f in mod.FIRME if f(p)) == 1
+    for nome in js:                                                           # nessun altro JSON del plugin ha questa firma
+        if nome != "protezione.json":
+            assert mod.riconosci(json.load(open(js[nome], encoding="utf-8"))) != "protezione", nome
+    rc, so, se, b, html = _cruscotto(js["protezione.json"])
+    assert rc == 0 and "protezione" in so.split("Sezioni:")[1], se[-300:]
+    pr = b["protezione"]
+    assert b["versione"] == 2
+    assert pr["dati_esempio"] is True and len(pr["persone"]) == 2 and pr["disclaimer"] == p["disclaimer"]
+    assert (pr["legame"], pr["n_a_carico"], pr["prestazioni_inps"]) == ("coniugi", 1, True)
+    e, o = pr["persone"][0]["morte"], p["persone"][0]["morte"]
+    assert e["oggi"] == o["oggi"]["reddito_perso"]["fabbisogno"] and e["picco"] == o["forma"]["picco"]
+    assert e["oggi_bisogni"] == o["oggi"]["bisogni"]["fabbisogno"] and e["costante"] is o["forma"]["costante"]
+    assert [r["fabbisogno"] for r in e["serie"]] == [r["fabbisogno"] for r in o["serie"]]
+    assert all(set(r) == {"eta", "fabbisogno", "coperto"} for r in e["serie"])
+    assert e["gate_aperto"] is False and e["motivi_gate"] == ["dati d'esempio"]
+    assert pr["avvisi_omessi"] == len(p["avvisi"]) and all(a not in html for a in p["avvisi"])
+    assert pr["fisco"][1]["n_premi_non_ammessi"] == 1
+    motivo = p["fisco"]["contribuenti"][1]["premi"][0]["motivo"]
+    assert motivo and motivo not in json.dumps(b, ensure_ascii=False) and "lettura" not in json.dumps(pr)
+    rc, _, se, _, _ = _cruscotto(js["protezione.json"], _json_variante("protezione.json", lambda d: None))
+    assert rc == 1 and "protezione" in se and "Traceback" not in se, se[-300:]   # due JSON dello stesso tipo
+    def monco(d):
+        del d["fisco"]
+    assert mod.riconosci(json.load(open(_json_variante("protezione.json", monco), encoding="utf-8"))) != "protezione"
+    # senza reddito dichiarato il conto fiscale ha dei null, che restano null; senza evento la voce è null
+    def buchi(d):
+        d["fisco"]["contribuenti"][0]["detrazione"] = None
+        d["persone"][1]["morte"] = None
+    rc, _, se, b2, _ = _cruscotto(_json_variante("protezione.json", buchi, prefisso="buchi-"))
+    assert rc == 0, se[-300:]
+    assert b2["protezione"]["fisco"][0]["detrazione"] is None and b2["protezione"]["persone"][1]["morte"] is None
+    def senza_picco(d):
+        del d["persone"][0]["morte"]["forma"]["picco"]
+    rc, _, se, _, _ = _cruscotto(_json_variante("protezione.json", senza_picco, prefisso="senza-picco-"))
+    assert rc == 1 and "manca persone[0].morte.forma.picco" in se and "Traceback" not in se, se[-300:]
+    rc, _, se, senza, _ = _cruscotto(js["alloc.json"])
+    assert rc == 0 and senza["protezione"] is None, se[-300:]
+
+
+@test("O4 cruscotto: versione anonimizzata, importi in indice, conto fiscale assente, ogni campo classificato")
+def t_o4_cruscotto_anonimo():
+    mod, js = carica_modulo(asset("it-revisione", "genera-cruscotto.py")), _json_esempio()
+    tmp = os.path.dirname(js["cu.json"])
+    cu = _scrivi_json(os.path.join(tmp, "cu-sint.json"), _cu_sintetico())
+    dati = _scrivi_json(os.path.join(tmp, "prot-dati.json"), _protezione_ricca())
+    rc, out = run_script(FP, "--from", cu, "--dati", dati, "--json", "prot-sint.json", cwd=tmp)
+    assert rc == 0, out[-300:]
+    sorgente = os.path.join(tmp, "prot-sint.json")
+    rc, so, se, pieno, _ = _cruscotto(sorgente)
+    assert rc == 0, se[-300:]
+    assert not [p for p, _ in mod.foglie_numeriche(pieno) if mod.classifica(p) is None]
+    assert not [p for p, v in mod.foglie_testo(pieno) if v != "" and mod.classifica_testo(p) is None]
+    rc, so, se, b, html = _cruscotto(sorgente, extra=("--anonimo",))
+    assert rc == 0, se[-300:]
+    pr = b["protezione"]
+    assert pr["fisco"] is None and pr["persone"][0]["morte"]["gate_aperto"] is True
+    assert pr["persone"][0]["morte"]["oggi"] != 120_000 and pr["persone"][0]["morte"]["eta_esaurimento"] == 44
+    assert pr["persone"][0]["morte"]["andamento"] == pieno["protezione"]["persone"][0]["morte"]["andamento"]
+    assert pr["legame"] == "coniugi" and pr["disclaimer"] == pieno["protezione"]["disclaimer"]
+    blocco = re.search(r'<script id="dati" type="application/json">(.*?)</script>', html, re.S).group(1)
+    assert "€" not in blocco and "premio" not in blocco and json.loads(blocco) == b
+    veri = {round(v) for p, v in mod.foglie_numeriche(pieno) if mod.classifica(p) == "euro" and abs(v) >= 1000}
+    rimasti = {round(v) for p, v in mod.foglie_numeriche(b) if mod.classifica(p) == "euro"}
+    assert veri and not (veri & rimasti), sorted(veri & rimasti)
+    vero, anon = pieno["protezione"]["persone"][0]["morte"], pr["persone"][0]["morte"]
+    assert vero["oggi_bisogni"] > 0 and anon["oggi_bisogni"] != vero["oggi_bisogni"]
+    assert any(r["coperto"] > 0 for r in vero["serie"]) and pieno["protezione"]["fisco"][0]["premio_pagato"] == 420
+    assert all(a["coperto"] < v["coperto"] for a, v in zip(anon["serie"], vero["serie"]) if v["coperto"] > 0)
+    for percorso in ("protezione.persone[].morte.oggi", "protezione.persone[].invalidita.serie[].coperto"):
+        assert percorso in mod.CAMPI_EURO, percorso
+    assert "protezione.persone[].morte.eta_picco" in mod.CAMPI_NON_EURO
+    # la protezione d'esempio ha importi pubblici: accanto all'indice rivelerebbero il fattore
+    rc, _, se, _, _ = _cruscotto(js["protezione.json"], extra=("--anonimo",))
+    assert rc == 1 and "fabbisogno-protezione.py" in se and "Traceback" not in se, se[-300:]
+    # nemmeno una revisione precedente fatta su dati d'esempio: la colonna «prima» porterebbe in indice importi pubblici
+    foto = copy.deepcopy(pieno) | {"generato_il": "2025-11-20"}
+    for sezione in ("ribilanciamento", "capitale_umano", "protezione"):
+        prima = copy.deepcopy(foto)
+        prima[sezione] = dict(prima[sezione] or {}, dati_esempio=True)
+        percorso = _scrivi_json(os.path.join(tmp, f"foto-{sezione}.json"), prima)
+        rc, _, se, _, _ = _cruscotto(sorgente, extra=("--anonimo", "--precedente", percorso))
+        assert rc == 1 and "revisione precedente" in se and sezione.split("_")[0] in se and "--precedente" in se \
+            and "Traceback" not in se, (sezione, rc, se[-400:])
+        rc, _, se, b, _ = _cruscotto(sorgente, extra=("--precedente", percorso))        # senza --anonimo si confronta
+        assert rc == 0 and b["confronto"], (sezione, se[-300:])
+    percorso = _scrivi_json(os.path.join(tmp, "foto-vera.json"), foto)
+    rc, _, se, b, _ = _cruscotto(sorgente, extra=("--anonimo", "--precedente", percorso))
+    assert rc == 0 and b["confronto"]["voci"], se[-300:]
+    for rel in (("skills", "it-revisione", "SKILL.md"), ("commands", "cruscotto.md"), ("README.md",)):
+        assert "revisione precedente fatta sui dati d'esempio" in open(os.path.join(ROOT, *rel), encoding="utf-8").read(), rel
+
+
+@test("O4 cruscotto nel browser: sezione Protezione con le curve, numeri in italiano, casi senza curva, anonimizzata senza euro")
+def t_o4_cruscotto_pagina():
+    js = _json_esempio()
+    tmp = os.path.dirname(js["cu.json"])
+    def pagina(cu, dati, *extra):
+        c = _scrivi_json(os.path.join(tmp, "cu-p.json"), cu)
+        d = _scrivi_json(os.path.join(tmp, "prot-p.json"), dati)
+        rc, out = run_script(FP, "--from", c, "--dati", d, "--json", "prot-out.json", cwd=tmp)
+        assert rc == 0, out[-300:]
+        rc, _, se, b, html = _cruscotto(os.path.join(tmp, "prot-out.json"), extra=extra)
+        assert rc == 0, se[-300:]
+        return b, html
+    quasi = _cu_sintetico(due=False); quasi["persone"][0]["eta_pensione"] = 41
+    pensionato = _cu_sintetico(due=False); pensionato["persone"][0]["eta_pensione"] = 40
+    sync_playwright, lancia = browser()
+    with sync_playwright() as pw:
+        br = lancia(pw)
+        def apri(html):
+            page, errori, eccezioni, _ = _apri_cruscotto(br, html)
+            assert errori == [] and eccezioni == [], (errori, eccezioni)
+            testo = page.inner_text("#sez-protezione")
+            for brutto in ("NaN", "undefined", "null"):
+                assert brutto not in testo and brutto not in page.inner_html("#sez-protezione"), brutto
+            return page, testo
+        try:
+            page, testo = apri(pagina(_cu_sintetico(), {"legame": "coniugi"})[1])
+            assert page.locator("#sez-protezione svg").count() == 4          # due persone, due eventi
+            assert "€120.000" in testo and "44 anni" in testo and "fino alla pensione" in testo, testo[:900]
+            assert "al lordo delle prestazioni INPS" in testo and "non è consulenza" in testo
+            assert "Lettura: il fabbisogno" in testo and "Lettura non mostrata" not in testo
+            assert "Detrazione dei premi" not in testo and page.locator("#sez-protezione table").count() == 0
+            b, html = pagina(_cu_sintetico(), _protezione_ricca())
+            page, testo = apri(html)
+            assert "bisogni di chi resta" in testo and "Detrazione dei premi" in testo and "€420" in testo, testo[-900:]
+            assert page.locator("#sez-protezione tbody tr").count() == 1     # solo chi paga premi
+            page.set_viewport_size({"width": 375, "height": 800})           # la tabella fiscale a sette colonne
+            page.wait_for_timeout(300)
+            assert page.evaluate("document.documentElement.scrollWidth <= 375")
+            ricco = _cu_sintetico(due=False)                                 # reddito perso coperto dal patrimonio, bisogni no
+            for r in ricco["proiezione"]:
+                r["portafoglio"] += 400_000
+            b0, html = pagina(ricco, {"a_carico": [{"tipo": "figlio", "eta": 5}], "bisogni": {"spese_annue": 150_000}})
+            morte = b0["protezione"]["persone"][0]["morte"]
+            assert morte["picco"] == 0 and morte["oggi_bisogni"] > 0, morte
+            _, testo = apri(html)
+            bisogni = f"€{round(morte['oggi_bisogni']):,}".replace(",", ".")
+            assert "Con la misura del reddito perso non c'è fabbisogno in nessun anno." in testo, testo[:900]
+            assert "bisogni di chi resta" in testo and bisogni in testo, (bisogni, testo[:900])
+            assert "Nessun fabbisogno in nessun anno" not in testo
+            _, testo = apri(_cruscotto(js["protezione.json"])[4])            # dati d'esempio: gate chiuso, avvisi contati
+            assert "Lettura non mostrata: dati d'esempio" in testo and "Lettura: il" not in testo
+            assert "resoconto a terminale" in testo
+            def conto(d):                                                    # detrazione che non si usa tutta; reddito mancante
+                uno, due = d["fisco"]["contribuenti"][:2]
+                uno.update(detrazione=80, detrazione_utilizzabile=38)
+                due.update(premio_pagato=300, detrazione=None, detrazione_utilizzabile=None, premio_netto=None)
+            _, testo = apri(_cruscotto(_json_variante("protezione.json", conto, prefisso="conto-"))[4])
+            assert "€80 (utilizzabile €38)" in testo and "—" in testo and "manca il reddito complessivo" in testo, testo[-900:]
+            page, testo = apri(pagina(_cu_sintetico(due=False), {})[1])
+            assert "nessuna persona dipende da questo reddito" in testo and page.locator("#sez-protezione svg").count() == 1
+            page, testo = apri(pagina(quasi, {})[1])                         # serie di un anno
+            assert page.locator("#sez-protezione svg circle").count() == 2
+            page, testo = apri(pagina(pensionato, {})[1])
+            assert testo.count("già in pensione") == 2 and page.locator("#sez-protezione svg").count() == 0
+            html = pagina(_cu_sintetico(), _protezione_ricca(), "--anonimo")[1]
+            page, testo = apri(html)
+            assert "€" not in testo and "44 anni" in testo and "detrazione" not in testo.lower()
+            assert page.locator("#sez-protezione table").count() == 0 and page.locator("#sez-protezione svg").count() == 4
+            veri = {round(e[k]) for x in b["protezione"]["persone"] for e in (x["morte"], x["invalidita"])
+                    for k in ("oggi", "oggi_bisogni", "picco") if e[k] >= 1000} | {150_000}
+            for v in veri:
+                assert str(v) not in html and f"{v:,}".replace(",", ".") not in html, v
+            page.set_viewport_size({"width": 375, "height": 800})
+            page.wait_for_timeout(300)                                       # il ridisegno al cambio di larghezza
+            assert page.evaluate("document.documentElement.scrollWidth <= 375")
+        finally:
+            br.close()
+    # il confronto tra revisioni nella pagina: le voci del picco, o la riga del perimetro cambiato
+    rc, _, se, base, _ = _cruscotto(js["protezione.json"])
+    assert rc == 0, se[-300:]
+    cambiata = copy.deepcopy(base); cambiata["protezione"]["n_a_carico"] += 1
+    confronti = []
+    for bundle in (base, cambiata):
+        foto = _scrivi_json(os.path.join(tmp, "foto-prot.json"), dict(bundle, generato_il="2025-11-20"))
+        confronti.append(_cruscotto(js["protezione.json"], extra=("--precedente", foto))[4])
+    with sync_playwright() as pw:
+        br = lancia(pw)
+        try:
+            testi = [_apri_cruscotto(br, h)[0].inner_text("#sez-confronto") for h in confronti]
+        finally:
+            br.close()
+    riga = "Protezione: non confrontata, perché tra le due revisioni è cambiato il perimetro"
+    assert "Fabbisogno in caso di morte, persona 1 (picco)" in testi[0] and riga not in testi[0], testi[0]
+    assert "Fabbisogno in caso di" not in testi[1] and riga in testi[1], testi[1]
+    rc, _, _, b, html = _cruscotto(js["alloc.json"])
+    assert b["protezione"] is None
+    with sync_playwright() as pw:
+        br = lancia(pw)
+        try:
+            assert _apri_cruscotto(br, html)[0].locator("#sez-protezione").count() == 0
+        finally:
+            br.close()
+
+
+@test("O4 cruscotto: confronto del picco tra due revisioni, fuori se cambia il perimetro, archivio di prima senza la sezione; contratto di it-revisione")
+def t_o4_cruscotto_confronto():
+    mod, js = carica_modulo(asset("it-revisione", "genera-cruscotto.py")), _json_esempio()
+    rc, _, se, ora, _ = _cruscotto(js["protezione.json"])
+    assert rc == 0, se[-300:]
+    prima = copy.deepcopy(ora)
+    prima["protezione"]["persone"][0]["morte"]["picco"] = ora["protezione"]["persone"][0]["morte"]["picco"] + 10_000
+    c = mod.confronta(prima, ora)
+    voci = {v["id"]: v for v in c["voci"]}
+    assert voci["protezione_picco_morte_1"]["delta"] == -10_000 and c["protezione_cambiata"] is False
+    assert {i for i in voci if i.startswith("protezione_")} == {f"protezione_picco_{e}_{n}" for e in ("morte", "invalidita")
+                                                                for n in (1, 2)}
+    v = voci["protezione_picco_invalidita_2"]
+    assert v["sezione"] == "protezione" and v["formato"] == "euro" and \
+        v["etichetta"] == "Fabbisogno in caso di invalidità, persona 2 (picco)" and \
+        v["ora"] == ora["protezione"]["persone"][1]["invalidita"]["picco"], v
+    # un evento senza fabbisogno in una delle due revisioni non ha la voce
+    monco = copy.deepcopy(prima); monco["protezione"]["persone"][1]["morte"] = None
+    ids = {v["id"] for v in mod.confronta(monco, ora)["voci"]}
+    assert "protezione_picco_morte_2" not in ids and "protezione_picco_invalidita_2" in ids, ids
+    def cambia(chiave, valore):
+        b = copy.deepcopy(prima); b["protezione"][chiave] = valore
+        return b
+    for cambiato in (cambia("n_a_carico", 2), cambia("legame", "conviventi"), cambia("prestazioni_inps", False),
+                     cambia("persone", prima["protezione"]["persone"][:1])):
+        for c in (mod.confronta(cambiato, ora), mod.confronta(ora, cambiato)):
+            assert c["protezione_cambiata"] is True and not any(v["id"].startswith("protezione_") for v in c["voci"])
+    senza = copy.deepcopy(ora); senza["protezione"] = None                    # archivio di prima dell'ondata 4
+    vecchio = {k: v for k, v in ora.items() if k != "protezione"}
+    for a, b in ((senza, ora), (vecchio, ora), (ora, senza)):
+        c = mod.confronta(a, b)
+        assert not any(v["id"].startswith("protezione_") for v in c["voci"]) and c["protezione_cambiata"] is False
+        assert not c["obiettivi"], c["obiettivi"]
+    # anonimizzata: i picchi diventano indice come gli altri importi, il campo del perimetro passa
+    utente = copy.deepcopy(ora); utente["protezione"]["dati_esempio"] = False
+    anon = mod.anonimizza(dict(utente, confronto=mod.confronta(prima, utente)))["confronto"]
+    a = {v["id"]: v for v in anon["voci"]}["protezione_picco_morte_1"]
+    assert anon["protezione_cambiata"] is False and a["ora"] != voci["protezione_picco_morte_1"]["ora"] and a["delta"] < 0, a
+    # anche «prima» è in indice, con lo stesso fattore di «ora»: il rapporto resta quello degli importi (a meno dell'arrotondamento)
+    crudo = voci["protezione_picco_morte_1"]
+    assert a["prima"] != crudo["prima"] and math.isclose(a["prima"] / a["ora"], crudo["prima"] / crudo["ora"], rel_tol=0.01), (a, crudo)
+    # dalla riga di comando: lo stdout dice quando il perimetro è cambiato, e solo allora
+    tmp = tempfile.mkdtemp()
+    try:
+        riga = "Protezione: non confrontata, perché tra le due revisioni è cambiato il perimetro"
+        for nome, bundle, attesa in (("uguale", prima, False), ("cambiato", cambia("n_a_carico", 2), True)):
+            foto = _scrivi_json(os.path.join(tmp, nome + ".json"), dict(bundle, generato_il="2025-11-20"))
+            rc, so, se, b, _ = _cruscotto(js["protezione.json"], extra=("--precedente", foto))
+            assert rc == 0 and b["confronto"]["protezione_cambiata"] is attesa and (riga in so) is attesa, (so, se[-300:])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    skill = open(os.path.join(SKILLS, "it-revisione", "SKILL.md"), encoding="utf-8").read()
+    for atteso in ("fabbisogno-protezione.py", "protezione-esito.json", "eta_esaurimento", "primo_anno_scoperto",
+                   "detrazione_utilizzabile", "confronto.protezione_cambiata"):
+        assert atteso in skill, atteso
+    assert "### Protezione" in open(asset("it-revisione", "template-revisione.md"), encoding="utf-8").read()
+    assert "protezione" in open(os.path.join(ROOT, "commands", "cruscotto.md"), encoding="utf-8").read()
+
+
 @test("T17 cruscotto: ogni output reale riconosciuto con il suo tipo, nessuno con due firme")
 def t_t17_riconosci():
     mod = carica_modulo(asset("it-revisione", "genera-cruscotto.py"))
@@ -7339,7 +8674,7 @@ def t_t17_riconosci():
               "mc.json": "mc_pensione", "netto.json": "netto_pensione", "cu.json": "capitale_umano",
               "broker.json": "broker", "piano.json": "ribilanciamento", "dati.json": "ignorato:importa-previdenza",
               "lt.json": "look_through", "broker-lt.json": "broker", "ris.json": "riscatto", "ponte.json": "ponte",
-              "mc-uscita.json": "mc_pensione"}
+              "mc-uscita.json": "mc_pensione", "protezione.json": "protezione"}
     for nome, tipo in attesi.items():
         d = json.load(open(js[nome], encoding="utf-8"))
         assert mod.riconosci(d) == tipo, (nome, mod.riconosci(d))
@@ -7684,7 +9019,7 @@ def t_t17_confronto():
         # obiettivi come nel confronto senza la modifica, nessun errore (il bundle di oggi è completo)
         intero = mod.confronta(b, b)
         sezioni_con_voci = {v["sezione"] for v in intero["voci"]}
-        assert sezioni_con_voci == set(mod.ORDINE_SEZIONI_CONFRONTO), sorted(sezioni_con_voci)
+        assert sezioni_con_voci == set(mod.ORDINE_SEZIONI_CONFRONTO) - {"protezione"}, sorted(sezioni_con_voci)   # non c'è il JSON
         for sezione in (*mod.ORDINE_SEZIONI_CONFRONTO, "obiettivi"):
             vuoto = dict(b, **{sezione: None})
             for verso, k in (("prima", mod.confronta(vuoto, b)), ("ora", mod.confronta(b, vuoto))):
@@ -9077,13 +10412,13 @@ def t_lt_documentazione():
     skill = open(os.path.join(ob, "SKILL.md"), encoding="utf-8").read()
     step8 = skill.split("Step 8")[1]
     assert "${CLAUDE_SKILL_DIR}/assets/look-through-portafoglio.py" in step8 and "--posizioni" in step8 and "--isin" in step8
-    assert 'version: "0.26"' in skill and "look-through-portafoglio.py" in skill.split("## Riferimenti")[1]
+    assert 'version: "0.27"' in skill and "look-through-portafoglio.py" in skill.split("## Riferimenti")[1]
     ref = open(os.path.join(ob, "references", "composizione-etf.md"), encoding="utf-8").read()
     for parola in ("look-through", "titolo", "ISIN", "a mano", "copertura", "minimo"):
         assert parola in ref, parola
     assert "isin" in open(os.path.join(ob, "references", "capitale-umano.md"), encoding="utf-8").read()
     rev = open(os.path.join(SKILLS, "it-revisione", "SKILL.md"), encoding="utf-8").read()
-    assert 'version: "0.11"' in rev
+    assert 'version: "0.12"' in rev
     contratto = rev.split("### Contratto di input")[1].split("\n## ")[0]
     assert "look-through-portafoglio.py" in contratto and "senza_composizione" in contratto
     for parola in ("regioni", "M49", "Taiwan", "strumento;dimensione;voce;peso;isin", "valuta", "--copertura", "Cambio", "ISO 4217"):
@@ -9095,7 +10430,7 @@ def t_lt_documentazione():
     assert "look-through" in rev.split("### 3. Avanzamento")[1].split("### 4.")[0].lower()
     assert "look-through" in rev.split("### 6. Cruscotto grafico")[1].split("\n## ")[0].lower()
     readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
-    assert "Tutti i 18 script" in readme and "look-through-portafoglio.py" in readme
+    assert "Tutti i 19 script" in readme and "look-through-portafoglio.py" in readme
     assert "look-through" in readme.split("### Dove vanno i tuoi dati")[1].split("\n### ")[0].lower()
     assert "look-through" in open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8").read().split("## v0.11.0")[0].lower()
     t16 = open(os.path.join(ROOT, "ROADMAP.md"), encoding="utf-8").read().split("**T16")[1]
@@ -9324,7 +10659,7 @@ def t_o2_cruscotto_nucleo_cambiato():
         righe = [*mod._confronti_generati(b_una, b_nucleo), *mod._confronti_generati(b_nucleo, b_nucleo), *mod.CONFRONTI]
         voci_cu = {(r[0], r[1]) for r in righe if r[0] == "capitale_umano"}
         assert len(voci_cu) >= 4, voci_cu
-        altre = set(mod.ORDINE_SEZIONI_CONFRONTO) - {"capitale_umano"}
+        altre = set(mod.ORDINE_SEZIONI_CONFRONTO) - {"capitale_umano", "protezione"}   # qui nessun JSON di protezione
         c = mod.confronta(b_una, b_nucleo)
         assert c["nucleo_cambiato"] is True
         assert not [v for v in c["voci"] if v["sezione"] == "capitale_umano"], c["voci"]
@@ -9419,9 +10754,11 @@ OBBLIGATI_FRESHNESS = (
     "it-tax-optimization/references/multi-intermediario.md",
     "it-tax-optimization/references/import-dati-broker.md",
     "it-tax-optimization/references/mappa-nuovo-tuir.md",
+    "it-tax-optimization/references/polizze-rischio.md",
     "it-pianificazione/SKILL.md",
     "it-pianificazione/references/previdenza-obbligatoria.md",
     "it-pianificazione/references/previdenza-complementare.md",
+    "it-pianificazione/references/superstiti-e-invalidita.md",
     "it-pianificazione/assets/netto-pensione.py",
     "it-pianificazione/assets/proiezione-inps.py",
     "it-pianificazione/assets/ponte-pensione.py",
@@ -9433,6 +10770,7 @@ OBBLIGATI_FRESHNESS = (
     "it-pianificazione-obiettivi/references/asset-location.md",
     "it-pianificazione-obiettivi/references/capitale-umano.md",
     "it-pianificazione-obiettivi/assets/capitale-umano.py",
+    "it-pianificazione-obiettivi/assets/fabbisogno-protezione.py",
     "it-rebalance/SKILL.md",
     "it-revisione/assets/genera-ips.py",
 )

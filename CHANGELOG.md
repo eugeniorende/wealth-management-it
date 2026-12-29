@@ -8,6 +8,38 @@ Ogni skill ha anche una versione propria (`metadata.version` nel frontmatter di 
 
 - **Igiene della suite** (issue #72, dalla revisione finale dell'ondata 0): due test non dipendono più dalla data corrente. Il test del filtro `--only`/`--skip` controlla che il filtro selezioni il solo test di freshness, non che quel test passi: dalla scadenza dei marcatori di giugno 2026 avrebbe fermato la CI delle PR, che lo esclude apposta. `_json_esempio()` ferma l'età della persona della fixture a 37 anni, quella alla data dei cruscotti di prova (25/10/2026): prima l'età seguiva la data di oggi, e da metà settembre 2027 `ANNI=25` del Monte Carlo fino all'uscita e i valori chiusi della sezione Pensione non sarebbero più tornati. Solo test, nessun cambio agli script. Provato lanciando la suite con la data spostata (luglio e ottobre 2027, marzo 2029).
 
+- **Ondata 4, protezione: il modello** (spec `docs/sviluppo/specs/2026-12-29-ondata-4-protezione-design.md`, piano `docs/sviluppo/piani/2026-12-29-ondata-4-protezione-modello.md`; cruscotto e `it-revisione` con il piano `docs/sviluppo/piani/2026-12-29-ondata-4-protezione-cruscotto.md`).
+  - Nuovo `fabbisogno-protezione.py`: per ciascun reddito del nucleo, fabbisogno in caso di morte e di invalidità totale anno per anno, in due misure (reddito perso e bisogni di chi resta), al netto di pensione ai superstiti o di inabilità e patrimonio, con forma nel tempo, scoperto rispetto alle coperture, sensibilità e conto della detrazione dei premi. Con `esempio-protezione.json`.
+  - Nuovo comando `/protezione` e Step 9 della skill `it-pianificazione-obiettivi`, con lo schema di `protezione.json`.
+  - Tre reference nuove (`fabbisogno-protezione.md`, `superstiti-e-invalidita.md`, `polizze-rischio.md`), righe nella mappa dei testi unici, verbale in `docs/sviluppo/revisioni/verifica-fonti-ondata-4.md`.
+  - `capitale-umano.py --json` porta le costanti, i dati per persona e i flussi annui che il fabbisogno legge.
+  - Il cruscotto (`genera-cruscotto.py`, `/cruscotto`) riconosce il JSON di `fabbisogno-protezione.py` e ha la sezione «Protezione»: per persona ed evento il fabbisogno di oggi, il picco con l'età, il grafico di fabbisogno e capitale coperto, la lettura o i motivi per cui non è mostrata, il conto della detrazione per chi paga premi e il disclaimer. Degli avvisi dello script passa solo il numero.
+  - Confronto tra revisioni: il picco del fabbisogno per persona ed evento, solo a perimetro invariato (legame, persone a carico, numero delle persone, prestazioni INPS); se è cambiato, la pagina e lo stdout lo dicono.
+  - Versione anonimizzata: gli importi della protezione sono in indice, il conto fiscale dei premi è tolto e il fabbisogno d'esempio è rifiutato. Con `--precedente` è rifiutata anche una revisione precedente fatta sui dati d'esempio (protezione, capitale umano o piano di ribilanciamento).
+  - `--set` rifiuta i nomi che iniziano con «_», per tutti gli script: il disclaimer e la nota sull'incasso del fabbisogno sono testi fissi.
+  - `it-revisione` legge il fabbisogno nel contratto di input, lo riporta nel template del report e non ne ricava raccomandazioni sulle polizze.
+
+  Output cambiati: nessun numero; il JSON di `capitale-umano.py` ha campi in più, il bundle del cruscotto le chiavi `protezione` (`null` senza il JSON, versione invariata) e `confronto.protezione_cambiata`.
+
+  Dove le fonti hanno corretto la spec:
+  - tetto alle spese oltre 75.000 euro: non si ripartisce in proporzione, sceglie il contribuente; i premi sono contati per ultimi, dopo gli altri oneri dichiarati, con un avviso che dà l'altro estremo;
+  - Gestione Separata: il 25% vale per i professionisti con partita IVA, non per tutti (33% per i collaboratori senza altra copertura, 24% per chi ne ha un'altra o è pensionato);
+  - requisito «3 anni negli ultimi 5» per la pensione ai superstiti: il valore resta, la fonte è la circolare INPS 185/2015 e non l'art. 13 RDL 636/1939;
+  - riduzione di 440 euro oltre 200.000 euro: le spese sanitarie sono escluse dal totale;
+
+  Scelte prese in esecuzione (spec §14), che non sono correzioni delle fonti:
+  - pensione ai superstiti contata fino al minore tra orizzonte di dipendenza ed età finale di chi muore;
+  - netto con un altro reddito: la pensione non alza la detrazione da lavoro;
+  - diritto dei figli guardato a fine anno;
+  - `detrazione_utilizzabile` entro l'IRPEF lorda, e premio netto su questa. Due avvisi dello script: quando le detrazioni per lavoro o pensione possono lasciare inutilizzabile quella dei premi, e quando oltre 75.000 euro di reddito un premio non dice se il contratto è dal 2025;
+  - premi oltre il tetto: entrano prima quelli con il tetto più basso e, a parità di tetto, i contratti di prima e dal 2025 in proporzione; la norma non fissa un ordine e un avviso lo dice;
+  - tetto di 750 euro solo per il caso morte;
+  - andamento `crescente poi decrescente` solo con un calo finale oltre il 5% del picco;
+  - `premio_detratto_dal_datore` in più rispetto a `premio_annuo`;
+  - `contributi_solo_dal_1996: true` con il senso di `importa-previdenza.py`: ci sono retribuzioni prima del 1996 e il montante conta solo i contributi successivi;
+  - spese oltre il tetto dei 75.000 euro: premi contati per ultimi, dopo gli altri oneri dichiarati, quindi la detrazione è quella marginale del premio; un avviso dà quella con i premi per primi;
+  - Gestione Separata: computo al 25%, con avviso sugli altri due casi.
+
 ## v0.14.0 (01/12/2026)
 
 L'ondata 2 del programma di completamento, voci 2.1 e 2.2; la 0.14.0 esce con la sola ondata 2 (decisione del proprietario, 30/11/2026: l'ondata 3 va nella 0.15.0) (spec `docs/sviluppo/specs/2026-11-30-ondata-2-capitale-umano-design.md`, piano `docs/sviluppo/piani/2026-11-30-ondata-2-volatilita.md`).
@@ -414,6 +446,9 @@ Le note di ogni iterazione, fino alla 0.10.0 tenute in fondo a ciascun `SKILL.md
 
 ### it-pianificazione-obiettivi
 
+#### v0.27 (plugin 0.16.0)
+- Step 9, il fabbisogno di protezione: `fabbisogno-protezione.py` con `esempio-protezione.json`, reference `fabbisogno-protezione.md`, comando `/protezione`, schema di `protezione.json`; `capitale-umano.py --json` con costanti, dati per persona e flussi annui; limiti di `capitale-umano.md` con il rimando.
+
 #### v0.26 (plugin 0.14.0)
 - Capitale umano del nucleo: `capitale-umano.py` accetta `persone` (una o due, con pensione, fondo pensione e TFR dentro ciascuna) e `nucleo.correlazione_redditi`; bilancio, proiezione con l'età di tutte e due, sovrapposizione per settore e sensibilità con «il reddito si ferma» per ciascuna persona; chiavi nuove nel JSON (`n_persone`, `persone`, `settori`, `eta_sorpasso_2`, `bilancio.n_persone`, `bilancio.persone`, `settore.persone`); file d'esempio `esempio-capitale-umano-nucleo.json`.
 - Reference `capitale-umano.md`: sezioni «Due redditi: il nucleo» e «La volatilità personale dall'estratto INPS», limiti aggiornati (cade «un solo reddito»), Carroll e Samwick (1997) in bibliografia; Step 8 con due redditi e volatilità personale; comando `/capitale-umano` con due redditi.
@@ -486,6 +521,9 @@ Roadmap:
 
 ### it-tax-optimization
 
+#### v0.12 (plugin 0.16.0)
+- Reference `polizze-rischio.md`: detrazione dei premi delle polizze di rischio, tetti, tetto alle spese, righi del 730, capitale incassato; righe nuove nella mappa dei testi unici.
+
 #### v0.11 (plugin 0.11.0)
 - Description più corta e quotata; importatore con i codici d'uscita 0/1/2 e l'output UTF-8; `categoria_fiscale` come nome del campo; sezione «Dove lavorare».
 - Redditi diversi con le cinque lettere dell'art. 67 TUIR (lett. c, c-bis, c-ter, c-quater, c-quinquies) e la compensazione tra loro (art. 68 c. 4 e 5; dal 2027 art. 77 c. 6); certificati a capitale protetto come eccezione, tra i redditi di capitale.
@@ -530,6 +568,9 @@ Da estendere in iterazioni successive:
 - Lista aggiornata delle principali azioni italiane > €500M cap (per auto-rilevare quando la Tobin tax si applica)
 
 ### it-pianificazione
+
+#### v0.16 (plugin 0.16.0)
+- Reference `superstiti-e-invalidita.md`: pensione ai superstiti, pensione di inabilità, assegno ordinario, Gestione Separata, fondo pensione e TFR in caso di morte.
 
 #### v0.15 (plugin 0.14.0)
 - `importa-previdenza.py`: la sezione «VOLATILITÀ DEL REDDITO» con l'indicazione per `sigma_h` della lente del capitale umano (volatilità osservata delle variazioni reali annue moltiplicata per la radice della quota permanente, 20%), la tabella `VARIAZIONE_PREZZI` e il massimale ricavato; le chiavi `sigma_h_*` e `quota_permanente` nel JSON. Nello Step 1 della skill, due frasi su come usarla.
@@ -655,6 +696,10 @@ Roadmap:
 - ✅ Modulazione della banda per la volatilità della classe: fatta in v0.5 (fattore clampato sulla 5/25, con la tensione teorica documentata onestamente), oltre l'allargamento cost-aware
 
 ### it-revisione
+
+#### v0.12 (plugin 0.16.0)
+- Contratto di input, passo 5 e template del report con il fabbisogno di protezione (`fabbisogno-protezione.py`); confronto del picco solo a perimetro invariato (`confronto.protezione_cambiata`); un anti-pattern: dai numeri della protezione non si ricava una raccomandazione su una polizza.
+- `genera-cruscotto.py` e `cruscotto.html`: sezione «Protezione», voci del picco nel confronto, versione anonimizzata senza conto fiscale e senza fabbisogno d'esempio.
 
 #### v0.11 (plugin 0.14.0)
 - Contratto di input e passo 5: il capitale umano del nucleo (`n_persone` 2, valori sommati) e il confronto che lo lascia fuori quando cambia il numero dei redditi (`confronto.nucleo_cambiato`); nel cruscotto la nota sul nucleo e quella sotto il confronto.
