@@ -8557,6 +8557,9 @@ def t_o4_cruscotto_confronto():
     anon = mod.anonimizza(dict(utente, confronto=mod.confronta(prima, utente)))["confronto"]
     a = {v["id"]: v for v in anon["voci"]}["protezione_picco_morte_1"]
     assert anon["protezione_cambiata"] is False and a["ora"] != voci["protezione_picco_morte_1"]["ora"] and a["delta"] < 0, a
+    # anche «prima» è in indice, con lo stesso fattore di «ora»: il rapporto resta quello degli importi (a meno dell'arrotondamento)
+    crudo = voci["protezione_picco_morte_1"]
+    assert a["prima"] != crudo["prima"] and math.isclose(a["prima"] / a["ora"], crudo["prima"] / crudo["ora"], rel_tol=0.01), (a, crudo)
     # dalla riga di comando: lo stdout dice quando il perimetro è cambiato, e solo allora
     tmp = tempfile.mkdtemp()
     try:
@@ -10327,7 +10330,7 @@ def t_lt_documentazione():
         assert parola in ref, parola
     assert "isin" in open(os.path.join(ob, "references", "capitale-umano.md"), encoding="utf-8").read()
     rev = open(os.path.join(SKILLS, "it-revisione", "SKILL.md"), encoding="utf-8").read()
-    assert 'version: "0.11"' in rev
+    assert 'version: "0.12"' in rev
     contratto = rev.split("### Contratto di input")[1].split("\n## ")[0]
     assert "look-through-portafoglio.py" in contratto and "senza_composizione" in contratto
     for parola in ("regioni", "M49", "Taiwan", "strumento;dimensione;voce;peso;isin", "valuta", "--copertura", "Cambio", "ISO 4217"):

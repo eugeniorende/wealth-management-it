@@ -67,11 +67,11 @@ Glide path: [qualche obiettivo richiede de-risking quest'anno? quale, di quanto]
 
 *Una riga per persona ed evento; togli gli eventi senza fabbisogno da calcolare, dicendo perché.*
 
-| Persona, evento | Fabbisogno oggi: reddito perso | Fabbisogno oggi: bisogni di chi resta | Picco (età) | Si azzera a | Primo anno scoperto |
+| Persona, evento | Fabbisogno oggi: reddito perso | Fabbisogno oggi: bisogni di chi resta | Picco del reddito perso (età) | Si azzera a | Primo anno scoperto |
 |---|---|---|---|---|---|
-| [persona 1, morte / invalidità] | € [—] | € [—] (oppure «spese non dichiarate») | € [—] ([—] anni) | [—] anni (oppure «non prima della pensione») | [anno, oppure «nessuno»] |
+| [persona 1, morte / invalidità] | € [—] | € [—] (oppure «spese non dichiarate») | € [—] ([—] anni) | [—] anni (oppure «non prima della pensione») | [da oggi / tra N anni / nessuno] |
 
-- Detrazione dei premi utilizzabile, per contribuente: € [—] (solo chi paga premi)
+- Detrazione dei premi utilizzabile, per contribuente: € [—] (solo chi paga premi; se `detrazione_utilizzabile` è `null` perché il reddito complessivo non è dichiarato, scrivi «non calcolabile: manca il reddito complessivo»)
 - Picco rispetto alla revisione del [data]: [variazione di ogni voce, da `confronto`] *(con `confronto.protezione_cambiata` scrivi che il perimetro è cambiato e non sottrarre; alla prima revisione togli la riga)*
 - Nota: è il capitale che mancherebbe secondo le ipotesi inserite, non un'indicazione a stipulare o cambiare una polizza; non è consulenza finanziaria, assicurativa o fiscale
 

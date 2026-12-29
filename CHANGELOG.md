@@ -8,13 +8,17 @@ Ogni skill ha anche una versione propria (`metadata.version` nel frontmatter di 
 
 - **Igiene della suite** (issue #72, dalla revisione finale dell'ondata 0): due test non dipendono più dalla data corrente. Il test del filtro `--only`/`--skip` controlla che il filtro selezioni il solo test di freshness, non che quel test passi: dalla scadenza dei marcatori di giugno 2026 avrebbe fermato la CI delle PR, che lo esclude apposta. `_json_esempio()` ferma l'età della persona della fixture a 37 anni, quella alla data dei cruscotti di prova (25/10/2026): prima l'età seguiva la data di oggi, e da metà settembre 2027 `ANNI=25` del Monte Carlo fino all'uscita e i valori chiusi della sezione Pensione non sarebbero più tornati. Solo test, nessun cambio agli script. Provato lanciando la suite con la data spostata (luglio e ottobre 2027, marzo 2029).
 
-- **Ondata 4, protezione: il modello** (spec `docs/sviluppo/specs/2026-12-29-ondata-4-protezione-design.md`, piano `docs/sviluppo/piani/2026-12-29-ondata-4-protezione-modello.md`; cruscotto e `it-revisione` nel secondo piano, non ancora fatti).
+- **Ondata 4, protezione: il modello** (spec `docs/sviluppo/specs/2026-12-29-ondata-4-protezione-design.md`, piano `docs/sviluppo/piani/2026-12-29-ondata-4-protezione-modello.md`; cruscotto e `it-revisione` con il piano `docs/sviluppo/piani/2026-12-29-ondata-4-protezione-cruscotto.md`).
   - Nuovo `fabbisogno-protezione.py`: per ciascun reddito del nucleo, fabbisogno in caso di morte e di invalidità totale anno per anno, in due misure (reddito perso e bisogni di chi resta), al netto di pensione ai superstiti o di inabilità e patrimonio, con forma nel tempo, scoperto rispetto alle coperture, sensibilità e conto della detrazione dei premi. Con `esempio-protezione.json`.
   - Nuovo comando `/protezione` e Step 9 della skill `it-pianificazione-obiettivi`, con lo schema di `protezione.json`.
   - Tre reference nuove (`fabbisogno-protezione.md`, `superstiti-e-invalidita.md`, `polizze-rischio.md`), righe nella mappa dei testi unici, verbale in `docs/sviluppo/revisioni/verifica-fonti-ondata-4.md`.
   - `capitale-umano.py --json` porta le costanti, i dati per persona e i flussi annui che il fabbisogno legge.
+  - Il cruscotto (`genera-cruscotto.py`, `/cruscotto`) riconosce il JSON di `fabbisogno-protezione.py` e ha la sezione «Protezione»: per persona ed evento il fabbisogno di oggi, il picco con l'età, il grafico di fabbisogno e capitale coperto, la lettura o i motivi per cui non è mostrata, il conto della detrazione per chi paga premi e il disclaimer. Degli avvisi dello script passa solo il numero.
+  - Confronto tra revisioni: il picco del fabbisogno per persona ed evento, solo a perimetro invariato (legame, persone a carico, numero delle persone, prestazioni INPS); se è cambiato, la pagina e lo stdout lo dicono.
+  - Versione anonimizzata: gli importi della protezione sono in indice, il conto fiscale dei premi è tolto e il fabbisogno d'esempio è rifiutato.
+  - `it-revisione` legge il fabbisogno nel contratto di input, lo riporta nel template del report e non ne ricava raccomandazioni sulle polizze.
 
-  Output cambiati: nessuno; il JSON di `capitale-umano.py` ha campi in più.
+  Output cambiati: nessun numero; il JSON di `capitale-umano.py` ha campi in più, il bundle del cruscotto le chiavi `protezione` (`null` senza il JSON, versione invariata) e `confronto.protezione_cambiata`.
 
   Dove le fonti hanno corretto la spec:
   - tetto alle spese oltre 75.000 euro: non si ripartisce in proporzione, sceglie il contribuente; i premi sono contati per ultimi, dopo gli altri oneri dichiarati, con un avviso che dà l'altro estremo;
@@ -691,6 +695,10 @@ Roadmap:
 - ✅ Modulazione della banda per la volatilità della classe: fatta in v0.5 (fattore clampato sulla 5/25, con la tensione teorica documentata onestamente), oltre l'allargamento cost-aware
 
 ### it-revisione
+
+#### v0.12 (plugin 0.16.0)
+- Contratto di input, passo 5 e template del report con il fabbisogno di protezione (`fabbisogno-protezione.py`); confronto del picco solo a perimetro invariato (`confronto.protezione_cambiata`); un anti-pattern: dai numeri della protezione non si ricava una raccomandazione su una polizza.
+- `genera-cruscotto.py` e `cruscotto.html`: sezione «Protezione», voci del picco nel confronto, versione anonimizzata senza conto fiscale e senza fabbisogno d'esempio.
 
 #### v0.11 (plugin 0.14.0)
 - Contratto di input e passo 5: il capitale umano del nucleo (`n_persone` 2, valori sommati) e il confronto che lo lascia fuori quando cambia il numero dei redditi (`confronto.nucleo_cambiato`); nel cruscotto la nota sul nucleo e quella sotto il confronto.

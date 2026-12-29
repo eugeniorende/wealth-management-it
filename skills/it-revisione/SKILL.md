@@ -2,7 +2,7 @@
 name: it-revisione
 description: "Revisione periodica personale della situazione finanziaria complessiva: il livello di sintesi che tiene insieme pensione, obiettivi, fiscalità e allocazione. Usa questa skill quando l'utente vuole «fare il punto», chiede una revisione annuale o di fine anno, dice «come sta andando il mio piano», «rivediamo il portafoglio», «check-up finanziario», «tiriamo le somme», o a novembre-dicembre vuole una verifica complessiva prima del 31/12; anche per l'Investment Policy Statement (IPS), il cruscotto patrimoniale e quello grafico del piano. È la skill di orchestrazione: non ricalcola le proiezioni delle altre, le richiama e le sintetizza in un quadro unico con azioni prioritizzate e un report. Si appoggia a `it-pianificazione` e `it-pianificazione-autonomi` (gap previdenziale), `it-pianificazione-obiettivi` (avanzamento), `it-tax-optimization` (minusvalenze di fine anno) e `it-rebalance` (deriva dell'allocazione). NON è consulenza finanziaria, fiscale o previdenziale: rinvia a un professionista abilitato."
 metadata:
-  version: "0.11"
+  version: "0.12"
 ---
 
 # Revisione periodica personale
@@ -171,6 +171,7 @@ Le chiavi dei JSON sono quelle scritte dagli script alla data di questa versione
 - ❌ **Trattare i quattro domini come liste separate**: il valore è nelle azioni cross-dominio (ribilanciare usando le minus, versare dove rende di più). Cercarle sempre.
 - ❌ **Ignorare le scadenze di fine anno**: a novembre-dicembre le minus in scadenza, il versamento al fondo pensione e la comunicazione dei contributi non dedotti hanno priorità operativa, vanno prima dell'impatto strutturale.
 - ❌ **Promettere risultati o dare raccomandazioni di investimento personalizzate**: la revisione mette ordine e propone, ma rinvia al professionista per le decisioni.
+- ❌ **Trasformare i numeri della protezione in una raccomandazione** di stipulare, cambiare o disdire una polizza: si riportano il fabbisogno, il capitale coperto e lo scoperto, e si dice che non è consulenza.
 - ❌ **Pubblicare il cruscotto senza conferma**: un Artifact porta i dati del piano su claude.ai; si pubblica solo dopo un sì esplicito, ogni volta.
 - ❌ **Calcolare con sottrazioni a mano** le variazioni di grandezze che vengono dagli script: si leggono da `confronto` del bundle (fa eccezione il patrimonio netto, che non viene da uno script).
 - ❌ **Pubblicare la pagina completa quando l'utente vuole mostrarla ad altri**: per quello c'è la versione anonimizzata (`--anonimo`), e anche quella solo dopo un sì esplicito.
