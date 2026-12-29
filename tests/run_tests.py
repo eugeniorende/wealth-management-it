@@ -6006,6 +6006,15 @@ def t_o4_reddito_perso():
     # le prestazioni (Task 4) si sottraggono al fabbisogno
     r = mod.serie_reddito_perso(0, "morte", n, cu, c, prestazioni=lambda i, evento, t: 1_000)[0]
     assert r["prestazioni"] == 1_000 and r["fabbisogno_segno"] == 119_000
+    # con i dati previdenziali le prestazioni INPS riducono il fabbisogno; ai conviventi non spettano
+    prev = {"montante_contributivo": 100_000, "anzianita_contributiva": 15, "ral": 30_000}
+
+    def con_inps(legame):
+        np = mod.nucleo(cu, {"legame": legame, "persone": [prev]})
+        return mod.serie_reddito_perso(0, "morte", np, cu, c, lambda i, evento, t: mod.prestazioni(i, evento, t, np, cu, c))
+    m = con_inps("coniugi")
+    assert m[0]["prestazioni"] > 0 and m[0]["fabbisogno_segno"] == 120_000 - m[0]["prestazioni"]
+    assert con_inps("conviventi")[0]["fabbisogno"] > m[0]["fabbisogno"]
     # proiezione più corta della vita attesa: le righe che mancano valgono zero reddito
     corta = _cu_sintetico(due=False); del corta["proiezione"][3:]
     assert mod.serie_reddito_perso(0, "invalidita", mod.nucleo(corta, {}), corta, c)[0]["perso"] == 110_000
@@ -6024,6 +6033,178 @@ def t_o4_coerenza_lente():
         b = cu["bilancio"]["persone"][i]
         assert abs(mod.valore_da(lav, 0, cu["costanti"]["R_F"] + p["nu"]) - b["HC"]) < 0.01
         assert abs(mod.valore_da(pens, 0, cu["costanti"]["R_F"] + cu["costanti"]["NU_PENSIONE"]) - b["PP"]) < 0.01
+
+
+@test("O4 superstiti: aliquote, figli aventi diritto, cumulo con salvaguardia e tetto della Corte, conviventi, requisito")
+def t_o4_superstiti():
+    mod = carica_modulo(FP)
+    al = mod.aliquota_superstiti
+    assert [al(True, 0), al(True, 1), al(True, 2), al(True, 5)] == [0.60, 0.80, 1.00, 1.00]
+    assert [al(False, 0), al(False, 1), al(False, 2), al(False, 3)] == [0.0, 0.70, 0.80, 1.00]
+    f = mod.figlio_avente_diritto
+    assert f(17, "nessuno", False) and not f(18, "nessuno", False)
+    assert f(20, "scuola", False) and not f(21, "scuola", False)
+    assert f(25, "universita", False) and not f(26, "universita", False) and f(40, "nessuno", True)
+    rc = mod.riduzione_cumulo
+    P = 2_491.80
+    assert rc(P, 20_000) == 0
+    assert abs(rc(P, 25_000) - 622.95) < 0.01                                # 25% oltre 23.862,15
+    assert abs(rc(P, 23_900) - 37.85) < 0.01                                 # salvaguardia: 23.862,15 + P − 23.900 = 2.453,95
+    assert abs(rc(100_000, 40_000) - 40_000) < 0.01                          # 50% sarebbe 50.000: non oltre il reddito
+    assert abs(rc(P, 33_000) - 0.40 * P) < 0.01 and abs(rc(P, 45_000) - 0.50 * P) < 0.01
+    # coefficiente dei 57 anni sotto quell'età, senza riduzione all'anno 0
+    assert mod.coefficiente_a(40, 0) == mod.COEFF_VIGENTI[57] == 0.04153
+    cu = mod.leggi_capitale_umano(_cu_sintetico())
+    prev = {"montante_contributivo": 100_000, "anzianita_contributiva": 15, "ral": 30_000, "gestione": "fpld", "reddito_imponibile": 0}
+    def flussi(legame, a_carico=(), reddito2=0, **altro):
+        d = {"legame": legame, "a_carico": list(a_carico), "persone": [dict(prev, **altro), {"reddito_imponibile": reddito2}]}
+        return mod.flussi_superstiti(0, 0, mod.nucleo(cu, d))
+    lorda = 100_000 * 0.04153
+    assert abs(flussi("coniugi")[0] - mod.netto_pensione(0.60 * lorda)) < 0.01
+    assert abs(flussi("coniugi", reddito2=25_000)[0]
+               - mod.netto_pensione(0.60 * lorda - mod.riduzione_cumulo(0.60 * lorda, 25_000), 25_000)) < 0.01
+    con_figlio = flussi("coniugi", [{"tipo": "figlio", "eta": 15}], reddito2=25_000)
+    assert abs(con_figlio[0] - (mod.netto_pensione(0.60 * lorda, 25_000) + 0.20 * lorda)) < 0.01   # nessun cumulo, quota del figlio al lordo
+    assert con_figlio[1] > con_figlio[2]                                     # il terzo anno il figlio ha 18 anni ed esce: da 80% a 60%, torna il cumulo
+    assert flussi("conviventi") == [0.0] * 10
+    assert abs(flussi("conviventi", [{"tipo": "figlio", "eta": 15}])[0] - 0.70 * lorda) < 0.01
+    assert flussi("coniugi", anzianita_contributiva=3)[0] == 0               # sotto i 5 anni
+    assert mod.flussi_superstiti(0, 0, mod.nucleo(cu, {"legame": "coniugi"})) == [0.0] * 10        # senza dati previdenziali
+    # evento tra 2 anni: montante e coefficiente di allora; al primo flusso il figlio di 15 anni ne ha già 18. L'orizzonte è
+    # 11 (figlio a 26 anni), quindi 9 flussi: 8 al coniuge, che finisce a 50 anni, e zero nell'ultimo
+    n = mod.nucleo(cu, {"legame": "coniugi", "a_carico": [{"tipo": "figlio", "eta": 15}], "persone": [prev]})
+    fra2 = mod.flussi_superstiti(0, 2, n)
+    lorda2 = (100_000 * 1.005 ** 2 + 0.33 * 30_000 * (1.005 + 1)) * 0.04153 * 0.993 ** 2
+    assert len(fra2) == 9 and all(abs(x - mod.netto_pensione(0.60 * lorda2)) < 0.01 for x in fra2[:8]) and fra2[8] == 0
+    # il requisito si raggiunge col tempo: 3 anni oggi, 5 tra due anni
+    n = mod.nucleo(cu, {"legame": "coniugi", "persone": [dict(prev, anzianita_contributiva=3)]})
+    assert mod.flussi_superstiti(0, 1, n) == [0.0] * 9 and mod.flussi_superstiti(0, 2, n)[0] > 0
+    # il coniuge conta fino alla sua età finale: dopo resta il solo figlio inabile, dal 60% + 20% al 70% al lordo
+    solo = mod.leggi_capitale_umano(_cu_sintetico(due=False))
+    n = mod.nucleo(solo, {"legame": "coniugi", "persone": [prev], "a_carico": [
+        {"tipo": "partner", "eta": 40, "eta_fine": 43}, {"tipo": "figlio", "eta": 30, "inabile": True, "eta_fine": 35}]})
+    f = mod.flussi_superstiti(0, 0, n)
+    assert len(f) == 5 and abs(f[2] - (mod.netto_pensione(0.60 * lorda) + 0.20 * lorda)) < 0.01
+    assert abs(f[3] - 0.70 * lorda) < 0.01 and abs(f[4] - 0.70 * lorda) < 0.01
+    # soli «altro» a carico: niente, e l'avviso lo dice
+    n = mod.nucleo(solo, {"persone": [prev], "a_carico": [{"tipo": "altro", "eta": 70, "fino_a_eta": 75}]})
+    assert mod.flussi_superstiti(0, 0, n) == [0.0] * 5
+    assert any("nessuna pensione ai superstiti" in a for a in mod.avvisi_prestazioni(n))
+
+    def avvisi(legame="coniugi", a_carico=(), **altro):
+        persone = [dict(prev, **altro), dict(prev)]
+        return " | ".join(mod.avvisi_prestazioni(mod.nucleo(cu, {"legame": legame, "a_carico": list(a_carico), "persone": persone})))
+    assert "è una stima" in avvisi() and "convivent" not in avvisi() and "8.500" not in avvisi() and "una tantum" not in avvisi()
+    assert "convivent" in avvisi("conviventi") and "una tantum" in avvisi(anzianita_contributiva=3)
+    assert "8.500" in avvisi(a_carico=[{"tipo": "figlio", "eta": 5}], montante_contributivo=1_200_000)   # 20% di 49.836
+    assert "prima del 1996" in avvisi(contributi_solo_dal_1996=True) and "prima del 1996" not in avvisi()
+    vuoti = " | ".join(mod.avvisi_prestazioni(mod.nucleo(cu, {"legame": "coniugi"})))
+    assert "montante_contributivo" in vuoti and "al lordo delle prestazioni INPS" in vuoti and "è una stima" not in vuoti
+
+
+@test("O4 inabilità: maggiorazione fino ai 60 anni entro 40 di anzianità, coefficiente dei 57, netto come netto-pensione.py")
+def t_o4_inabilita():
+    mod = carica_modulo(FP)
+    cu = mod.leggi_capitale_umano(_cu_sintetico(due=False))
+    def inab(**altro):
+        p = dict({"montante_contributivo": 100_000, "anzianita_contributiva": 15, "ral": 30_000, "gestione": "fpld"}, **altro)
+        return mod.pensione_inabilita(0, 0, mod.nucleo(cu, {"persone": [p]}))
+    lorda, netta = inab()
+    assert abs(lorda - (100_000 + 20 * 0.33 * 30_000) * 0.04153) < 0.01      # 20 anni ai 60: 12.375,94
+    assert abs(inab(anzianita_contributiva=30)[0] - (100_000 + 10 * 0.33 * 30_000) * 0.04153) < 0.01   # tetto dei 40 anni
+    assert inab(anzianita_contributiva=4) == (0.0, 0.0)
+    assert mod.pensione_inabilita(0, 0, mod.nucleo(cu, {})) == (0.0, 0.0)   # senza dati previdenziali
+    assert abs(inab(anzianita_contributiva=42)[0] - 100_000 * 0.04153) < 0.01   # oltre i 40 anni: nessuna maggiorazione, mai negativa
+    assert abs(inab(gestione="separata")[0] - (100_000 + 20 * 0.25 * 30_000) * 0.04153) < 0.01   # computo al 25%
+    N = carica_modulo(asset("it-pianificazione", "netto-pensione.py"))
+    assert abs(netta - N.netto_pensionato(lorda, N.ADDIZIONALE_REGIONALE, N.ADDIZIONALE_COMUNALE)[0]) < 0.01
+
+
+@test("O4 coerenza: coefficienti, massimale, PIL, scaglioni e detrazioni dello script uguali a proiezione-inps.py e netto-pensione.py")
+def t_o4_coerenza_costanti():
+    mod = carica_modulo(FP)
+    I, N = carica_modulo(asset("it-pianificazione", "proiezione-inps.py")), carica_modulo(asset("it-pianificazione", "netto-pensione.py"))
+    for nome in ("COEFF_VIGENTI", "PIL_REALE", "RIDUZIONE_COEFF_ANNUA", "MASSIMALE_CONTRIBUTIVO", "ALIQUOTA_COMPUTO"):
+        assert getattr(mod, nome) == getattr(I, nome), nome
+    for nome in ("SCAGLIONI", "ADDIZIONALE_REGIONALE", "ADDIZIONALE_COMUNALE"):
+        assert getattr(mod, nome) == getattr(N, nome), nome
+    for r in (0, 8_000, 20_000, 40_000, 80_000):
+        assert mod.irpef_lorda(r) == N.irpef_lorda(r) and mod.detrazione_pensione(r) == N.detrazione_pensione(r)
+        assert mod.detrazione_lavoro(r) == N.detrazione_lavoro(r)
+    for eta in (50, 57, 63.5, 67, 75):
+        assert mod.coefficiente_a(eta, 0) == I.coeff_vigente(eta)
+        assert abs(mod.coefficiente_a(eta, 10) - I.coeff_vigente(eta) * (1 - I.RIDUZIONE_COEFF_ANNUA) ** 10) < 1e-12
+    assert abs(mod.montante_a({"montante_contributivo": 50_000, "ral": 30_000, "crescita_reale": I.CRESCITA_REALE_RAL, "gestione": "fpld"}, 10)
+               - I.proietta(50_000, 30_000, I.CRESCITA_REALE_RAL, I.PIL_REALE, 10, 1)[0]) < 0.01
+
+
+@test("O4 protezione: dati previdenziali da --from e da --dati, precedenza, chiavi della lente protette, ETA_AUTONOMIA da --set")
+def t_o4_dati_previdenziali():
+    mod = carica_modulo(FP)
+    tmp = tempfile.mkdtemp()
+    cu = _scrivi_json(os.path.join(tmp, "cu.json"), _cu_sintetico(due=False))
+    prev = _scrivi_json(os.path.join(tmp, "prev.json"), {
+        "montante_attuale": 100_000, "ral_attuale": 30_000, "anzianita_contributiva": 3, "contributi_solo_dal_1996": True})
+    letto = mod.leggi_da([cu, prev])[1]
+    assert letto == {"montante_contributivo": 100_000, "ral": 30_000, "anzianita_contributiva": 3, "contributi_solo_dal_1996": True}
+    # --dati prevale chiave per chiave, le altre restano da --from
+    uniti = mod.unisci_previdenza({"persone": [{"anzianita_contributiva": 15, "contributi_solo_dal_1996": False}]}, letto)
+    assert uniti["persone"] == [dict(letto, anzianita_contributiva=15, contributi_solo_dal_1996=False)]
+    assert mod.unisci_previdenza({}, letto) == {"persone": [letto]}
+
+    def esegui(dati, *altro):
+        rc, out = run_script(FP, "--from", cu, *altro, "--dati", _scrivi_json(os.path.join(tmp, "d.json"), dati), cwd=tmp)
+        assert rc == 0, out[-400:]
+        return out
+    out = esegui({})
+    assert "al lordo delle prestazioni INPS" in out and "montante_contributivo" in out, out
+    assert "invalidità: fabbisogno oggi €170.000" in out, out
+    out = esegui({}, "--from", prev)
+    assert "prima del 1996" in out and "meno di 5 anni" in out and "al lordo delle prestazioni" not in out, out
+    out = esegui({"persone": [{"anzianita_contributiva": 15, "contributi_solo_dal_1996": False}]}, "--from", prev)
+    assert "prima del 1996" not in out and "meno di 5 anni" not in out and "al netto delle prestazioni INPS" in out, out
+    assert "fabbisogno oggi €170.000" not in out, out
+    rotto = _scrivi_json(os.path.join(tmp, "r.json"), {"montante_attuale": 1, "contributi_solo_dal_1996": "forse"})
+    rc, out = run_script(FP, "--from", cu, "--from", rotto, cwd=tmp)
+    assert rc == 1 and "ERRORE:" in out and "contributi_solo_dal_1996" in out and "Traceback" not in out, out[-300:]
+    # di persone[i] passano solo le chiavi note: i valori della lente non si toccano da --dati
+    p = _n(mod, persone=[{"nu": 9, "eta_fine": 99, "pensione_netta": 1, "indice": 7, "ral": 30_000}])["persone"][0]
+    assert (p["nu"], p["eta_fine"], p["pensione_netta"], p["indice"], p["ral"]) == (0.0, 50, 10_000, 0, 30_000)
+    # ETA_AUTONOMIA viene dalle costanti risolte: da chi chiama e da --set
+    n = _n(mod, [{"tipo": "figlio", "eta": 23}])
+    c = {"QUOTA_CONSUMO_PROPRIO": 0.25, "QUOTA_PATRIMONIO_DISPONIBILE": 1.0, "ETA_AUTONOMIA": 24}
+    assert mod.orizzonte_morte(0, n) == 3 and mod.orizzonte_morte(0, n, c) == 1
+    assert mod.serie_reddito_perso(0, "morte", n, _cu_sintetico(due=False), c)[0]["perso"] == 0.75 * 30_000
+    figlio = {"a_carico": [{"tipo": "figlio", "eta": 23}]}
+    assert "per 3 anni" in esegui(figlio) and "per 5 anni" in esegui(figlio, "--set", "ETA_AUTONOMIA=28")
+
+
+@test("O4 protezione: tassi di sconto diversi per redditi, pensioni, assistenza e prestazioni INPS, valori chiusi")
+def t_o4_tassi():
+    # R_F 25%, premio della pensione 75%, premio del profilo 35%: fattori 1,25 (assistenza), 2 (pensioni e INPS), 1,6 (redditi).
+    # Persona di 40 anni, pensione a 42, fine a 44: redditi 32.000 negli anni 1-2, pensione 16.000 negli anni 3-4.
+    #   t = 0: redditi 32.000/1,6 + 32.000/2,56 = 20.000 + 12.500 = 32.500; pensione 16.000/8 + 16.000/16 = 3.000;
+    #          assistenza 3.125 × (1/1,25 + 1/1,25² + 1/1,25³ + 1/1,25⁴) = 2.500 + 2.000 + 1.600 + 1.280 = 7.380
+    #   t = 1: redditi 20.000; pensione 16.000/4 + 16.000/8 = 6.000; assistenza 2.500 + 2.000 + 1.600 = 6.100
+    #   morte (75%): 26.625 e 19.500; invalidità: 42.880 e 32.100
+    mod = carica_modulo(FP)
+    cu = _cu_sintetico(due=False)
+    cu["costanti"] = {"R_F": 0.25, "NU_PENSIONE": 0.75}
+    cu["persone"][0].update(eta_pensione=42, eta_fine=44, pensione_netta=16_000, nu=0.35)
+    for k, riga in enumerate(cu["proiezione"]):
+        riga["persone"][0]["reddito"] = 32_000 if 1 <= k <= 2 else 0
+    cu = mod.leggi_capitale_umano(cu)
+    n = mod.nucleo(cu, {"legame": "coniugi", "a_carico": [{"tipo": "partner", "eta": 40, "eta_fine": 44}], "persone": [
+        {"costi_assistenza_annui": 3_125, "montante_contributivo": 100_000, "anzianita_contributiva": 15, "ral": 30_000}]})
+    c = {"QUOTA_CONSUMO_PROPRIO": 0.25, "QUOTA_PATRIMONIO_DISPONIBILE": 1.0, "ETA_AUTONOMIA": 26}
+    for evento, attesi in (("morte", (26_625, 19_500)), ("invalidita", (42_880, 32_100))):
+        serie = mod.serie_reddito_perso(0, evento, n, cu, c)
+        assert len(serie) == 2 and all(abs(r["perso"] - a) < 0.01 for r, a in zip(serie, attesi)), (evento, serie)
+    # prestazioni costanti per 4 e per 3 anni al fattore 2: 1/2 + 1/4 + 1/8 + 1/16 = 0,9375 e 1/2 + 1/4 + 1/8 = 0,875
+    for t, fattore in ((0, 0.9375), (1, 0.875)):
+        assert abs(mod.prestazioni(0, "morte", t, n, cu) - fattore * mod.flussi_superstiti(0, t, n)[0]) < 0.01
+        assert abs(mod.prestazioni(0, "invalidita", t, n, cu) - fattore * mod.pensione_inabilita(0, t, n)[1]) < 0.01
+        assert mod.prestazioni(0, "morte", t, n, cu) > 0
 
 
 @test("T16 composizione ETF: lettura della tabella (intestazione, preambolo, fine, numeri, formati di file)")

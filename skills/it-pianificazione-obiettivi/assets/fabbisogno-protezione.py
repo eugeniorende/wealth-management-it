@@ -19,7 +19,8 @@ Per la morte redditi e pensione persi si contano solo finché qualcuno dipende d
 
 Questa versione legge e valida i dati, stampa il perimetro del nucleo (persone, legame, persone a carico e
 anni di dipendenza da ciascun reddito) e, per ogni persona ed evento, il fabbisogno di oggi e il picco della
-misura del reddito perso, ancora al lordo delle prestazioni INPS.
+misura del reddito perso, al netto delle prestazioni INPS stimate dai dati previdenziali; senza quei dati le
+prestazioni valgono zero e il fabbisogno è al lordo.
 
 Uso:
     python fabbisogno-protezione.py --from cu.json [--from previdenza.json] [--dati protezione.json]
@@ -31,6 +32,9 @@ ONESTÀ METODOLOGICA
 - Stima sul percorso atteso della lente, senza Monte Carlo; invalidità parziale, inabilità temporanea e non
   autosufficienza in età anziana non sono eventi del modello.
 - La quota di consumo proprio è una convenzione, non una stima.
+- Prestazioni INPS stimate dal montante con una carriera continua: del requisito si controlla la sola anzianità
+  (5 anni); indennità una tantum e integrazione al minimo non sono calcolate. L'imponibile di chi resta è fermo
+  in euro di oggi e le quote dei figli sono contate al lordo.
 - La serie di ciascuna persona finisce prima della sua pensione: quello che accade dopo è fuori dal modello.
 - Non è l'ottimizzazione congiunta di copertura e portafoglio di Chen, Ibbotson, Milevsky e Zhu (2006):
   se ne usano le grandezze, non la funzione di utilità.
@@ -52,6 +56,36 @@ QUOTA_PATRIMONIO_DISPONIBILE = 1.0  # quota del portafoglio contata contro il fa
 SOGLIA_FABBISOGNO = None            # None: un anno di reddito netto della persona
 ETA_FINE_A_CARICO = 90              # età finale di chi è a carico, se non dichiarata
 
+# ── Pensione ai superstiti e pensione di inabilità ──────────────────────────
+TRATTAMENTO_MINIMO_ANNUO = 7_954.05  # 611,85 € × 13, anno 2026 (circolare INPS 153/2025)
+# cumulo con i redditi del superstite: (volte il trattamento minimo, riduzione) (art. 1 c. 41 e Tabella F L. 335/1995)
+FASCE_CUMULO = ((3, 0.25), (4, 0.40), (5, 0.50))
+ETA_COEFF_MINIMA = 57               # sotto quest'età vale il coefficiente dei 57 anni (art. 1 c. 14 e 15 L. 335/1995)
+ANNI_REQUISITO = 5                  # anni di contributi, di cui 3 nell'ultimo quinquennio: superstiti art. 13 RDL
+                                    # 636/1939 (sostituito dall'art. 22 L. 903/1965), inabilità artt. 2 e 4 L. 222/1984
+ETA_MAGGIORAZIONE = 60              # la maggiorazione dell'inabilità copre gli anni fino a quest'età…
+ANZIANITA_MASSIMA = 40              # …entro questa anzianità complessiva (art. 1 c. 15 L. 335/1995)
+SOGLIA_QUOTA_FIGLIO = 8_500         # no tax area dei pensionati (art. 13 c. 3 TUIR, dal 2027 art. 13 c. 3 D.Lgs.
+                                    # 117/2026): oltre, la quota di un figlio contata al lordo è sovrastimata
+
+# Copie da it-pianificazione/assets/proiezione-inps.py, che ne porta le fonti (un test ne vincola l'uguaglianza)
+ALIQUOTA_COMPUTO = 0.33             # computo IVS dei dipendenti (fpld)
+ALIQUOTA_COMPUTO_SEPARATA = 0.25    # computo della Gestione Separata, sul 26,07% versato (circolare INPS 8/2026)
+PIL_REALE = 0.005                   # rendimento reale del montante
+MASSIMALE_CONTRIBUTIVO = 122_295.0  # retribuzione massima con contributi (circolare INPS 6/2026)
+RIDUZIONE_COEFF_ANNUA = 0.007       # riduzione relativa annua attesa dei coefficienti
+# coefficienti di trasformazione 2027-2028 (decreto direttoriale Min. Lavoro-MEF del 16/10/2026)
+COEFF_VIGENTI = {
+    57: 0.04153, 58: 0.04254, 59: 0.04361, 60: 0.04475, 61: 0.04596,
+    62: 0.04725, 63: 0.04863, 64: 0.05009, 65: 0.05166, 66: 0.05334,
+    67: 0.05514, 68: 0.05707, 69: 0.05914, 70: 0.06139, 71: 0.06382,
+}
+
+# Copie da it-pianificazione/assets/netto-pensione.py, che ne porta le fonti (un test ne vincola l'uguaglianza)
+SCAGLIONI = [(28_000, 0.23), (50_000, 0.33), (float("inf"), 0.43)]   # IRPEF 2026 (L. 199/2025)
+ADDIZIONALE_REGIONALE = 0.0173      # media nazionale indicativa
+ADDIZIONALE_COMUNALE = 0.005        # media indicativa
+
 DISCLAIMER = ("Strumento educativo: non è consulenza finanziaria, assicurativa o fiscale. Il fabbisogno è una stima "
               "su ipotesi dichiarate, non l'indicazione di un capitale da assicurare.")
 
@@ -67,12 +101,16 @@ CAMPI_PERSONA_LENTE = ("eta", "eta_pensione", "eta_fine", "pensione_netta", "net
 CAMPI_FLUSSO = ("HC", "PP", "reddito", "fondo", "tfr")
 # chiavi del JSON di importa-previdenza.py, per la persona 1, con il nome che hanno in --dati
 DA_PREVIDENZA = {"montante_attuale": "montante_contributivo", "ral_attuale": "ral",
-                 "anzianita_contributiva": "anzianita_contributiva"}
+                 "anzianita_contributiva": "anzianita_contributiva",
+                 "contributi_solo_dal_1996": "contributi_solo_dal_1996"}
 
 LEGAMI = ("coniugi", "conviventi")
 TIPI = ("partner", "figlio", "altro")
 STUDI = ("scuola", "universita", "nessuno")
 GESTIONI = ("fpld", "separata")
+
+# senza uno di questi dati le prestazioni INPS della persona non si stimano
+DATI_PRESTAZIONI = ("montante_contributivo", "anzianita_contributiva", "ral")
 
 NUMERI_PERSONA = ("consumo_proprio", "montante_contributivo", "anzianita_contributiva", "ral", "reddito_imponibile",
                   "reddito_complessivo", "figli_a_carico", "altri_oneri_detraibili", "costi_assistenza_annui")
@@ -98,6 +136,11 @@ def _non_negativo(nome, valore):
         errore(f"{nome} = {valore!r}: serve un numero")
     if valore < 0:
         errore(f"{nome} = {valore}: valore negativo")
+
+
+def _booleano(nome, valore):
+    if not isinstance(valore, bool):
+        errore(f"{nome} = {valore!r}: serve true o false")
 
 
 def _quota(nome, valore):
@@ -167,8 +210,7 @@ def _valida_a_carico(lista):
                 _non_negativo(f"{nome}.{k}", a[k])
         if a.get("studi", "nessuno") not in STUDI:
             errore(f"{nome}.studi = {a['studi']!r}: usa uno di {', '.join(STUDI)}")
-        if not isinstance(a.get("inabile", False), bool):
-            errore(f"{nome}.inabile = {a['inabile']!r}: serve true o false")
+        _booleano(f"{nome}.inabile", a.get("inabile", False))
 
 
 def leggi_dati(path):
@@ -187,8 +229,7 @@ def leggi_dati(path):
         if "consumo_proprio" in p:
             _quota(f"persone[{i}].consumo_proprio", p["consumo_proprio"])
         for k in BOOLEANI_PERSONA:
-            if not isinstance(p.get(k, False), bool):
-                errore(f"persone[{i}].{k} = {p[k]!r}: serve true o false")
+            _booleano(f"persone[{i}].{k}", p.get(k, False))
         if p.get("gestione", "fpld") not in GESTIONI:
             errore(f"persone[{i}].gestione = {p['gestione']!r}: usa uno di {', '.join(GESTIONI)}")
     if not isinstance(d.get("bisogni", {}), dict):
@@ -219,7 +260,9 @@ def nucleo(cu, dati):
     lente, extra = cu["persone"], dati.get("persone", [])
     if len(extra) > len(lente):
         errore(f"--dati: «persone» ha {len(extra)} voci, il JSON del capitale umano ne ha {len(lente)}")
-    persone = [{**p, **(extra[i] if i < len(extra) else {}), "indice": i} for i, p in enumerate(lente)]
+    # solo le chiavi note: da --dati non si cambiano i valori della lente (nu, eta_fine, pensione_netta…)
+    noti = [{k: v for k, v in x.items() if k in CHIAVI_PERSONA} for x in extra]
+    persone = [{**p, **(noti[i] if i < len(noti) else {}), "indice": i} for i, p in enumerate(lente)]
     a_carico = [{"studi": "nessuno", "inabile": False, "fino_a_eta": None, "eta_fine": ETA_FINE_A_CARICO, **a}
                 for a in dati.get("a_carico", [])]
     partner = [a for a in a_carico if a["tipo"] == "partner"]
@@ -250,17 +293,19 @@ def nucleo(cu, dati):
             "partner_di": {i: partner_di(i) for i in range(len(persone))}}
 
 
-def orizzonte_morte(i, n):
+def orizzonte_morte(i, n, c=None):
     """Anni da oggi fino a che qualcuno dipende dal reddito della persona i (il più lungo tra le persone che ne
     dipendono): il partner fino alla sua età finale, un figlio fino a ETA_AUTONOMIA (se inabile fino alla sua
-    età finale), un «altro» fino a `fino_a_eta` o alla sua età finale. None se nessuno dipende."""
+    età finale), un «altro» fino a `fino_a_eta` o alla sua età finale. None se nessuno dipende. `c` sono le
+    costanti risolte (senza, quelle dello script)."""
+    eta_autonomia = c["ETA_AUTONOMIA"] if c else ETA_AUTONOMIA
     anni = []
     partner = n["partner_di"][i]
     if partner:
         anni.append(partner["eta_fine"] - partner["eta"])
     for a in n["a_carico"]:
         if a["tipo"] == "figlio":
-            anni.append((a["eta_fine"] if a["inabile"] else ETA_AUTONOMIA) - a["eta"])
+            anni.append((a["eta_fine"] if a["inabile"] else eta_autonomia) - a["eta"])
         elif a["tipo"] == "altro":
             anni.append((a["eta_fine"] if a["fino_a_eta"] is None else a["fino_a_eta"]) - a["eta"])
     return int(max(max(anni), 0)) if anni else None
@@ -292,6 +337,207 @@ def patrimonio_disponibile(i, t, cu, quota):
     return quota * riga["portafoglio"] + riga["persone"][i]["fondo"] + riga["persone"][i]["tfr"]
 
 
+def figlio_avente_diritto(eta, studi, inabile):
+    """Un figlio ha diritto alla pensione ai superstiti finché è minorenne, fino a 21 anni se studia a scuola,
+    fino a 26 all'università, senza limite se inabile (art. 22 L. 903/1965)."""
+    return inabile or eta < {"scuola": 21, "universita": 26}.get(studi, 18)
+
+
+def aliquota_superstiti(coniuge, n_figli):
+    """Quota della pensione del defunto che va ai superstiti (art. 22 L. 903/1965; art. 1 c. 41 L. 335/1995)."""
+    if coniuge:
+        return (0.60, 0.80, 1.00)[min(n_figli, 2)]
+    return (0.0, 0.70, 0.80, 1.00)[min(n_figli, 3)]
+
+
+def aliquota_computo(p):
+    return ALIQUOTA_COMPUTO_SEPARATA if p.get("gestione") == "separata" else ALIQUOTA_COMPUTO
+
+
+def montante_a(p, t):
+    """Montante contributivo della persona tra t anni, in euro di oggi: la formula di proietta() di
+    proiezione-inps.py, con la crescita del reddito che la persona ha nella lente."""
+    contributi = sum(min(p["ral"] * (1 + p["crescita_reale"]) ** k, MASSIMALE_CONTRIBUTIVO) * aliquota_computo(p)
+                     * (1 + PIL_REALE) ** (t - 1 - k) for k in range(t))
+    return p["montante_contributivo"] * (1 + PIL_REALE) ** t + contributi
+
+
+def coefficiente_a(eta, t):
+    """Coefficiente di trasformazione a quell'età (mai sotto quello dei 57 anni) per una pensione che decorre tra
+    t anni: tabella vigente interpolata, ridotta ogni anno come in proiezione-inps.py."""
+    e = min(max(eta, ETA_COEFF_MINIMA), max(COEFF_VIGENTI))
+    base = int(e)
+    vigente = COEFF_VIGENTI[base]
+    if e > base:
+        vigente += (e - base) * (COEFF_VIGENTI[base + 1] - COEFF_VIGENTI[base])
+    return vigente * (1 - RIDUZIONE_COEFF_ANNUA) ** t
+
+
+def riduzione_cumulo(pensione, reddito):
+    """Riduzione della pensione ai superstiti (lorda annua) per il reddito di chi la riceve (Tabella F L. 335/1995):
+    la percentuale della fascia, mai oltre il reddito (Corte cost. 162/2022), e la salvaguardia tra le fasce: chi
+    supera di poco una soglia non resta con meno di chi è al limite della fascia precedente."""
+    soglia, percentuale, precedente = 0, 0, 0
+    for volte, quota in FASCE_CUMULO:
+        if reddito > volte * TRATTAMENTO_MINIMO_ANNUO:
+            soglia, percentuale, precedente = volte * TRATTAMENTO_MINIMO_ANNUO, quota, percentuale
+    if not percentuale:
+        return 0.0
+    ridotta = pensione - min(percentuale * pensione, reddito)
+    garantita = soglia + (1 - precedente) * pensione - reddito
+    return pensione - max(ridotta, garantita)
+
+
+def irpef_lorda(imponibile):
+    imposta, prec = 0.0, 0.0
+    for lim, aliq in SCAGLIONI:
+        if imponibile > prec:
+            imposta += (min(imponibile, lim) - prec) * aliq
+        prec = lim
+    return imposta
+
+
+def detrazione_pensione(reddito):
+    """Art. 13 co. 3 TUIR, dal 2027 art. 13 c. 3 D.Lgs. 117/2026 (redditi da pensione)."""
+    if reddito <= 8_500:
+        return 1_955.0
+    if reddito <= 28_000:
+        return 700.0 + 1_255.0 * (28_000 - reddito) / 19_500
+    if reddito <= 50_000:
+        return 700.0 * (50_000 - reddito) / 22_000
+    return 0.0
+
+
+def detrazione_lavoro(reddito):
+    """Art. 13 co. 1 TUIR, dal 2027 art. 13 c. 1 D.Lgs. 117/2026 (lavoro dipendente)."""
+    if reddito <= 15_000:
+        return 1_955.0
+    if reddito <= 28_000:
+        return 1_910.0 + 1_190.0 * (28_000 - reddito) / 13_000
+    if reddito <= 50_000:
+        return 1_910.0 * (50_000 - reddito) / 22_000
+    return 0.0
+
+
+def netto_pensione(lorda, altro_reddito=0.0):
+    """La pensione al netto dell'imposta in più (IRPEF e addizionali) che paga chi ha già `altro_reddito`. Le due
+    detrazioni non si sommano: con un altro reddito, trattato come da lavoro, vale la più alta."""
+    def imposta(reddito, detrazione):
+        irpef = max(0.0, irpef_lorda(reddito) - detrazione)
+        return irpef + (reddito * (ADDIZIONALE_REGIONALE + ADDIZIONALE_COMUNALE) if irpef > 0 else 0.0)
+
+    totale = altro_reddito + lorda
+    detrazione = detrazione_pensione(totale)
+    if altro_reddito > 0:
+        detrazione = max(detrazione, detrazione_lavoro(totale))
+    return lorda - (imposta(totale, detrazione) - imposta(altro_reddito, detrazione_lavoro(altro_reddito)))
+
+
+def dati_mancanti(p):
+    return [k for k in DATI_PRESTAZIONI if k not in p]
+
+
+def requisito_raggiunto(p, t):
+    """I dati previdenziali ci sono e tra t anni l'anzianità basta (carriera continua)."""
+    return not dati_mancanti(p) and p["anzianita_contributiva"] + t >= ANNI_REQUISITO
+
+
+def quote_superstiti(i, t, n, c=None):
+    """Le quote lorde annue della pensione ai superstiti per la morte della persona i all'inizio dell'anno t: una
+    coppia (coniuge, figli) e il numero di figli aventi diritto per ogni anno da t + 1 all'orizzonte.
+    Il flusso dell'anno k (da oggi) è a fine anno, quindi conta l'età che ciascuno ha allora, età di oggi + k: un
+    figlio di 15 anni conta per gli anni 1 e 2 ed esce dal terzo, quando ne ha 18."""
+    p = n["persone"][i]
+    anni = range(t + 1, (orizzonte_morte(i, n, c) or 0) + 1)
+    if not requisito_raggiunto(p, t):
+        return [(0.0, 0.0, 0) for _ in anni]
+    lorda = montante_a(p, t) * coefficiente_a(p["eta"] + t, t)
+    partner = n["partner_di"][i] if n["legame"] == "coniugi" else None
+    quote = []
+    for k in anni:
+        coniuge = partner is not None and partner["eta"] + k <= partner["eta_fine"]
+        figli = sum(a["tipo"] == "figlio" and a["eta"] + k <= a["eta_fine"]
+                    and figlio_avente_diritto(a["eta"] + k, a["studi"], a["inabile"]) for a in n["a_carico"])
+        del_coniuge = aliquota_superstiti(coniuge, 0)
+        quote.append((del_coniuge * lorda, (aliquota_superstiti(coniuge, figli) - del_coniuge) * lorda, figli))
+    return quote
+
+
+def flussi_superstiti(i, t, n, c=None):
+    """I netti annui della pensione ai superstiti dall'anno t + 1 all'orizzonte: la quota del coniuge ridotta per il
+    cumulo (solo senza figli aventi diritto) e al netto dell'imposta, le quote dei figli al lordo."""
+    partner = n["partner_di"][i]
+    reddito = partner["reddito_imponibile"] if partner else 0
+    flussi = []
+    for coniuge, figli, n_figli in quote_superstiti(i, t, n, c):
+        if not n_figli:
+            coniuge -= riduzione_cumulo(coniuge, reddito)
+        flussi.append((netto_pensione(coniuge, reddito) if coniuge else 0.0) + figli)
+    return flussi
+
+
+def pensione_inabilita(i, t, n):
+    """Pensione di inabilità annua, lorda e netta, per un evento all'inizio dell'anno t: montante più la
+    maggiorazione per gli anni mancanti ai 60, entro 40 di anzianità (art. 2 L. 222/1984; art. 1 c. 15 L. 335/1995).
+    La RAL dichiarata sta al posto della media delle basi degli ultimi cinque anni."""
+    p = n["persone"][i]
+    if not requisito_raggiunto(p, t):
+        return 0.0, 0.0
+    anni = max(0, min(ETA_MAGGIORAZIONE - (p["eta"] + t), ANZIANITA_MASSIMA - (p["anzianita_contributiva"] + t)))
+    maggiorazione = anni * aliquota_computo(p) * min(p["ral"], MASSIMALE_CONTRIBUTIVO)
+    lorda = (montante_a(p, t) + maggiorazione) * coefficiente_a(p["eta"] + t, t)
+    return lorda, netto_pensione(lorda)
+
+
+def prestazioni(i, evento, t, n, cu, c=None):
+    """Valore all'inizio dell'anno t delle prestazioni INPS nette: ai superstiti fino all'orizzonte, di inabilità
+    fino all'età finale della persona."""
+    if evento == "morte":
+        flussi = flussi_superstiti(i, t, n, c)
+    else:
+        p = n["persone"][i]
+        flussi = [pensione_inabilita(i, t, n)[1]] * (int(p["eta_fine"] - p["eta"]) - t)
+    return valore_da([0, *flussi], 0, cu["costanti"]["R_F"] + cu["costanti"]["NU_PENSIONE"])
+
+
+def avvisi_prestazioni(n, c=None):
+    """Cosa manca o è approssimato nella stima delle prestazioni INPS, per chi non è già in pensione."""
+    avvisi, stimate = [], False
+    for i, p in enumerate(n["persone"]):
+        anni = int(p["eta_pensione"] - p["eta"])
+        if anni <= 0:
+            continue
+        nome, mancano = f"persona {i + 1}", dati_mancanti(p)
+        if mancano:
+            avvisi.append(f"{nome}: senza {', '.join(mancano)} le prestazioni INPS valgono zero: fabbisogno al lordo "
+                          "delle prestazioni INPS")
+            continue
+        stimate = True
+        if not requisito_raggiunto(p, 0):
+            avvisi.append(f"{nome}: oggi ha meno di {ANNI_REQUISITO} anni di contributi: nessuna pensione finché non li "
+                          "raggiunge; l'indennità una tantum ai superstiti non è calcolata")
+        if p.get("contributi_solo_dal_1996"):
+            avvisi.append(f"{nome}: ci sono retribuzioni prima del 1996 e il montante conta solo i contributi "
+                          "successivi: le prestazioni INPS sono sottostimate")
+        partner = n["partner_di"][i]
+        if partner and n["legame"] == "conviventi":
+            avvisi.append(f"{nome}: al convivente la pensione ai superstiti non spetta; restano le quote dei figli")
+        elif partner and len(n["persone"]) == 2 and "reddito_imponibile" not in n["persone"][1 - i]:
+            avvisi.append(f"{nome}: manca il reddito_imponibile della persona {2 - i}: contato zero, la pensione ai "
+                          "superstiti può essere sovrastimata (imposta e riduzione per cumulo)")
+        if not partner and n["a_carico"] and all(a["tipo"] == "altro" for a in n["a_carico"]):
+            avvisi.append(f"{nome}: a carico non ci sono né coniuge né figli: nessuna pensione ai superstiti nel calcolo")
+        if any(figli and quota / figli > SOGLIA_QUOTA_FIGLIO
+               for t in range(anni) for _, quota, figli in quote_superstiti(i, t, n, c)):
+            avvisi.append(f"{nome}: la quota di un figlio nella pensione ai superstiti supera {euro(SOGLIA_QUOTA_FIGLIO)} "
+                          "l'anno: contata al lordo, è sovrastimata")
+    if stimate:
+        avvisi.append("prestazioni INPS stimate con una carriera continua: del requisito si controlla la sola anzianità")
+        avvisi.append("pensione di inabilità: la maggiorazione per gli anni mancanti è una stima (aliquota di computo "
+                      "non verificata su fonte primaria, RAL dichiarata al posto della media degli ultimi cinque anni)")
+    return avvisi
+
+
 def serie_reddito_perso(i, evento, n, cu, c, prestazioni=None):
     """Il fabbisogno della persona i per `evento` («morte» o «invalidita») all'inizio di ogni anno t prima della
     sua pensione. Per la morte si perdono redditi e pensione finché qualcuno ne dipende, al netto del consumo
@@ -299,7 +545,7 @@ def serie_reddito_perso(i, evento, n, cu, c, prestazioni=None):
     `prestazioni(i, evento, t)` è il valore delle prestazioni INPS all'anno t (senza, zero)."""
     p = n["persone"][i]
     morte = evento == "morte"
-    orizzonte = orizzonte_morte(i, n) if morte else None
+    orizzonte = orizzonte_morte(i, n, c) if morte else None
     if morte and not orizzonte:
         return []
     r_f = cu["costanti"]["R_F"]
@@ -330,11 +576,20 @@ def leggi_da(percorsi):
         elif any(k in d for k in DA_PREVIDENZA):
             for chiave, nome in DA_PREVIDENZA.items():
                 if d.get(chiave) is not None:
-                    _non_negativo(f"--from: {chiave}", d[chiave])
+                    valida = _booleano if nome in BOOLEANI_PERSONA else _non_negativo
+                    valida(f"--from: {chiave}", d[chiave])
                     previdenza[nome] = d[chiave]
         else:
             errore(f"--from: {path} non è il JSON di capitale-umano.py né quello di importa-previdenza.py")
     return cu, previdenza
+
+
+def unisci_previdenza(dati, previdenza):
+    """I dati previdenziali di --from nella persona 1 di --dati, che prevale chiave per chiave."""
+    if not previdenza:
+        return dati
+    persone = dati.get("persone") or [{}]
+    return {**dati, "persone": [{**previdenza, **persone[0]}, *persone[1:]]}
 
 
 def capitale_umano_esempio():
@@ -366,9 +621,11 @@ def stampa_perimetro(n, orizzonti):
             print(f"   persona {i + 1}: dipendenza dal reddito per {anni} anni da oggi (caso di morte)")
 
 
-def stampa_fabbisogni(serie):
-    """Una riga per persona ed evento: il fabbisogno di oggi e il picco."""
-    print("\nFABBISOGNO (reddito perso, al lordo delle prestazioni INPS)")
+def stampa_fabbisogni(serie, n):
+    """Una riga per persona ed evento: il fabbisogno di oggi e il picco. Il titolo dice se le prestazioni INPS sono
+    contate; se lo sono solo per una delle due persone, lo dice la riga dell'altra."""
+    senza = [bool(dati_mancanti(p)) for p in n["persone"]]
+    print(f"\nFABBISOGNO (reddito perso, al {'lordo' if all(senza) else 'netto'} delle prestazioni INPS)")
     for i, evento, righe in serie:
         nome = f"persona {i + 1}, {'morte' if evento == 'morte' else 'invalidità'}"
         if not righe:
@@ -377,7 +634,8 @@ def stampa_fabbisogni(serie):
         picco = max(righe, key=lambda r: r["fabbisogno"])
         quando = "oggi" if picco["t"] == 0 else f"tra {picco['t']} anni"
         print(f"   {nome}: fabbisogno oggi {euro(righe[0]['fabbisogno'])}, "
-              f"picco {euro(picco['fabbisogno'])} ({quando})")
+              f"picco {euro(picco['fabbisogno'])} ({quando})"
+              + (", al lordo delle prestazioni INPS" if senza[i] and not all(senza) else ""))
 
 
 def main():
@@ -403,14 +661,13 @@ def main():
 
     ignote = chiavi_sconosciute(dati)
     avvisi = [f"chiavi non riconosciute, ignorate (refusi?): {', '.join(ignote)}"] if ignote else []
-    if previdenza:   # --dati prevale su --from
-        persone = dati.get("persone") or [{}]
-        dati = {**dati, "persone": [{**previdenza, **persone[0]}, *persone[1:]]}
-    n = nucleo(cu, dati)
-    orizzonti = [orizzonte_morte(i, n) for i in range(len(n["persone"]))]
-    dati_esempio = esempio or bool(cu.get("dati_esempio"))
+    n = nucleo(cu, unisci_previdenza(dati, previdenza))
     c = {k: globals()[k] for k in ("QUOTA_CONSUMO_PROPRIO", "QUOTA_PATRIMONIO_DISPONIBILE", "ETA_AUTONOMIA")}
-    serie = [(i, evento, serie_reddito_perso(i, evento, n, cu, c))
+    avvisi += avvisi_prestazioni(n, c)
+    orizzonti = [orizzonte_morte(i, n, c) for i in range(len(n["persone"]))]
+    dati_esempio = esempio or bool(cu.get("dati_esempio"))
+    inps = lambda i, evento, t: prestazioni(i, evento, t, n, cu, c)
+    serie = [(i, evento, serie_reddito_perso(i, evento, n, cu, c, inps))
              for i in range(len(n["persone"])) for evento in ("morte", "invalidita")
              if evento == "invalidita" or orizzonti[i]]
 
@@ -422,7 +679,7 @@ def main():
     for a in avvisi:
         print(f"   ⚠️  {a}")
     stampa_perimetro(n, orizzonti)
-    stampa_fabbisogni(serie)
+    stampa_fabbisogni(serie, n)
     print(f"\n{DISCLAIMER}")
 
     if args.json:
