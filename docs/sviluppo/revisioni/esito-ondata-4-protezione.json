@@ -1,0 +1,139 @@
+{
+ "mutanti": [
+  {
+   "nome": "1a patrimonio sommato (reddito perso)",
+   "modifica": "`segno = perso - inps - patrimonio` -> `segno = perso - inps + patrimonio`",
+   "test_che_fallisce": [
+    "O4 protezione: reddito perso e patrimonio a tassi zero, valori chiusi; taglio all'orizzonte; pensionati; tassi veri uguali alla lente",
+    "O4 protezione: dati previdenziali da --from e da --dati, precedenza, chiavi della lente protette, ETA_AUTONOMIA da --set",
+    "O4 protezione: picco, esaurimento, andamento, scoperto con le coperture; gate nei tre stati; sensibilità",
+    "O4 protezione: coperture validate; forma, lettura e sensibilità a terminale",
+    "O4 protezione: report e JSON sull'esempio e sul nucleo sintetico; la serie all'anno 0 è il fabbisogno di oggi; disclaimer",
+    "O4 protezione: assistenza non contata, serie piatta, soglia di default, picco zero, singolare, --json -, premi assenti"
+   ]
+  },
+  {
+   "nome": "1b patrimonio sommato (bisogni)",
+   "modifica": "`- riga[\"prestazioni\"] - riga[\"patrimonio\"])` -> `- riga[\"prestazioni\"] + riga[\"patrimonio\"])`",
+   "test_che_fallisce": [
+    "O4 protezione: bisogni di chi resta a tassi zero, debiti in linea retta, figli che escono, confronto tra le misure"
+   ]
+  },
+  {
+   "nome": "2 (1 - c) diventa 1",
+   "modifica": "`resta = 1 - p.get(\"consumo_proprio\", c[\"QUOTA_CONSUMO_PROPRIO\"]) if morte else 1` -> `resta = 1`",
+   "test_che_fallisce": [
+    "O4 protezione: reddito perso e patrimonio a tassi zero, valori chiusi; taglio all'orizzonte; pensionati; tassi veri uguali alla lente",
+    "O4 protezione: dati previdenziali da --from e da --dati, precedenza, chiavi della lente protette, ETA_AUTONOMIA da --set",
+    "O4 protezione: tassi di sconto diversi per redditi, pensioni, assistenza e prestazioni INPS, valori chiusi",
+    "O4 protezione: picco, esaurimento, andamento, scoperto con le coperture; gate nei tre stati; sensibilità",
+    "O4 protezione: report e JSON sull'esempio e sul nucleo sintetico; la serie all'anno 0 è il fabbisogno di oggi; disclaimer",
+    "O4 protezione: assistenza non contata, serie piatta, soglia di default, picco zero, singolare, --json -, premi assenti"
+   ]
+  },
+  {
+   "nome": "3 ETA_COEFF_MINIMA = 56",
+   "modifica": "`ETA_COEFF_MINIMA = 57` -> `ETA_COEFF_MINIMA = 56`",
+   "test_che_fallisce": [
+    "O4 protezione: reddito perso e patrimonio a tassi zero, valori chiusi; taglio all'orizzonte; pensionati; tassi veri uguali alla lente",
+    "O4 superstiti: aliquote, figli aventi diritto, cumulo con salvaguardia e tetto della Corte, conviventi, requisito",
+    "O4 inabilità: maggiorazione fino ai 60 anni entro 40 di anzianità, coefficiente dei 57, netto come netto-pensione.py",
+    "O4 coerenza: coefficienti, massimale, PIL, scaglioni e detrazioni dello script uguali a proiezione-inps.py e netto-pensione.py",
+    "O4 protezione: dati previdenziali da --from e da --dati, precedenza, chiavi della lente protette, ETA_AUTONOMIA da --set",
+    "O4 protezione: tassi di sconto diversi per redditi, pensioni, assistenza e prestazioni INPS, valori chiusi",
+    "O4 protezione: picco, esaurimento, andamento, scoperto con le coperture; gate nei tre stati; sensibilità",
+    "O4 fisco: campi fiscali validati, conto a terminale, letture solo con dati veri",
+    "O4 protezione: report e JSON sull'esempio e sul nucleo sintetico; la serie all'anno 0 è il fabbisogno di oggi; disclaimer",
+    "igiene O4: nessuna uscita di fabbisogno-protezione.py raccomanda, nomina compagnie o stima un premio"
+   ]
+  },
+  {
+   "nome": "4 fascia di cumulo da 0,40 a 0,30",
+   "modifica": "`(4, 0.40)` -> `(4, 0.30)`",
+   "test_che_fallisce": [
+    "O4 superstiti: aliquote, figli aventi diritto, cumulo con salvaguardia e tetto della Corte, conviventi, requisito",
+    "O4 reference: numeri uguali allo script, doppia citazione dal 2027, file nuovi obbligati al marcatore"
+   ]
+  },
+  {
+   "nome": "5 il tetto di 750 si somma ai 530",
+   "modifica": "`posto = max(0, min(tetti[j] - sum(occupato[:j + 1]) for j in range(tipo, len(tetti))))` -> `posto = max(0, tetti[tipo] - occupato[tipo])`",
+   "test_che_fallisce": [
+    "O4 fisco: tetti che si assorbono, premi del datore, intestazione, tracciabilità, tetto alle spese, riduzioni per reddito, capienza"
+   ]
+  },
+  {
+   "nome": "6 riduzione per reddito prima del tetto alle spese",
+   "modifica": "`dopo_spese = di_prima + max(0, min(dal_2025, limite - altri))` -> `dopo_spese = di_prima + max(0, min(dal_2025 * riduzione, limite - altri)) / (riduzione or 1)`",
+   "test_che_fallisce": [
+    "O4 fisco: tetti che si assorbono, premi del datore, intestazione, tracciabilità, tetto alle spese, riduzioni per reddito, capienza"
+   ]
+  },
+  {
+   "nome": "7 anni_residui con >= invece di >",
+   "modifica": "`x[\"anni_residui\"] > t))` -> `x[\"anni_residui\"] >= t))`",
+   "test_che_fallisce": [
+    "O4 protezione: picco, esaurimento, andamento, scoperto con le coperture; gate nei tre stati; sensibilità",
+    "O4 protezione: coperture validate; forma, lettura e sensibilità a terminale"
+   ]
+  },
+  {
+   "nome": "8 orizzonte del partner sull'età finale della persona colpita",
+   "modifica": "`anni.append(partner[\"eta_fine\"] - partner[\"eta\"])` -> `anni.append(n[\"persone\"][i][\"eta_fine\"] - n[\"persone\"][i][\"eta\"])`",
+   "test_che_fallisce": [
+    "O4 protezione: orizzonte di dipendenza per partner, figli, inabile, altro; nessuno a carico",
+    "O4 superstiti: aliquote, figli aventi diritto, cumulo con salvaguardia e tetto della Corte, conviventi, requisito",
+    "O4 protezione: tassi di sconto diversi per redditi, pensioni, assistenza e prestazioni INPS, valori chiusi",
+    "O4 protezione: bisogni di chi resta a tassi zero, debiti in linea retta, figli che escono, confronto tra le misure"
+   ]
+  },
+  {
+   "nome": "9 superstiti valutati fino all'orizzonte",
+   "modifica": "`flussi = flussi_superstiti(i, t, n, c)[:anni]` -> `flussi = flussi_superstiti(i, t, n, c)`",
+   "test_che_fallisce": [
+    "O4 protezione: tassi di sconto diversi per redditi, pensioni, assistenza e prestazioni INPS, valori chiusi"
+   ]
+  },
+  {
+   "nome": "10 la pensione può alzare la detrazione da lavoro",
+   "modifica": "`detrazione = min(detrazione_lavoro(totale), detrazione_lavoro(altro_reddito))` -> `detrazione = detrazione_lavoro(totale)`",
+   "test_che_fallisce": [
+    "O4 superstiti: aliquote, figli aventi diritto, cumulo con salvaguardia e tetto della Corte, conviventi, requisito"
+   ]
+  },
+  {
+   "nome": "11 premi contati per primi nel tetto alle spese",
+   "modifica": "`dopo_spese = di_prima + max(0, min(dal_2025, limite - altri))` -> `dopo_spese = di_prima + min(dal_2025, limite)`",
+   "test_che_fallisce": [
+    "O4 fisco: tetti che si assorbono, premi del datore, intestazione, tracciabilità, tetto alle spese, riduzioni per reddito, capienza"
+   ]
+  },
+  {
+   "nome": "12 detrazione utilizzabile senza il limite dell'IRPEF lorda",
+   "modifica": "`utilizzabile = min(detrazione, lorda)` -> `utilizzabile = detrazione`",
+   "test_che_fallisce": [
+    "O4 fisco: tetti che si assorbono, premi del datore, intestazione, tracciabilità, tetto alle spese, riduzioni per reddito, capienza",
+    "O4 fisco: campi fiscali validati, conto a terminale, letture solo con dati veri"
+   ]
+  },
+  {
+   "nome": "13 la quota di un figlio non esce con l'autonomia",
+   "modifica": "`(morte + sum(k > u for u in uscite))` -> `morte`",
+   "test_che_fallisce": [
+    "O4 protezione: bisogni di chi resta a tassi zero, debiti in linea retta, figli che escono, confronto tra le misure"
+   ]
+  },
+  {
+   "nome": "14 scoperto senza il minimo a zero",
+   "modifica": "`scoperto = [max(0, x - coperto) for` -> `scoperto = [x - coperto for`",
+   "test_che_fallisce": [
+    "O4 protezione: picco, esaurimento, andamento, scoperto con le coperture; gate nei tre stati; sensibilità"
+   ]
+  }
+ ],
+ "confermati": [],
+ "contesi": [],
+ "non_verificati": [],
+ "applicati": [],
+ "rimandati": []
+}

@@ -6407,6 +6407,9 @@ def t_o4_forma_gate():
     assert andamento(100, 90, 95, 0) == "decrescente"                       # risale del 5% del picco: entro la tolleranza
     assert andamento(100, 40, 90, 0) == "irregolare" and andamento(10, 20, 30) == "irregolare"
     assert andamento(50, 10, 100, 0) == "irregolare"
+    # coperto oltre il fabbisogno: lo scoperto è zero, mai negativo
+    oltre = mod.forma(righe(10, 0), [50, 5])
+    assert oltre["scoperto"] == [0, 0] and oltre["primo_anno_scoperto"] is None
     zero = righe(0, 0, 0)
     fz = mod.forma(zero, [0] * 3)
     assert fz["picco"] == 0 and fz["andamento"] == "nessuno" and fz["esaurimento"] == 0
@@ -6618,7 +6621,9 @@ def t_o4_fisco():
             ([nuovo], 80_000, 7_000, 0, "€100,70"),                          # 530 × 19%
             ([nuovo], 80_000, 6_800, 38.00, "€100,70"),                      # restano 200 × 19%
             ([nuovo], 180_000, 4_000, 0, "€50,35"),                          # tetto 8.000 × 0,50 = 4.000; metà detrazione
-            (misti, 80_000, 7_000, 50.35, "€100,70")):                       # i 265 del 2024 restano comunque: 265 × 19%
+            (misti, 80_000, 7_000, 50.35, "€100,70"),                        # i 265 del 2024 restano comunque: 265 × 19%
+            # prima il tetto alle spese, poi la riduzione per reddito: restano 200 di posto, 200 × 19% × 0,5
+            ([nuovo], 180_000, 3_800, 19.00, "€50,35")):
         valore, avvisi = scelta(coperture, reddito, altri)
         assert valore == ultimi and len(avvisi) == 1 and primi in avvisi[0] and "per ultimi" in avvisi[0], (valore, avvisi)
     # il tetto non morde, il contratto è del 2024, il reddito è sotto la soglia o azzera la detrazione: nessun avviso
