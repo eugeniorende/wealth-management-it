@@ -23,7 +23,8 @@ misura del reddito perso, al netto delle prestazioni INPS stimate dai dati previ
 prestazioni valgono zero e il fabbisogno è al lordo. Con il blocco «bisogni» stampa anche la misura di controllo
 e segnala quando, sul fabbisogno di oggi, le due differiscono di oltre il 30%. Per ogni serie stampa la forma (picco,
 anno di esaurimento, andamento, scoperto rispetto alle coperture dichiarate), la lettura in durata e forma quando i
-dati la consentono e la sensibilità del picco alle ipotesi.
+dati la consentono e la sensibilità del picco alle ipotesi. Per chi paga i premi delle coperture dichiarate stampa il
+conto della detrazione IRPEF, nell'ordine di legge.
 
 Uso:
     python fabbisogno-protezione.py --from cu.json [--from previdenza.json] [--dati protezione.json]
@@ -41,6 +42,8 @@ ONESTÀ METODOLOGICA
 - La serie di ciascuna persona finisce prima della sua pensione: quello che accade dopo è fuori dal modello.
 - Non è l'ottimizzazione congiunta di copertura e portafoglio di Chen, Ibbotson, Milevsky e Zhu (2006):
   se ne usano le grandezze, non la funzione di utilità.
+- Il conto della detrazione vale per l'anno in corso, sui premi e sui redditi dichiarati; la riduzione di 440 euro
+  oltre 200.000 euro di reddito è segnalata, non calcolata.
 - Casse professionali, invalidità civile, rendite INAIL e polizze di investimento sono fuori perimetro.
 """
 import json
@@ -88,6 +91,23 @@ COEFF_VIGENTI = {
 SCAGLIONI = [(28_000, 0.23), (50_000, 0.33), (float("inf"), 0.43)]   # IRPEF 2026 (L. 199/2025)
 ADDIZIONALE_REGIONALE = 0.0173      # media nazionale indicativa
 ADDIZIONALE_COMUNALE = 0.005        # media indicativa
+
+# ── Detrazione dei premi: TUIR fino al 2026 → D.Lgs. 117/2026 (nuovo testo unico) dal 1/1/2027 ──
+ALIQUOTA_DETRAZIONE = 0.19          # art. 15 c. 1 TUIR → art. 14 c. 1 D.Lgs. 117/2026
+# tetti annui di premio per contribuente, compresi i premi già detratti dal datore; ciascuno assorbe i precedenti
+# (art. 15 c. 1 lett. f TUIR → art. 14 c. 1 lett. o D.Lgs. 117/2026)
+TETTO_MORTE_INVALIDITA = 530.0
+TETTO_DISABILITA_GRAVE = 750.0      # rischio di morte a tutela di persone con disabilità grave
+TETTO_NON_AUTOSUFFICIENZA = 1_291.14
+INVALIDITA_MINIMA = 5               # % di invalidità permanente (stessa lett. f → stessa lett. o)
+SOGLIA_RIDUZIONE = 120_000          # oltre, la detrazione scende in proporzione… (art. 15 c. 3-bis, 3-ter e 3-quater
+AZZERAMENTO = 240_000               # …fino a zero                 TUIR → art. 14 c. 8-10 D.Lgs. 117/2026)
+# tetto alle spese detraibili (art. 16-ter c. 1-5 TUIR → art. 18 c. 1-5 D.Lgs. 117/2026): dei premi contano solo quelli
+# dei contratti stipulati dal 1/1/2025
+SOGLIA_TETTO_SPESE = 75_000
+BASE_TETTO_SPESE = ((100_000, 14_000), (float("inf"), 8_000))   # (reddito fino a, importo base)
+COEFF_FIGLI = {0: 0.50, 1: 0.70, 2: 0.85}   # figli a carico; con più di due, o uno con disabilità, il coefficiente è 1
+SOGLIA_RIDUZIONE_440 = 200_000      # art. 16-ter c. 5-bis TUIR → art. 18 c. 6 D.Lgs. 117/2026
 
 DISCLAIMER = ("Strumento educativo: non è consulenza finanziaria, assicurativa o fiscale. Il fabbisogno è una stima "
               "su ipotesi dichiarate, non l'indicazione di un capitale da assicurare.")
@@ -239,7 +259,7 @@ def _valida_bisogni(b):
 
 
 def _valida_coperture(lista):
-    """I campi che servono allo scoperto; quelli del conto fiscale (premio, contraente…) non si leggono qui."""
+    """I campi che servono allo scoperto e al conto della detrazione."""
     for i, x in enumerate(_oggetti(lista, "coperture")):
         nome = f"coperture[{i}]"
         if x.get("evento") not in EVENTI_COPERTURA:
@@ -254,6 +274,18 @@ def _valida_coperture(lista):
         assicurato = x.get("assicurato")
         if isinstance(assicurato, bool) or assicurato not in (1, 2, FAMILIARE_A_CARICO):
             errore(f"{nome}.assicurato = {assicurato!r}: usa 1, 2 o {FAMILIARE_A_CARICO}")
+        for k in ("premio_annuo", "premio_detratto_dal_datore", "invalidita_minima"):
+            _non_negativo(f"{nome}.{k}", x.get(k, 0))
+        if x.get("invalidita_minima", 0) > 100:
+            errore(f"{nome}.invalidita_minima = {x['invalidita_minima']}: serve una percentuale tra 0 e 100")
+        _quota(f"{nome}.quota_premio_rischio", x.get("quota_premio_rischio", 1))
+        for k in ("stipulata_dal_2025", "pagamento_tracciabile", "tutela_disabilita_grave"):
+            _booleano(f"{nome}.{k}", x.get(k, False))
+        if "contraente" in x:
+            if isinstance(x["contraente"], bool) or x["contraente"] not in (1, 2):
+                errore(f"{nome}.contraente = {x['contraente']!r}: usa 1 o 2")
+        elif assicurato == FAMILIARE_A_CARICO and (x.get("premio_annuo") or x.get("premio_detratto_dal_datore")):
+            errore(f"--dati: manca «{nome}.contraente» (1 o 2): con un familiare a carico assicurato non si sa chi detrae")
 
 
 def leggi_dati(path):
@@ -271,6 +303,8 @@ def leggi_dati(path):
                 _non_negativo(f"persone[{i}].{k}", p[k])
         if "consumo_proprio" in p:
             _quota(f"persone[{i}].consumo_proprio", p["consumo_proprio"])
+        if not isinstance(p.get("figli_a_carico", 0), int):
+            errore(f"persone[{i}].figli_a_carico = {p['figli_a_carico']}: serve un numero intero")
         for k in BOOLEANI_PERSONA:
             _booleano(f"persone[{i}].{k}", p.get(k, False))
         if p.get("gestione", "fpld") not in GESTIONI:
@@ -306,8 +340,9 @@ def nucleo(cu, dati):
     noti = [{k: v for k, v in x.items() if k in CHIAVI_PERSONA} for x in extra]
     persone = [{**p, **(noti[i] if i < len(noti) else {}), "indice": i} for i, p in enumerate(lente)]
     for i, x in enumerate(dati.get("coperture", [])):
-        if x["assicurato"] == 2 and len(persone) < 2:
-            errore(f"coperture[{i}].assicurato = 2: nel JSON del capitale umano c'è una sola persona")
+        for k in ("assicurato", "contraente"):
+            if x.get(k) == 2 and len(persone) < 2:
+                errore(f"coperture[{i}].{k} = 2: nel JSON del capitale umano c'è una sola persona")
     a_carico = [{"studi": "nessuno", "inabile": False, "fino_a_eta": None, "eta_fine": ETA_FINE_A_CARICO, **a}
                 for a in dati.get("a_carico", [])]
     partner = [a for a in a_carico if a["tipo"] == "partner"]
@@ -790,6 +825,129 @@ def sensibilita(i, n, cu, c):
     return righe
 
 
+def _contraente(x):
+    """Chi paga il premio, e quindi chi lo detrae: senza `contraente`, l'assicurato."""
+    return x.get("contraente", x["assicurato"])
+
+
+def motivo_non_ammesso(x):
+    """Perché il premio della copertura non dà detrazione; None se è ammesso. Tracciabilità: art. 1 c. 679-680 L. 160/2019
+    → art. 14 c. 2-3 D.Lgs. 117/2026; familiari a carico: art. 15 c. 2 TUIR → art. 14 c. 6 D.Lgs. 117/2026."""
+    if not x.get("pagamento_tracciabile", True):
+        return "pagamento non tracciabile"
+    if (x["evento"] in ("invalidita", "morte_e_invalidita")
+            and x.get("invalidita_minima", INVALIDITA_MINIMA) < INVALIDITA_MINIMA):
+        return f"invalidità permanente coperta sotto il {INVALIDITA_MINIMA}%"
+    if x["assicurato"] not in (_contraente(x), FAMILIARE_A_CARICO):
+        return "contraente e assicurato diversi e l'altro non è a carico"
+    return None
+
+
+def tetto_del_premio(x):
+    """Quale dei tre tetti annidati di `premi_nel_tetto` vale per la copertura (0, 1 o 2)."""
+    if x["evento"] == "non_autosufficienza":
+        return 2
+    return 1 if x["evento"] == "morte" and x.get("tutela_disabilita_grave") else 0
+
+
+def premi_nel_tetto(k, coperture):
+    """Ammissibilità e tetti di premio del contribuente k (primi due passi del conto). I tetti sono annidati: i premi
+    di un tipo contano anche nei tetti più alti, e quelli già detratti dal datore occupano posto per primi. Se sotto lo
+    stesso tetto ci sono contratti di prima e dopo il 2025, la parte che ci sta si divide in proporzione ai premi."""
+    tetti = (TETTO_MORTE_INVALIDITA, TETTO_DISABILITA_GRAVE, TETTO_NON_AUTOSUFFICIENZA)
+    premi, occupato = [], [0.0, 0.0, 0.0]
+    ammessi, dal_2025 = [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]
+    for indice, x in enumerate(coperture):
+        if _contraente(x) != k + 1:
+            continue
+        tipo, premio, motivo = tetto_del_premio(x), x.get("premio_annuo", 0), motivo_non_ammesso(x)
+        premi.append({"indice": indice, "premio": premio, "ammesso": motivo is None, "motivo": motivo})
+        occupato[tipo] += x.get("premio_detratto_dal_datore", 0)
+        if motivo is None:
+            ammesso = premio * x.get("quota_premio_rischio", 1)
+            ammessi[tipo] += ammesso
+            dal_2025[tipo] += ammesso if x.get("stipulata_dal_2025", False) else 0
+    piu_alto = max((j for j in range(3) if ammessi[j] or occupato[j]), default=0)
+    nel_tetto = nel_tetto_2025 = 0.0
+    for tipo, ammesso in enumerate(ammessi):
+        if ammesso:
+            posto = max(0, min(tetti[j] - sum(occupato[:j + 1]) for j in range(tipo, 3)))
+            dentro = min(ammesso, posto)
+            occupato[tipo] += dentro
+            nel_tetto += dentro
+            nel_tetto_2025 += dentro * dal_2025[tipo] / ammesso
+    return {"premi": premi, "premio_pagato": sum(x["premio"] for x in premi), "premio_ammesso": sum(ammessi),
+            "premio_nel_tetto": nel_tetto, "nel_tetto_dal_2025": nel_tetto_2025, "tetto": tetti[piu_alto],
+            "tetto_residuo": max(0, tetti[piu_alto] - sum(occupato[:piu_alto + 1]))}
+
+
+def tetto_spese(p):
+    """Il tetto alle spese detraibili della persona; None se il reddito non supera la soglia."""
+    reddito, figli = p["reddito_complessivo"], p.get("figli_a_carico", 0)
+    if reddito <= SOGLIA_TETTO_SPESE:
+        return None
+    base = next(importo for limite, importo in BASE_TETTO_SPESE if reddito <= limite)
+    return base * (1 if p.get("figlio_con_disabilita") else COEFF_FIGLI.get(figli, 1))
+
+
+def conto_fiscale(k, n, coperture):
+    """La detrazione dei premi del contribuente k (0 o 1), nell'ordine di legge: ammissibilità, tetti di premio, tetto
+    alle spese, 19% ridotto per reddito, avvisi sui 440 euro e sulla capienza. Senza reddito_complessivo la
+    detrazione è None. Le letture sono fatti sui premi dichiarati; con i dati d'esempio non vanno mostrate (`main`)."""
+    p = n["persone"][k]
+    conto = premi_nel_tetto(k, coperture)
+    tetto, dal_2025 = conto.pop("tetto"), conto.pop("nel_tetto_dal_2025")
+    pagato, nel_tetto, reddito = conto["premio_pagato"], conto["premio_nel_tetto"], p.get("reddito_complessivo")
+    proprie = [coperture[x["indice"]] for x in conto["premi"]]
+    avvisi, limite = [], None
+    if any(x.get("tutela_disabilita_grave") and x["evento"] != "morte" for x in proprie):
+        avvisi.append(f"il tetto di {euro(TETTO_DISABILITA_GRAVE)} vale per il solo rischio di morte: le altre coperture con "
+                      "tutela_disabilita_grave seguono il tetto del loro evento")
+    if any(x["evento"] == "non_autosufficienza" for x in proprie):
+        avvisi.append("non autosufficienza: il premio è contato supponendo che l'impresa non possa recedere dal contratto, "
+                      "condizione della detrazione")
+    dopo_spese = detrazione = None
+    if reddito is None:
+        avvisi.append("manca reddito_complessivo: detrazione non calcolata")
+    else:
+        dopo_spese, limite = nel_tetto, tetto_spese(p)
+        if limite is not None and dal_2025:
+            altri = p.get("altri_oneri_detraibili", 0)
+            if altri + dal_2025 > limite:
+                dopo_spese = nel_tetto - dal_2025 + dal_2025 * limite / (altri + dal_2025)
+            if not altri:
+                avvisi.append("tetto alle spese calcolato con altri_oneri_detraibili a zero: con altre spese detraibili la "
+                              "detrazione può essere più bassa")
+        riduzione = min(1, max(0, (AZZERAMENTO - reddito) / (AZZERAMENTO - SOGLIA_RIDUZIONE)))
+        detrazione = dopo_spese * ALIQUOTA_DETRAZIONE * riduzione
+        if detrazione and reddito > SOGLIA_RIDUZIONE_440:
+            avvisi.append(f"reddito oltre {euro(SOGLIA_RIDUZIONE_440)}: il totale delle detrazioni al 19% è ridotto di €440, "
+                          "qui non calcolati")
+        if irpef_lorda(reddito) < detrazione:
+            avvisi.append(f"capienza: l'IRPEF lorda ({euro(irpef_lorda(reddito), 2)}) è inferiore alla detrazione, che si usa "
+                          "solo in parte")
+
+    letture = []
+    if pagato:
+        fuori = conto["premio_ammesso"] - nel_tetto
+        if fuori > 0.005:
+            letture.append(f"{euro(fuori, 2)} di premio sono oltre il tetto annuo e non danno detrazione")
+        incrociati = sum(x.get("premio_annuo", 0) for x in proprie if x["assicurato"] not in (k + 1, FAMILIARE_A_CARICO))
+        if incrociati:
+            letture.append(f"{euro(incrociati, 2)} di premio sono su una polizza con contraente e assicurato diversi: la "
+                           "detrazione spetta se coincidono o se l'altro è un familiare fiscalmente a carico")
+        letture.append(f"tetto residuo della persona {k + 1}: {euro(conto['tetto_residuo'], 2)} su {euro(tetto, 2)}")
+        if len(n["persone"]) == 2:
+            altro = premi_nel_tetto(1 - k, coperture)
+            letture.append(f"il tetto è per ciascun contribuente: tetto residuo della persona {2 - k}: "
+                           f"{euro(altro['tetto_residuo'], 2)} su {euro(altro['tetto'], 2)}")
+        if limite is not None and dal_2025:
+            letture.append(f"{euro(dal_2025, 2)} di premio vengono da contratti stipulati dal 2025: con un reddito oltre "
+                           f"{euro(SOGLIA_TETTO_SPESE)} entrano nel tetto alle spese, qui {euro(limite, 2)}")
+    return {**conto, "premio_dopo_tetto_spese": dopo_spese, "detrazione": detrazione,
+            "premio_netto": None if detrazione is None else pagato - detrazione, "avvisi": avvisi, "letture": letture}
+
+
 def leggi_da(percorsi):
     """I file di --from, riconosciuti dal contenuto: il JSON di capitale-umano.py (chiave «proiezione») e quello
     di importa-previdenza.py, i cui valori diventano i dati previdenziali della persona 1."""
@@ -923,6 +1081,27 @@ def stampa_sensibilita(tabelle):
             print(f"      {r['parametro']} {r['variante']}: picco {euro(r['picco'])} ({segno}{euro(r['delta'])})")
 
 
+def stampa_fisco(conti):
+    """Il conto dei contribuenti che pagano un premio."""
+    if not any(conto["premio_pagato"] for conto in conti):
+        return
+    print("\nDETRAZIONE DEI PREMI (per chi li paga, sull'anno)")
+    for i, conto in enumerate(conti):
+        if not conto["premio_pagato"]:
+            continue
+        print(f"   persona {i + 1}: pagato {euro(conto['premio_pagato'], 2)}, ammesso {euro(conto['premio_ammesso'], 2)}, "
+              f"nel tetto {euro(conto['premio_nel_tetto'], 2)}")
+        if conto["detrazione"] is not None:
+            print(f"      detrazione {euro(conto['detrazione'], 2)}, premio al netto {euro(conto['premio_netto'], 2)}")
+        for x in conto["premi"]:
+            if x["premio"] and not x["ammesso"]:
+                print(f"      copertura {x['indice'] + 1}: premio non ammesso: {x['motivo']}")
+        for a in conto["avvisi"]:
+            print(f"      ⚠️  {a}")
+        for x in conto["letture"]:
+            print(f"      {x}")
+
+
 def main():
     args = cli(__doc__.strip().splitlines()[0].split("— ", 1)[1], spazio=globals(), json=True,
                argomenti=[(("--from",), {"dest": "da", "action": "append", "default": [], "metavar": "FILE",
@@ -962,6 +1141,9 @@ def main():
         controllo = [(i, evento, serie_bisogni(i, evento, n, cu, c, dati["bisogni"], inps)) for i, evento, _ in serie]
         forme_controllo = calcola_forme(controllo, n, orizzonti, coperture, dati_esempio)
     tabelle = [sensibilita(i, n, cu, c) for i in range(len(n["persone"]))]
+    conti = [conto_fiscale(k, n, coperture) for k in range(len(n["persone"]))]
+    if dati_esempio:
+        conti = [{**conto, "letture": []} for conto in conti]
 
     print("=" * 74)
     print("FABBISOGNO DI PROTEZIONE — chi dipende da ciascun reddito")
@@ -981,6 +1163,7 @@ def main():
     if forme_controllo is not None:
         stampa_forme(forme_controllo, "FORMA DEL FABBISOGNO (bisogni di chi resta, misura di controllo)", False)
     stampa_sensibilita(tabelle)
+    stampa_fisco(conti)
     print(f"\n{DISCLAIMER}")
 
     if args.json:

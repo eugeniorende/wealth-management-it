@@ -6448,6 +6448,107 @@ def t_o4_coperture_ingresso():
     assert rc == 0 and "lettura non mostrata: fabbisogno sotto la soglia" in out and "non è consulenza" in out, out
 
 
+@test("O4 fisco: tetti che si assorbono, premi del datore, intestazione, tracciabilità, tetto alle spese, riduzioni per reddito, capienza")
+def t_o4_fisco():
+    mod = carica_modulo(FP)
+    cu = mod.leggi_capitale_umano(_cu_sintetico())
+    def conto(coperture, reddito=40_000, k=0, **contribuente):
+        p = dict({"reddito_complessivo": reddito}, **contribuente)
+        n = mod.nucleo(cu, {"legame": "coniugi", "persone": [p, {"reddito_complessivo": 30_000}]})
+        return mod.conto_fiscale(k, n, coperture)
+    def cop(premio, evento="morte", **altro):
+        return dict({"evento": evento, "capitale": 100_000, "premio_annuo": premio, "contraente": 1, "assicurato": 1,
+                     "stipulata_dal_2025": False}, **altro)
+    r = conto([cop(800)])
+    assert (r["premio_nel_tetto"], round(r["detrazione"], 2), round(r["premio_netto"], 2), r["tetto_residuo"]) == (530, 100.70, 699.30, 0)
+    assert any("270" in x for x in r["letture"])                             # euro di premio senza detrazione
+    assert round(conto([cop(400), cop(700, tutela_disabilita_grave=True)])["detrazione"], 2) == 142.50     # 750 assorbe i 530
+    assert round(conto([cop(530), cop(1_000, "non_autosufficienza")])["detrazione"], 2) == 245.32          # 1.291,14 assorbe tutto
+    assert round(conto([cop(400, premio_detratto_dal_datore=300)])["detrazione"], 2) == 43.70             # restano 230 di tetto
+    assert round(conto([cop(1_000, quota_premio_rischio=0.3)])["detrazione"], 2) == 57.00                  # polizza mista: 300 ammessi
+    for non_ammessa, motivo in ((cop(400, pagamento_tracciabile=False), "tracciabile"),
+                                (cop(400, "invalidita", invalidita_minima=3), "5%"),
+                                (cop(400, assicurato=2), "a carico")):
+        r = conto([non_ammessa])
+        assert r["detrazione"] == 0 and motivo in r["premi"][0]["motivo"], r["premi"]
+    assert round(conto([cop(400, assicurato="familiare_a_carico")])["detrazione"], 2) == 76.00
+    assert any("a carico" in x for x in conto([cop(400, assicurato=2)])["letture"])                         # la regola, detta
+    assert conto([cop(400, contraente=2, assicurato=2)])["premio_pagato"] == 0                             # detrae l'altro contribuente
+    # tetto alle spese oltre 75.000: 14.000 × 0,50 = 7.000 (Tabella 11 delle istruzioni del 730/2026)
+    assert round(conto([cop(530, stipulata_dal_2025=True)], 80_000, altri_oneri_detraibili=7_000)["detrazione"], 2) == 93.61   # 530 × 7.000/7.530
+    assert round(conto([cop(530)], 80_000, altri_oneri_detraibili=7_000)["detrazione"], 2) == 100.70       # contratto del 2024: fuori
+    assert round(conto([cop(530, stipulata_dal_2025=True)], 80_000, altri_oneri_detraibili=7_000, figli_a_carico=3)["detrazione"], 2) == 100.70
+    assert round(conto([cop(530, stipulata_dal_2025=True)], 110_000, altri_oneri_detraibili=7_000, figli_a_carico=1)["detrazione"], 2) == 74.89  # 8.000 × 0,70 = 5.600
+    assert round(conto([cop(530)], 180_000)["detrazione"], 2) == 50.35 and conto([cop(530)], 240_000)["detrazione"] == 0
+    assert any("440" in a for a in conto([cop(530)], 210_000)["avvisi"])
+    assert any("capienza" in a for a in conto([cop(530)], 400)["avvisi"])    # IRPEF lorda 92 euro
+    senza = mod.conto_fiscale(0, mod.nucleo(cu, {"legame": "coniugi"}), [cop(530)])
+    assert senza["detrazione"] is None and any("reddito_complessivo" in a for a in senza["avvisi"])
+    assert round(conto([cop(530, stipulata_dal_2025=True)], 80_000)["detrazione"], 2) == 100.70             # altri oneri a zero: nessuna divisione per zero
+    # tetti annidati: 800 ordinari ne usano 530, i 100 per la disabilità grave si aggiungono; il residuo è del tetto più alto
+    r = conto([cop(800), cop(100, tutela_disabilita_grave=True)])
+    assert (r["premio_nel_tetto"], r["tetto_residuo"]) == (630, 120)
+    # il datore che riempie il tetto della non autosufficienza lascia agli altri premi solo il resto
+    assert abs(conto([cop(400), cop(0, "non_autosufficienza", premio_detratto_dal_datore=1_000)])["premio_nel_tetto"] - 291.14) < 1e-9
+    # il tetto di 750 vale per il solo rischio di morte
+    r = conto([cop(700, "invalidita", tutela_disabilita_grave=True)])
+    assert r["premio_nel_tetto"] == 530 and any("750" in a for a in r["avvisi"])
+    # contratti di date diverse sotto lo stesso tetto: quota in proporzione ai premi, e solo quella entra nel tetto alle spese
+    r = conto([cop(530), cop(530, stipulata_dal_2025=True)], 80_000, altri_oneri_detraibili=7_000)
+    assert abs(r["premio_dopo_tetto_spese"] - (265 + 265 * 7_000 / 7_265)) < 1e-9
+    r = conto([cop(530, stipulata_dal_2025=True)], 80_000, altri_oneri_detraibili=7_000, figlio_con_disabilita=True)
+    assert r["premio_dopo_tetto_spese"] == 530
+    # soglie esatte: a 75.000 niente tetto alle spese, a 100.000 la base è ancora 14.000, a 120.000 e 200.000 nessuna riduzione
+    nuovo = cop(530, stipulata_dal_2025=True)
+    assert conto([nuovo], 75_000, altri_oneri_detraibili=20_000)["premio_dopo_tetto_spese"] == 530
+    assert conto([nuovo], 100_000, altri_oneri_detraibili=6_470)["premio_dopo_tetto_spese"] == 530
+    assert round(conto([cop(530)], 120_000)["detrazione"], 2) == 100.70
+    assert not any("440" in a for a in conto([cop(530)], 200_000)["avvisi"])
+    # senza contraente vale l'assicurato; il tetto residuo dell'altro contribuente è tra le letture; reddito zero non rompe nulla
+    altra = cop(100, assicurato=2); del altra["contraente"]
+    assert conto([altra])["premio_pagato"] == 0 and conto([altra], k=1)["premio_pagato"] == 100
+    assert any("persona 2" in x and "430" in x for x in conto([cop(200), altra])["letture"])
+    assert any("capienza" in a for a in conto([cop(530)], 0)["avvisi"])
+    vuoto = conto([])
+    assert (vuoto["detrazione"], vuoto["tetto_residuo"], vuoto["letture"]) == (0, 530, [])
+
+
+@test("O4 fisco: campi fiscali validati, conto a terminale, letture solo con dati veri")
+def t_o4_fisco_ingresso():
+    tmp = tempfile.mkdtemp()
+    cu = _scrivi_json(os.path.join(tmp, "cu.json"), _cu_sintetico())
+    solo = _scrivi_json(os.path.join(tmp, "s.json"), _cu_sintetico(due=False))
+
+    def esegui(copertura, persona=None, base=cu):
+        dati = {"coperture": [copertura], "persone": [persona or {}]} | ({"legame": "coniugi"} if base == cu else {})
+        return run_script(FP, "--from", base, "--dati", _scrivi_json(os.path.join(tmp, "d.json"), dati), cwd=tmp)
+    ok = {"evento": "morte", "capitale": 60_000, "premio_annuo": 800, "assicurato": 1}
+    for campo, valori in (("premio_annuo", (-1, "tanto", None)), ("quota_premio_rischio", (1.5, -0.1, True)),
+                          ("premio_detratto_dal_datore", (-1,)), ("contraente", (3, True, None, "familiare_a_carico")),
+                          ("invalidita_minima", (-1, 101)), ("stipulata_dal_2025", (1, "2025-03")),
+                          ("pagamento_tracciabile", ("si",)), ("tutela_disabilita_grave", (0,))):
+        for valore in valori:
+            rc, out = esegui(dict(ok, **{campo: valore}))
+            assert rc == 1 and "ERRORE:" in out and campo in out and "Traceback" not in out, (campo, valore, out[-300:])
+    for campo, valori in (("reddito_complessivo", (-1, "x")), ("altri_oneri_detraibili", (-1,)),
+                          ("figli_a_carico", (-1, 1.5)), ("figlio_con_disabilita", (1,))):
+        for valore in valori:
+            rc, out = esegui(ok, {campo: valore})
+            assert rc == 1 and "ERRORE:" in out and campo in out and "Traceback" not in out, (campo, valore, out[-300:])
+    rc, out = esegui(dict(ok, contraente=2), base=solo)
+    assert rc == 1 and "contraente" in out and "Traceback" not in out, out[-300:]
+    rc, out = esegui(dict(ok, assicurato="familiare_a_carico"))               # chi detrae non si può dedurre
+    assert rc == 1 and "contraente" in out and "Traceback" not in out, out[-300:]
+    rc, out = esegui(ok, {"reddito_complessivo": 40_000})
+    for atteso in ("DETRAZIONE DEI PREMI", "€100,70", "€699,30", "€270,00"):
+        assert rc == 0 and atteso in out, (atteso, out)
+    rc, out = esegui(ok)
+    assert rc == 0 and "manca reddito_complessivo" in out and "Traceback" not in out, out[-600:]
+    rc, out = run_script(FP, cwd=tmp)                                         # l'esempio: il conto sì, le letture no
+    assert rc == 0 and "DETRAZIONE DEI PREMI" in out and "€79,80" in out and "contraente e assicurato diversi" in out, out[-900:]
+    assert "tetto residuo della persona" not in out, out[-900:]
+
+
 @test("T16 composizione ETF: lettura della tabella (intestazione, preambolo, fine, numeri, formati di file)")
 def t_ce_lettura():
     m = carica_modulo(asset(*CE))
