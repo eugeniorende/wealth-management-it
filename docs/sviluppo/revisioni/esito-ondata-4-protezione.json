@@ -10,7 +10,8 @@
  "esecuzione": "quindici task, un esecutore e un revisore con contesto fresco per ciascuno; revisione finale dell'intero branch (1627ac6..b78bf44); una passata di correzioni",
  "revisione_finale": {
   "gravi": 0,
-  "numeri_sbagliati": 0,
+  "numeri_sbagliati": 1,
+  "numeri_sbagliati_nota": "è la capienza ai redditi bassi, chiusa con un avviso: il numero stampato non cambia",
   "importanti": [
    "La detrazione utilizzabile era limitata alla sola IRPEF lorda e sotto la soglia d'imposta risultava recuperabile per intero: il conto ora avvisa quando le detrazioni per lavoro o pensione possono lasciarla inutilizzabile, con la stessa frase nelle due reference e nella spec §14; il numero non cambia",
    "Con --anonimo una revisione precedente fatta sui dati d'esempio rivelava la base dell'indice: ora è rifiutata, come il bundle di oggi, per capitale umano, protezione e piano di ribilanciamento"
@@ -55,8 +56,8 @@
   "testi dello script nel bundle anonimizzato senza vocabolario chiuso",
   "numero di versione nella storia delle skill del CHANGELOG da ricontrollare al rilascio; punteggiatura di un elenco"
  ],
- "riesame_delle_correzioni": "",
- "suite": "",
+ "riesame_delle_correzioni": "accettate tutte e otto le voci; nessuna rottura nuova grave o importante; due minori nuovi corretti (verbale e un commento)",
+ "suite": "sul commit delle correzioni e dei documenti finali: 252 test su 252 senza freshness, con browser e LibreOffice obbligatori, e freshness 1 su 1; claude plugin validate . --strict superato",
  "workflow": "review-tema-roadmap.js non lanciato",
  "mutanti": [
   {

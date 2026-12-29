@@ -1025,8 +1025,9 @@ def conto_fiscale(k, n, coperture):
         if utilizzabile < detrazione:
             avvisi.append(f"capienza: l'IRPEF lorda è {euro(lorda, 2)}, inferiore alla detrazione, che "
                           + (f"si usa solo per {euro(utilizzabile, 2)}" if utilizzabile else "non si usa"))
-        # l'IRPEF lorda non è la capienza: prima dei premi vengono le detrazioni per lavoro o pensione, al massimo 1.955
-        # euro (art. 13 c. 1 lett. a) e c. 3 lett. a) TUIR → art. 13 D.Lgs. 117/2026; la cifra è in detrazione_lavoro).
+        # l'IRPEF lorda non è la capienza: prima dei premi vengono le detrazioni per lavoro o pensione, 1.955 euro ai
+        # redditi bassi (lettere a) (art. 13 c. 1 lett. a) e c. 3 lett. a) TUIR → art. 13 D.Lgs. 117/2026; la cifra è
+        # in detrazione_lavoro).
         # Lo script non sa il tipo di reddito: avvisa quando possono togliere posto, il numero non cambia
         if detrazione and lorda - detrazione_lavoro(0) < detrazione:
             avvisi.append("capienza controllata sulla sola IRPEF lorda. Le detrazioni per lavoro o pensione vengono prima di "
