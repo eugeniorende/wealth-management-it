@@ -4,6 +4,10 @@ Le versioni del plugin `wealth-management-it`, dalla più recente. Le modifiche 
 
 Ogni skill ha anche una versione propria (`metadata.version` nel frontmatter di `SKILL.md`): la sua storia è in fondo, in «Storia delle skill».
 
+## Non rilasciato
+
+- **Igiene della suite** (issue #72, dalla revisione finale dell'ondata 0): due test non dipendono più dalla data corrente. Il test del filtro `--only`/`--skip` controlla che il filtro selezioni il solo test di freshness, non che quel test passi: dalla scadenza dei marcatori di giugno 2026 avrebbe fermato la CI delle PR, che lo esclude apposta. `_json_esempio()` ferma l'età della persona della fixture a 37 anni, quella alla data dei cruscotti di prova (25/10/2026): prima l'età seguiva la data di oggi, e da metà settembre 2027 `ANNI=25` del Monte Carlo fino all'uscita e i valori chiusi della sezione Pensione non sarebbero più tornati. Solo test, nessun cambio agli script. Provato lanciando la suite con la data spostata (luglio e ottobre 2027, marzo 2029).
+
 ## v0.14.0 (01/12/2026)
 
 L'ondata 2 del programma di completamento, voci 2.1 e 2.2; la 0.14.0 esce con la sola ondata 2 (decisione del proprietario, 30/11/2026: l'ondata 3 va nella 0.15.0) (spec `docs/sviluppo/specs/2026-11-30-ondata-2-capitale-umano-design.md`, piano `docs/sviluppo/piani/2026-11-30-ondata-2-volatilita.md`).
