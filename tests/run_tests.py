@@ -8274,6 +8274,9 @@ def _json_esempio():
              [os.path.join(FIXTURES, "estratto-look-through.csv"), "--anno", "2026"]),
             ("lt.json", OB("look-through-portafoglio.py"),
              ["--composizione", os.path.join(FIXTURES, "composizione-look-through-v5.csv"), "--posizioni", "broker-lt.json"]),
+            # la protezione (O4) gira sull'esempio dello script (dati_esempio vero) e NON entra in _tutti_i_json(): le prove
+            # anonimizzate su quell'elenco la rifiuterebbero, come il capitale umano e il piano d'esempio
+            ("protezione.json", OB("fabbisogno-protezione.py"), []),
         ]
         for nome, script, args in lanci:
             rc, out = run_script(script, *args, "--json", nome, cwd=tmp)
@@ -8323,6 +8326,83 @@ def _piano_utente(modifica=None, prefisso="utente-"):
     return _json_variante("piano.json", come_da_dati, prefisso=prefisso)
 
 
+@test("O4 cruscotto: il JSON di protezione riconosciuto con una firma sola, bundle con i valori di origine e senza testi dell'utente")
+def t_o4_cruscotto_bundle():
+    mod, js = carica_modulo(asset("it-revisione", "genera-cruscotto.py")), _json_esempio()
+    p = json.load(open(js["protezione.json"], encoding="utf-8"))
+    assert mod.riconosci(p) == "protezione" and sum(1 for _, f in mod.FIRME if f(p)) == 1
+    for nome in js:                                                           # nessun altro JSON del plugin ha questa firma
+        if nome != "protezione.json":
+            assert mod.riconosci(json.load(open(js[nome], encoding="utf-8"))) != "protezione", nome
+    rc, so, se, b, html = _cruscotto(js["protezione.json"])
+    assert rc == 0 and "protezione" in so.split("Sezioni:")[1], se[-300:]
+    pr = b["protezione"]
+    assert b["versione"] == 2
+    assert pr["dati_esempio"] is True and len(pr["persone"]) == 2 and pr["disclaimer"] == p["disclaimer"]
+    assert (pr["legame"], pr["n_a_carico"], pr["prestazioni_inps"]) == ("coniugi", 1, True)
+    e, o = pr["persone"][0]["morte"], p["persone"][0]["morte"]
+    assert e["oggi"] == o["oggi"]["reddito_perso"]["fabbisogno"] and e["picco"] == o["forma"]["picco"]
+    assert e["oggi_bisogni"] == o["oggi"]["bisogni"]["fabbisogno"] and e["costante"] is o["forma"]["costante"]
+    assert [r["fabbisogno"] for r in e["serie"]] == [r["fabbisogno"] for r in o["serie"]]
+    assert all(set(r) == {"eta", "fabbisogno", "coperto"} for r in e["serie"])
+    assert e["gate_aperto"] is False and e["motivi_gate"] == ["dati d'esempio"]
+    assert pr["avvisi_omessi"] == len(p["avvisi"]) and all(a not in html for a in p["avvisi"])
+    assert pr["fisco"][1]["n_premi_non_ammessi"] == 1
+    motivo = p["fisco"]["contribuenti"][1]["premi"][0]["motivo"]
+    assert motivo and motivo not in json.dumps(b, ensure_ascii=False) and "lettura" not in json.dumps(pr)
+    rc, _, se, _, _ = _cruscotto(js["protezione.json"], _json_variante("protezione.json", lambda d: None))
+    assert rc == 1 and "protezione" in se and "Traceback" not in se, se[-300:]   # due JSON dello stesso tipo
+    def monco(d):
+        del d["fisco"]
+    assert mod.riconosci(json.load(open(_json_variante("protezione.json", monco), encoding="utf-8"))) != "protezione"
+    # senza reddito dichiarato il conto fiscale ha dei null, che restano null; senza evento la voce è null
+    def buchi(d):
+        d["fisco"]["contribuenti"][0]["detrazione"] = None
+        d["persone"][1]["morte"] = None
+    rc, _, se, b2, _ = _cruscotto(_json_variante("protezione.json", buchi, prefisso="buchi-"))
+    assert rc == 0, se[-300:]
+    assert b2["protezione"]["fisco"][0]["detrazione"] is None and b2["protezione"]["persone"][1]["morte"] is None
+    def senza_picco(d):
+        del d["persone"][0]["morte"]["forma"]["picco"]
+    rc, _, se, _, _ = _cruscotto(_json_variante("protezione.json", senza_picco, prefisso="senza-picco-"))
+    assert rc == 1 and "manca persone[0].morte.forma.picco" in se and "Traceback" not in se, se[-300:]
+    rc, _, se, senza, _ = _cruscotto(js["alloc.json"])
+    assert rc == 0 and senza["protezione"] is None, se[-300:]
+
+
+@test("O4 cruscotto: versione anonimizzata, importi in indice, conto fiscale assente, ogni campo classificato")
+def t_o4_cruscotto_anonimo():
+    mod, js = carica_modulo(asset("it-revisione", "genera-cruscotto.py")), _json_esempio()
+    tmp = os.path.dirname(js["cu.json"])
+    cu = _scrivi_json(os.path.join(tmp, "cu-sint.json"), _cu_sintetico())
+    dati = _scrivi_json(os.path.join(tmp, "prot-dati.json"), {"legame": "coniugi"})
+    rc, out = run_script(FP, "--from", cu, "--dati", dati, "--json", "prot-sint.json", cwd=tmp)
+    assert rc == 0, out[-300:]
+    sorgente = os.path.join(tmp, "prot-sint.json")
+    rc, so, se, pieno, _ = _cruscotto(sorgente)
+    assert rc == 0, se[-300:]
+    assert not [p for p, _ in mod.foglie_numeriche(pieno) if mod.classifica(p) is None]
+    assert not [p for p, v in mod.foglie_testo(pieno) if v != "" and mod.classifica_testo(p) is None]
+    rc, so, se, b, html = _cruscotto(sorgente, extra=("--anonimo",))
+    assert rc == 0, se[-300:]
+    pr = b["protezione"]
+    assert pr["fisco"] is None and pr["persone"][0]["morte"]["gate_aperto"] is True
+    assert pr["persone"][0]["morte"]["oggi"] != 120_000 and pr["persone"][0]["morte"]["eta_esaurimento"] == 44
+    assert pr["persone"][0]["morte"]["andamento"] == pieno["protezione"]["persone"][0]["morte"]["andamento"]
+    assert pr["legame"] == "coniugi" and pr["disclaimer"] == pieno["protezione"]["disclaimer"]
+    blocco = re.search(r'<script id="dati" type="application/json">(.*?)</script>', html, re.S).group(1)
+    assert "€" not in blocco and "premio" not in blocco and json.loads(blocco) == b
+    veri = {round(v) for p, v in mod.foglie_numeriche(pieno) if mod.classifica(p) == "euro" and abs(v) >= 1000}
+    rimasti = {round(v) for p, v in mod.foglie_numeriche(b) if mod.classifica(p) == "euro"}
+    assert veri and not (veri & rimasti), sorted(veri & rimasti)
+    for percorso in ("protezione.persone[].morte.oggi", "protezione.persone[].invalidita.serie[].coperto"):
+        assert percorso in mod.CAMPI_EURO, percorso
+    assert "protezione.persone[].morte.eta_picco" in mod.CAMPI_NON_EURO
+    # la protezione d'esempio ha importi pubblici: accanto all'indice rivelerebbero il fattore
+    rc, _, se, _, _ = _cruscotto(js["protezione.json"], extra=("--anonimo",))
+    assert rc == 1 and "fabbisogno-protezione.py" in se and "Traceback" not in se, se[-300:]
+
+
 @test("T17 cruscotto: ogni output reale riconosciuto con il suo tipo, nessuno con due firme")
 def t_t17_riconosci():
     mod = carica_modulo(asset("it-revisione", "genera-cruscotto.py"))
@@ -8331,7 +8411,7 @@ def t_t17_riconosci():
               "mc.json": "mc_pensione", "netto.json": "netto_pensione", "cu.json": "capitale_umano",
               "broker.json": "broker", "piano.json": "ribilanciamento", "dati.json": "ignorato:importa-previdenza",
               "lt.json": "look_through", "broker-lt.json": "broker", "ris.json": "riscatto", "ponte.json": "ponte",
-              "mc-uscita.json": "mc_pensione"}
+              "mc-uscita.json": "mc_pensione", "protezione.json": "protezione"}
     for nome, tipo in attesi.items():
         d = json.load(open(js[nome], encoding="utf-8"))
         assert mod.riconosci(d) == tipo, (nome, mod.riconosci(d))

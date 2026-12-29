@@ -5,7 +5,7 @@ genera-cruscotto.py — il cruscotto grafico del piano, in un file HTML autosuff
 
 Legge i JSON che gli script del plugin scrivono con --json (allocatore, look-through del portafoglio,
 glide path, Monte Carlo degli obiettivi, catena della pensione con ponte e riscatto della laurea, capitale
-umano, importatore dei broker, ribilanciamento),
+umano, fabbisogno di protezione, importatore dei broker, ribilanciamento),
 ne riconosce il tipo dalle chiavi, ne estrae solo i campi che la pagina mostra (il «bundle») e li
 incorpora nel template cruscotto.html accanto a questo script. La pagina disegna i grafici nel
 browser, senza librerie né risorse esterne: si apre dal disco, offline, e si può pubblicare come
@@ -25,8 +25,8 @@ Versione anonimizzata: --anonimo scrive (di default in cruscotto-anonimo.html) u
 importi in euro (diventano un indice, un solo fattore per tutta la pagina), senza nomi di obiettivi, broker e file, senza
 grandezze lorde della pensione e senza avvisi, note e motivi; priorità, profili ed etichette degli scenari tornano al
 vocabolario del plugin, mentre i nomi delle classi restano come li ha scritti l'utente; indici e quote hanno solo le cifre
-che la pagina mostra (vedi anonimizza()). Rifiuta il piano di ribilanciamento e il capitale umano d'esempio, i cui importi
-sono pubblici. Non si usa con --archivia: l'archivio serve al confronto e tiene gli importi veri.
+che la pagina mostra (vedi anonimizza()). Rifiuta il piano di ribilanciamento, il capitale umano e il fabbisogno di
+protezione d'esempio, i cui importi sono pubblici. Non si usa con --archivia: l'archivio serve al confronto e tiene gli importi veri.
 
 ONESTÀ METODOLOGICA
 - Il cruscotto disegna i numeri degli script, non ne calcola di nuovi: ogni valore della pagina
@@ -89,6 +89,7 @@ FIRME = [
     ("ponte",           lambda d: _ha(d, "anni_ponte", "capitale_ponte")),
     ("riscatto",        lambda d: _ha(d, "onere_riscatto", "anni_riscatto")),
     ("capitale_umano",  lambda d: _ha(d, "bilancio", "proiezione", "esposizione_totale")),
+    ("protezione",      lambda d: _ha(d, "perimetro", "persone", "fisco", "disclaimer")),
     ("broker",          lambda d: _ha(d, "posizioni", "zainetto", "analisi") and _ha(d["analisi"], "per_broker")),
     ("ribilanciamento", lambda d: _ha(d, "drift", "risultante", "ordini")),
 ]
@@ -325,6 +326,69 @@ def _n_persone(d, f):
     return n
 
 
+def _protezione(pr):
+    """Il fabbisogno di protezione: solo numeri, età, eventi e stati del gate. Avvisi, letture e motivi del conto fiscale
+    sono testi e restano fuori: passa il numero degli avvisi e quello dei premi non ammessi."""
+    if not pr:
+        return None
+    f, d = pr
+
+    def evento(persona, nome, dove):
+        e = campo(persona, nome, f, dove)
+        if e is None:
+            return None
+        dove = f"{dove}{nome}."
+        bisogni = campo(e, "oggi.bisogni", f, dove)
+        serie = campo(e, "serie", f, dove)
+        if not isinstance(serie, list):
+            raise ErroreDati(f"«{f}»: {dove}serie non è una lista")
+        motivi = campo(e, "gate.motivi", f, dove)
+        if not isinstance(motivi, list):
+            raise ErroreDati(f"«{f}»: {dove}gate.motivi non è una lista")
+        return {
+            "oggi": numero_di(e, "oggi.reddito_perso.fabbisogno", f, dove=dove),
+            "oggi_bisogni": None if bisogni is None else numero_di(e, "oggi.bisogni.fabbisogno", f, dove=dove),
+            "picco": numero_di(e, "forma.picco", f, dove=dove),
+            "eta_picco": numero_di(e, "forma.eta_picco", f, dove=dove),
+            "eta_esaurimento": numero_di(e, "forma.eta_esaurimento", f, nullo=True, dove=dove),
+            "andamento": campo(e, "forma.andamento", f, dove),
+            "costante": campo(e, "forma.costante", f, dove) is True,
+            "gate_aperto": campo(e, "gate.aperto", f, dove) is True,
+            "motivi_gate": [str(m) for m in motivi],
+            "serie": [{k: numero_di(r, k, f, dove=f"{dove}serie[{j}].") for k in ("eta", "fabbisogno", "coperto")}
+                      for j, r in enumerate(serie)],
+        }
+
+    persone = []
+    for i, p in enumerate(lista_di(d, "persone", f)):
+        dove = f"persone[{i}]."
+        persone.append({"persona": numero_di(p, "persona", f, dove=dove), "eta": numero_di(p, "eta", f, dove=dove),
+                        "morte": evento(p, "morte", dove), "invalidita": evento(p, "invalidita", dove)})
+    fisco = []
+    for i, c in enumerate(lista_di(d, "fisco.contribuenti", f)):
+        dove = f"fisco.contribuenti[{i}]."
+        premi = campo(c, "premi", f, dove)
+        if not isinstance(premi, list):
+            raise ErroreDati(f"«{f}»: {dove}premi non è una lista")
+        riga = {"persona": numero_di(c, "persona", f, dove=dove)}
+        # null se il reddito non è dichiarato: resta null
+        riga.update({k: numero_di(c, k, f, nullo=True, dove=dove) for k in (
+            "premio_pagato", "premio_nel_tetto", "detrazione", "detrazione_utilizzabile", "premio_netto", "tetto_residuo")})
+        riga["n_premi_non_ammessi"] = sum(1 for j, x in enumerate(premi)
+                                          if campo(x, "ammesso", f, f"{dove}premi[{j}].") is False)
+        fisco.append(riga)
+    return {
+        "dati_esempio": campo(d, "dati_esempio", f) is True,
+        "legame": campo(d, "perimetro.legame", f),
+        "n_a_carico": numero_di(d, "perimetro.a_carico", f),
+        "prestazioni_inps": campo(d, "perimetro.prestazioni_inps", f) is True,
+        "persone": persone,
+        "fisco": fisco,
+        "avvisi_omessi": len(lista_di(d, "avvisi", f)),
+        "disclaimer": str(campo(d, "disclaimer", f)),
+    }
+
+
 def _fiscalita(br):
     if not br:
         return None
@@ -430,6 +494,10 @@ def componi_bundle(sorgenti, data, versione_plugin):
       [{eta, F (patrimonio finanziario), HC (capitale umano), esposizione, p10, p90}], eta_sorpasso, stato_sorpasso, settore {settore, quota_settore_fin,
       peso_mondo, sovrappeso} | None, dati_esempio (il capitale umano gira sull'esempio dello script), n_persone (1 o 2:
       con 2 i valori sono la somma del nucleo, le voci portano «(persona N)» e l'asse delle età è quello della persona 1);
+    - protezione: dati_esempio, legame, n_a_carico, prestazioni_inps, persone [{persona, eta, morte e invalidita: None o
+      {oggi, oggi_bisogni, picco, eta_picco, eta_esaurimento, andamento, costante, gate_aperto, motivi_gate, serie [{eta,
+      fabbisogno, coperto}]}}], fisco [{persona, premio_pagato, premio_nel_tetto, detrazione, detrazione_utilizzabile,
+      premio_netto, tetto_residuo, n_premi_non_ammessi}] (None nella versione anonimizzata), avvisi_omessi, disclaimer;
     - fiscalita: totali, per_broker, zainetto [{broker, anno, scade_il, stato, importo_26_equivalente}], avvisi
       (solo quelli di zainetto e broker), avvisi_omessi (quanti nominavano una posizione);
     - ribilanciamento: totale, totale_post, imposta, prelievo, drift {classe: {peso, target, drift, tight, wide,
@@ -453,6 +521,7 @@ def componi_bundle(sorgenti, data, versione_plugin):
         "glide_path": _glide_path(s("glide_path")),
         "pensione": _pensione(s("inps"), s("mc_pensione"), s("netto_pensione"), s("ponte"), s("riscatto")),
         "capitale_umano": _capitale_umano(s("capitale_umano")),
+        "protezione": _protezione(s("protezione")),
         "fiscalita": _fiscalita(s("broker")),
         "ribilanciamento": _ribilanciamento(s("ribilanciamento")),
         "confronto": None,
@@ -677,6 +746,13 @@ CAMPI_EURO = frozenset({
     "pensione.riscatto.onere_agevolato", "pensione.riscatto.onere_ordinario", "pensione.riscatto.costo_netto",
     "pensione.riscatto.rata_mensile", "pensione.riscatto.delta_pensione_lorda_annua",
     "capitale_umano.voci[].valore", "capitale_umano.proiezione[].F", "capitale_umano.proiezione[].HC",
+    "protezione.persone[].morte.oggi", "protezione.persone[].morte.oggi_bisogni", "protezione.persone[].morte.picco",
+    "protezione.persone[].morte.serie[].fabbisogno", "protezione.persone[].morte.serie[].coperto",
+    "protezione.persone[].invalidita.oggi", "protezione.persone[].invalidita.oggi_bisogni",
+    "protezione.persone[].invalidita.picco", "protezione.persone[].invalidita.serie[].fabbisogno",
+    "protezione.persone[].invalidita.serie[].coperto",
+    "protezione.fisco[].premio_pagato", "protezione.fisco[].premio_nel_tetto", "protezione.fisco[].detrazione",
+    "protezione.fisco[].detrazione_utilizzabile", "protezione.fisco[].premio_netto", "protezione.fisco[].tetto_residuo",
     "fiscalita.totali.totale_valore", "fiscalita.totali.zainetto_26_equivalente", "fiscalita.totali.zainetto_in_scadenza",
     "fiscalita.totali.zainetto_scaduto", "fiscalita.totali.plus_latenti_compensabili",
     "fiscalita.totali.plus_realizzabili_a_costo_zero", "fiscalita.totali.imposta_risparmiabile",
@@ -716,6 +792,11 @@ CAMPI_NON_EURO = frozenset({
     "capitale_umano.proiezione[].eta", "capitale_umano.proiezione[].esposizione", "capitale_umano.proiezione[].p10",
     "capitale_umano.proiezione[].p90", "capitale_umano.settore.quota_settore_fin", "capitale_umano.settore.peso_mondo",
     "capitale_umano.n_persone",
+    "protezione.n_a_carico", "protezione.avvisi_omessi", "protezione.persone[].persona", "protezione.persone[].eta",
+    "protezione.persone[].morte.eta_picco", "protezione.persone[].morte.eta_esaurimento",
+    "protezione.persone[].morte.serie[].eta", "protezione.persone[].invalidita.eta_picco",
+    "protezione.persone[].invalidita.eta_esaurimento", "protezione.persone[].invalidita.serie[].eta",
+    "protezione.fisco[].persona", "protezione.fisco[].n_premi_non_ammessi",
     "fiscalita.zainetto[].anno", "fiscalita.avvisi_omessi",
     "ribilanciamento.drift.{}.peso", "ribilanciamento.drift.{}.target", "ribilanciamento.drift.{}.drift",
     "ribilanciamento.drift.{}.tight", "ribilanciamento.drift.{}.wide", "ribilanciamento.risultante.{}",
@@ -816,6 +897,9 @@ CAMPI_TESTO = frozenset({
     "obiettivi.modello", "pensione.riscatto.modalita",
     "capitale_umano.voci[].nome", "capitale_umano.stato_sorpasso", "capitale_umano.settore.settore",
     "fiscalita.zainetto[].scade_il", "fiscalita.zainetto[].stato",
+    "protezione.legame", "protezione.disclaimer",
+    "protezione.persone[].morte.andamento", "protezione.persone[].morte.motivi_gate[]",
+    "protezione.persone[].invalidita.andamento", "protezione.persone[].invalidita.motivi_gate[]",
     "ribilanciamento.drift.{}.esito", "ribilanciamento.ordini[].operazione", "ribilanciamento.ordini[].classe",
     "ribilanciamento.ordini[].categoria_fiscale",
     "indicatori[].id", "indicatori[].etichetta", "indicatori[].formato", "indicatori[].fonte",
@@ -903,9 +987,10 @@ def _elementi(b, *percorso):
 def anonimizza(bundle):
     """Una copia del bundle per la versione anonimizzata (spec §7.2, da cui si scosta togliendo anche i tassi lordi della
     pensione); l'argomento non cambia.
-    - Rifiuta il piano di ribilanciamento e il capitale umano d'esempio (ribilanciamento.dati_esempio,
-      capitale_umano.dati_esempio veri): i loro importi sono costanti pubbliche degli script e accanto all'indice
-      rivelerebbero il fattore. ErroreDati.
+    - Rifiuta il piano di ribilanciamento, il capitale umano e il fabbisogno di protezione d'esempio
+      (ribilanciamento.dati_esempio, capitale_umano.dati_esempio, protezione.dati_esempio veri): i loro importi sono
+      costanti pubbliche degli script e accanto all'indice rivelerebbero il fattore. ErroreDati.
+    - protezione.fisco diventa None: con i tetti di legge noti, premio e detrazione ridarebbero la scala in euro.
     - Ogni importo in euro diventa un indice: importo × 100 / base, un solo fattore per tutta la pagina (la base la
       sceglie base_indice(), dichiarata in anonimo.base); senza importi la base è None e nulla cambia.
     - Azzerati (None): nessuna grandezza lorda della pensione, né importo né tasso (CAMPI_LORDI: importi lordi della
@@ -942,7 +1027,13 @@ def anonimizza(bundle):
         raise ErroreDati("il capitale umano è quello d'esempio dello script (dati_esempio): i suoi importi sono pubblici e, "
                          "accanto all'indice, rivelerebbero il fattore, cioè tutti gli altri importi. Togli quel JSON dai --from, "
                          "o rigenera il capitale umano dai tuoi dati con capitale-umano.py --dati")
+    if _via(bundle, "protezione", "dati_esempio") is True:
+        raise ErroreDati("il fabbisogno di protezione è quello d'esempio dello script (dati_esempio): i suoi importi sono "
+                         "pubblici e, accanto all'indice, rivelerebbero il fattore, cioè tutti gli altri importi. Togli quel "
+                         "JSON dai --from, o rigeneralo dai tuoi dati con fabbisogno-protezione.py --from e --dati")
     b = copy.deepcopy(bundle)
+    if isinstance(b.get("protezione"), dict):
+        b["protezione"]["fisco"] = None       # prima di scegliere la base: l'indice non lo vede
     # 0. fallisce chiuso: un numero che non è dichiarato non entra nella pagina
     for percorso, _, contenitore, chiave in list(_percorre(b)):
         if classifica(percorso) is None:
@@ -1265,7 +1356,7 @@ def leggi_sorgenti(percorsi):
             raise ErroreDati(f"«{nome}» non è un output riconosciuto. Tipi accettati: {', '.join(ORDINE)} "
                              "(i --json di allocatore, look-through del portafoglio, glide path, Monte Carlo degli "
                              "obiettivi, proiezione INPS, Monte Carlo e netto della pensione, ponte pensione, riscatto della "
-                             "laurea, capitale umano, importatore dei broker, ribilanciamento)")
+                             "laurea, capitale umano, fabbisogno di protezione, importatore dei broker, ribilanciamento)")
         if tipo.startswith("ignorato:"):
             ignorati.append((nome, tipo.split(":", 1)[1]))
             continue
@@ -1393,7 +1484,7 @@ def main(argv=None):
             print(f"  ℹ {script} ignorato: il cruscotto non lo usa" if args.anonimo else
                   f"  ℹ {nome} ({script}) ignorato: il cruscotto non lo usa")
     sezioni = [k for k in ("allocazione", "look_through", "obiettivi", "glide_path", "pensione", "capitale_umano",
-                           "fiscalita", "ribilanciamento") if bundle[k]]
+                           "protezione", "fiscalita", "ribilanciamento") if bundle[k]]
     print(f"Sezioni: {', '.join(sezioni)}")
     for ind in bundle["indicatori"]:
         nota = f" ({ind['nota']})" if ind["nota"] else ""
