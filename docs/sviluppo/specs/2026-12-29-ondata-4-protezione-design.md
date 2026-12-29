@@ -125,7 +125,7 @@ Per ogni persona ed evento, dalla serie `F1(i,t)` (e `F2`, se c'è):
 
 - **picco** e anno del picco;
 - **anno di esaurimento**: il primo anno da cui il fabbisogno resta a zero; «fino alla pensione» se alla fine della serie è ancora positivo;
-- **andamento**: `decrescente` se dal picco in poi non risale mai di oltre il 5% del picco; `crescente poi decrescente` se il picco non è all'anno 0; `irregolare` altrimenti;
+- **andamento**: `decrescente` se dal picco in poi non risale mai di oltre il 5% del picco; `crescente poi decrescente` se sale fino al picco e alla fine è sceso di oltre il 5% del picco; `irregolare` altrimenti. Una serie che resta entro il 5% del picco si legge come «all'incirca costante»;
 - **scoperto**: fabbisogno meno capitale delle coperture in essere per quell'evento e quella persona, anno per anno, con il primo anno scoperto e l'anno in cui una copertura dichiarata scade prima dell'esaurimento. Una copertura vale il suo capitale fino a `anni_residui` e zero dopo.
 
 **Gate della lettura operativa.** La frase che traduce la serie in durata e forma («il fabbisogno si esaurisce verso i NN anni: una copertura che lo segue dura circa N anni e ha un capitale che cala nel tempo») esce solo se: i dati non sono quelli d'esempio; c'è almeno una persona a carico, oppure l'evento è l'invalidità; il picco supera `SOGLIA_FABBISOGNO` (default: un anno di reddito netto della persona). Se il gate è chiuso lo script dice quale condizione manca. La frase porta sempre il disclaimer e non indica un capitale da assicurare: rimanda alla tabella. Il gate è per persona ed evento e riguarda solo questa lettura; le letture fiscali hanno la loro condizione (§7.2).
@@ -144,19 +144,20 @@ Il montante all'anno *t* cresce con il metodo di `proiezione-inps.py`: aliquota 
 
 ### 6.1 Pensione indiretta ai superstiti
 
-- **Requisito**: 15 anni di contribuzione, oppure 5 di cui almeno 3 nel quinquennio precedente. Lo script controlla la sola anzianità all'anno *t* (≥ 5 anni, supponendo continuità) e lo dice. Sotto il requisito: zero, con la nota sull'indennità una tantum, che non si calcola.
+- **Requisito**: 15 anni di contribuzione, oppure 5 di cui almeno 3 nel quinquennio precedente (circolare INPS 185/2015). Lo script controlla la sola anzianità all'anno *t* (≥ 5 anni, supponendo continuità) e lo dice. Sotto il requisito: zero, con la nota sull'indennità una tantum, che non si calcola.
 - **Importo lordo**: montante × coefficiente di trasformazione dell'età, con il coefficiente dei 57 anni sotto quell'età; nessuna maggiorazione.
-- **Aliquote**: coniuge solo 60%; coniuge e un figlio 80%; coniuge e due o più figli 100%; un figlio solo 70%; due figli 80%; tre o più 100%. I figli contano finché minorenni, fino a 21 anni se `studi` è `scuola`, fino a 26 se `universita`, senza limite se `inabile`; l'aliquota si ricalcola anno per anno.
-- **Conviventi**: al partner non coniugato né unito civilmente non spetta; restano le quote dei figli. Da confermare sul testo in fase di implementazione: la scheda INPS non lo elenca tra i beneficiari (§12).
+- **Aliquote**: coniuge solo 60%; coniuge e un figlio 80%; coniuge e due o più figli 100%; un figlio solo 70%; due figli 80%; tre o più 100%. I figli contano finché minorenni, fino a 21 anni se `studi` è `scuola`, fino a 26 se `universita`, senza limite se `inabile`; l'aliquota si ricalcola anno per anno, guardando il diritto a fine anno (l'ultimo anno parziale si perde: prudente).
+- **Durata**: la prestazione si conta fino al minore tra l'orizzonte di dipendenza e l'età finale di chi muore; oltre, il partner avrebbe avuto comunque la reversibilità.
+- **Conviventi**: al partner non coniugato né unito civilmente non spetta; restano le quote dei figli. Confermato sul testo: l'art. 13 RDL 636/1939 elenca il solo coniuge (Corte cost. 461/2000).
 - **Cumulo con i redditi del superstite** (Tabella F): riduzione del 25, 40, 50% se il reddito del superstite supera 3, 4, 5 volte il trattamento minimo annuo; nessuna riduzione finché nel nucleo c'è un figlio minore, studente o inabile; la riduzione non supera i redditi aggiuntivi (Corte cost. 162/2022) e vale la clausola di salvaguardia tra le fasce. Reddito del superstite: il suo `reddito_imponibile`.
-- **Netto**: la pensione è imponibile IRPEF in capo a chi la riceve. La **quota del coniuge** (60% della pensione del defunto; il resto, fino all'aliquota complessiva, è dei figli) si porta al netto come differenza tra l'imposta sul reddito del coniuge con e senza la quota, con scaglioni e detrazioni di `netto-pensione.py` (copia coerente, vincolata da test). Le **quote dei figli** sono reddito dei figli e si contano al lordo; se la quota di un figlio supera 8.500 euro l'anno lo script avvisa che è sovrastimata (soglia e avviso sono una semplificazione: §14).
+- **Netto**: la pensione è imponibile IRPEF in capo a chi la riceve. La **quota del coniuge** (60% della pensione del defunto; il resto, fino all'aliquota complessiva, è dei figli) si porta al netto come differenza tra l'imposta sul reddito del coniuge con e senza la quota, con scaglioni e detrazioni di `netto-pensione.py` (copia coerente, vincolata da test); la pensione non può alzare la detrazione da lavoro del coniuge, perché il trattamento integrativo non è modellato (avviso sotto 15.000 euro). Le **quote dei figli** sono reddito dei figli e si contano al lordo; se la quota di un figlio supera 8.500 euro l'anno lo script avvisa che è sovrastimata (soglia e avviso sono una semplificazione: §14).
 - Con soli `altro` a carico (genitori, fratelli): zero, dichiarato.
 
 ### 6.2 Pensione di inabilità
 
 - **Requisito**: 5 anni di contribuzione di cui 3 nell'ultimo quinquennio; stesso controllo semplificato.
 - **Importo lordo**: [montante + maggiorazione] × coefficiente (dei 57 anni sotto quell'età). Maggiorazione: anni mancanti ai 60, entro un'anzianità complessiva di 40 anni, × aliquota di computo × media delle basi pensionabili degli ultimi cinque anni. Lo script usa la RAL dichiarata come media (limite dichiarato).
-- L'aliquota di computo della maggiorazione (33% dipendenti; aliquota della Gestione Separata) **non è verificata** su fonte primaria: va chiusa prima del marcatore, altrimenti la maggiorazione resta fuori dal marcatore e il report la segnala come stima (§12).
+- L'aliquota di computo della maggiorazione è il 33% per i dipendenti (circolare INPS 180/1996) e, in Gestione Separata, quella vigente alla decorrenza (circolare INPS 184/2015). Lo script usa il 25% dei professionisti con partita IVA e avvisa che per i collaboratori in via esclusiva è il 33%, con un'altra copertura il 24% (circolare INPS 8/2026).
 - **Netto**: imposta sulla sola pensione di inabilità, con scaglioni e detrazioni da pensione: il reddito da lavoro non c'è più.
 - Incompatibile con qualsiasi lavoro: coerente con l'evento modellato (reddito a zero).
 
@@ -170,14 +171,14 @@ Per contribuente in `--dati`: `reddito_complessivo` (al netto dell'abitazione pr
 
 1. **Ammissibilità** di ogni premio: rischio di morte o di invalidità permanente non inferiore al 5% da qualsiasi causa, oppure non autosufficienza; pagamento tracciabile; **contraente e assicurato coincidono**, oppure l'altro soggetto è un familiare fiscalmente a carico. Un premio non ammesso vale zero e il report dice perché. Il caso tipico da segnalare: polizza intestata a un coniuge sulla vita dell'altro, non a carico: nessuna detrazione.
 2. **Tetti di premio per contribuente**, comprensivi dei premi già detratti dal datore: 530 euro per morte e invalidità; 750 euro, che assorbe i 530, per il rischio di morte a tutela di persone con disabilità grave; 1.291,14 euro, che assorbe i due precedenti, per la non autosufficienza. Il tetto è unico per contribuente anche con più contratti e con premi pagati per familiari a carico.
-3. **Tetto alle spese oltre 75.000 euro di reddito**: importo base 14.000 euro fino a 100.000 euro di reddito, 8.000 oltre, per il coefficiente 0,50 senza figli a carico, 0,70 con uno, 0,85 con due, 1 con più di due o con un figlio con disabilità. Vi entrano solo i premi dei contratti stipulati dal 1/1/2025, insieme agli `altri_oneri_detraibili`; se il tetto è superato la riduzione si ripartisce in proporzione.
+3. **Tetto alle spese oltre 75.000 euro di reddito**: importo base 14.000 euro fino a 100.000 euro di reddito, 8.000 oltre, per il coefficiente 0,50 senza figli a carico, 0,70 con uno, 0,85 con due, 1 con più di due o con un figlio con disabilità. Vi entrano solo i premi dei contratti stipulati dal 1/1/2025, insieme agli `altri_oneri_detraibili`; se il tetto è superato, **quali spese contare lo sceglie il contribuente** (circolare AdE 6/E/2025). Lo script non conosce le altre spese una per una: per convenzione conta i premi in proporzione, e un avviso dà la detrazione con i premi contati per ultimi e per primi. `altri_oneri_detraibili` va dichiarato senza spese sanitarie, mutui e spese fino al 2024.
 4. **Detrazione del 19%**, ridotta oltre 120.000 euro per il rapporto (240.000 − reddito) / 120.000, zero da 240.000.
-5. **Riduzione di 440 euro oltre 200.000 euro**: è un taglio unico sul totale delle detrazioni al 19%; lo script lo segnala con un avviso e non lo attribuisce ai premi.
-6. **Capienza**: se l'IRPEF lorda del contribuente è inferiore alla detrazione, avviso.
+5. **Riduzione di 440 euro oltre 200.000 euro**: è un taglio unico sul totale delle detrazioni al 19%, spese sanitarie escluse; lo script lo segnala con un avviso e non lo attribuisce ai premi.
+6. **Capienza**: la detrazione utilizzabile è il minore tra quella teorica e l'IRPEF lorda del contribuente; se è inferiore, avviso.
 
 ### 7.2 Cosa stampa
 
-Per contribuente: premio pagato, premio ammesso, premio dentro il tetto, detrazione, **premio al netto della detrazione**, tetto residuo. Poi le letture, con il disclaimer. Sono fatti normativi sui contratti dichiarati e non dipendono dal fabbisogno: escono ogni volta che i dati non sono quelli d'esempio e c'è almeno una copertura con un premio.
+Per contribuente: premio pagato, premio ammesso, premio dentro il tetto, detrazione teorica e utilizzabile, **premio al netto della detrazione utilizzabile**, tetto residuo. Poi le letture, con il disclaimer. Sono fatti normativi sui contratti dichiarati e non dipendono dal fabbisogno: escono ogni volta che i dati non sono quelli d'esempio e c'è almeno una copertura con un premio.
 
 - premio oltre il tetto: quanti euro non danno detrazione;
 - intestazione che perde la detrazione (punto 1), con la regola;
@@ -299,6 +300,20 @@ Lo stato «verificato» dell'Appendice A viene da una lettura del 29/12/2026 fat
 | 18 | Quote dei figli al lordo con avviso oltre 8.500 euro; imponibile di chi resta fermo in termini reali | §6.1 |
 | 19 | La RAL cresce con la crescita della lente; coefficienti futuri ridotti come in `proiezione-inps.py` | §6 |
 | 20 | Le letture fiscali non dipendono dal gate del fabbisogno | §7.2 |
+
+**Scelte prese in esecuzione** (spiegate in `fabbisogno-protezione.md` e `polizze-rischio.md`; le fonti sono in `docs/sviluppo/revisioni/verifica-fonti-ondata-4.md`):
+
+- pensione ai superstiti contata fino al minore tra orizzonte di dipendenza ed età finale di chi muore (§6.1);
+- netto con un altro reddito: la pensione non alza la detrazione da lavoro (§6.1);
+- diritto dei figli guardato a fine anno (§6.1);
+- `detrazione_utilizzabile` entro l'IRPEF lorda, e premio netto su questa (§7.1, §7.2);
+- premi oltre il tetto: entrano prima quelli con il tetto più basso e, a parità di tetto, i contratti di prima e dal 2025 in proporzione; la norma non fissa un ordine e un avviso lo dice (§7.1);
+- tetto di 750 euro solo per il caso morte (§7.1);
+- `crescente poi decrescente` chiede un calo finale oltre il 5% del picco (§5.5);
+- `premio_detratto_dal_datore` è in più rispetto a `premio_annuo` (§7);
+- `contributi_solo_dal_1996: true` ha il senso di `importa-previdenza.py`: ci sono retribuzioni prima del 1996 e il montante conta solo i contributi successivi (§6);
+- spese oltre il tetto dei 75.000 euro: riparto in proporzione come convenzione, con gli estremi in un avviso (§7.1);
+- Gestione Separata: computo al 25%, con avviso sugli altri due casi (§6.2).
 
 ## 15. Cosa resta al proprietario
 

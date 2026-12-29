@@ -62,12 +62,14 @@ SOGLIA_FABBISOGNO = None            # None: un anno di reddito netto della perso
 ETA_FINE_A_CARICO = 90              # età finale di chi è a carico, se non dichiarata
 
 # ── Pensione ai superstiti e pensione di inabilità ──────────────────────────
-TRATTAMENTO_MINIMO_ANNUO = 7_954.05  # 611,85 € × 13, anno 2026 (circolare INPS 153/2025)
+# Norme lette su Normattiva e circolari INPS 180/1996, 185/2015, 153/2025 e 8/2026, per i valori di questo blocco e
+# l'aliquota di computo della Gestione Separata — Verificato: 2026-12
+TRATTAMENTO_MINIMO_ANNUO = 7_954.05  # 611,85 € × 13, anno 2026 (circolare INPS 153/2025, Allegato 2)
 # cumulo con i redditi del superstite: (volte il trattamento minimo, riduzione) (art. 1 c. 41 e Tabella F L. 335/1995)
 FASCE_CUMULO = ((3, 0.25), (4, 0.40), (5, 0.50))
 ETA_COEFF_MINIMA = 57               # sotto quest'età vale il coefficiente dei 57 anni (art. 1 c. 14 e 15 L. 335/1995)
-ANNI_REQUISITO = 5                  # anni di contributi, di cui 3 nell'ultimo quinquennio: superstiti art. 13 RDL
-                                    # 636/1939 (sostituito dall'art. 22 L. 903/1965), inabilità artt. 2 e 4 L. 222/1984
+ANNI_REQUISITO = 5                  # anni di contributi, di cui 3 nell'ultimo quinquennio: superstiti circolare INPS
+                                    # 185/2015, inabilità artt. 2 e 4 L. 222/1984
 ETA_MAGGIORAZIONE = 60              # la maggiorazione dell'inabilità copre gli anni fino a quest'età…
 ANZIANITA_MASSIMA = 40              # …entro questa anzianità complessiva (art. 1 c. 15 L. 335/1995)
 SOGLIA_QUOTA_FIGLIO = 8_500         # no tax area dei pensionati (art. 13 c. 3 TUIR, dal 2027 art. 13 c. 3 D.Lgs.
@@ -75,7 +77,8 @@ SOGLIA_QUOTA_FIGLIO = 8_500         # no tax area dei pensionati (art. 13 c. 3 T
 
 # Copie da it-pianificazione/assets/proiezione-inps.py, che ne porta le fonti (un test ne vincola l'uguaglianza)
 ALIQUOTA_COMPUTO = 0.33             # computo IVS dei dipendenti (fpld)
-ALIQUOTA_COMPUTO_SEPARATA = 0.25    # computo della Gestione Separata, sul 26,07% versato (circolare INPS 8/2026)
+ALIQUOTA_COMPUTO_SEPARATA = 0.25    # Gestione Separata, professionisti con partita IVA (circolare INPS 8/2026); i
+                                    # collaboratori senza altra copertura hanno il 33%, chi ne ha un'altra il 24%
 PIL_REALE = 0.005                   # rendimento reale del montante
 MASSIMALE_CONTRIBUTIVO = 122_295.0  # retribuzione massima con contributi (circolare INPS 6/2026)
 RIDUZIONE_COEFF_ANNUA = 0.007       # riduzione relativa annua attesa dei coefficienti
@@ -92,6 +95,7 @@ ADDIZIONALE_REGIONALE = 0.0173      # media nazionale indicativa
 ADDIZIONALE_COMUNALE = 0.005        # media indicativa
 
 # ── Detrazione dei premi: TUIR fino al 2026 → D.Lgs. 117/2026 (nuovo testo unico) dal 1/1/2027 ──
+# Norme di questo blocco lette su Normattiva; istruzioni del 730/2026 e circolare AdE 6/E/2025 — Verificato: 2026-12
 ALIQUOTA_DETRAZIONE = 0.19          # art. 15 c. 1 TUIR → art. 14 c. 1 D.Lgs. 117/2026
 # tetti annui di premio per contribuente, compresi i premi già detratti dal datore; ciascuno assorbe i precedenti
 # (art. 15 c. 1 lett. f TUIR → art. 14 c. 1 lett. o D.Lgs. 117/2026)
@@ -606,6 +610,10 @@ def avvisi_prestazioni(n, c=None):
         if not requisito_raggiunto(p, 0):
             avvisi.append(f"{nome}: oggi ha meno di {ANNI_REQUISITO} anni di contributi: nessuna pensione finché non li "
                           "raggiunge; l'indennità una tantum ai superstiti non è calcolata")
+        if p.get("gestione") == "separata":
+            avvisi.append(f"{nome}: Gestione Separata con il 25% dei professionisti con partita IVA; per i collaboratori "
+                          "senza altra copertura è il 33% (prestazioni sottostimate), per chi ha un'altra copertura o una "
+                          "pensione il 24%")
         if p.get("contributi_solo_dal_1996"):
             avvisi.append(f"{nome}: ci sono retribuzioni prima del 1996 e il montante conta solo i contributi "
                           "successivi: le prestazioni INPS sono sottostimate")
@@ -626,8 +634,8 @@ def avvisi_prestazioni(n, c=None):
                           "l'anno: contata al lordo, è sovrastimata")
     if stimate:
         avvisi.append("prestazioni INPS stimate con una carriera continua: del requisito si controlla la sola anzianità")
-        avvisi.append("pensione di inabilità: la maggiorazione per gli anni mancanti è una stima (aliquota di computo "
-                      "non verificata su fonte primaria, RAL dichiarata al posto della media degli ultimi cinque anni)")
+        avvisi.append("pensione di inabilità: la maggiorazione per gli anni mancanti è una stima (RAL "
+                      "dichiarata al posto della media degli ultimi cinque anni)")
     return avvisi
 
 
@@ -939,7 +947,15 @@ def conto_fiscale(k, n, coperture):
         if limite is not None and dal_2025:
             altri = p.get("altri_oneri_detraibili", 0)
             if altri + dal_2025 > limite:
+                # quali spese stanno nel tetto lo sceglie il contribuente (circolare AdE 6/E/2025): la quota in
+                # proporzione è una convenzione, l'avviso dà gli estremi
                 dopo_spese = nel_tetto - dal_2025 + dal_2025 * limite / (altri + dal_2025)
+                if riduzione:
+                    ultimi, primi = (euro((nel_tetto - dal_2025 + x) * ALIQUOTA_DETRAZIONE * riduzione, 2)
+                                     for x in (max(0, limite - altri), min(dal_2025, limite)))
+                    avvisi.append("spese oltre il tetto: quali contare lo sceglie il contribuente (circolare AdE 6/E/2025); "
+                                  "qui i premi dei contratti dal 2025 entrano in proporzione. Contati dopo le altre spese "
+                                  f"la detrazione è {ultimi}, contati per primi {primi}")
             if not altri:
                 avvisi.append("tetto alle spese calcolato con altri_oneri_detraibili a zero: con altre spese detraibili la "
                               "detrazione può essere più bassa")
@@ -950,8 +966,8 @@ def conto_fiscale(k, n, coperture):
                           "ordine la detrazione può cambiare")
         detrazione = dopo_spese * ALIQUOTA_DETRAZIONE * riduzione
         if detrazione and reddito > SOGLIA_RIDUZIONE_440:
-            avvisi.append(f"reddito oltre {euro(SOGLIA_RIDUZIONE_440)}: il totale delle detrazioni al 19% è ridotto di €440, "
-                          "qui non calcolati")
+            avvisi.append(f"reddito oltre {euro(SOGLIA_RIDUZIONE_440)}: il totale delle detrazioni al 19%, spese sanitarie "
+                          "escluse, è ridotto di €440, qui non calcolati")
         lorda = irpef_lorda(reddito)
         utilizzabile = min(detrazione, lorda)
         if utilizzabile < detrazione:

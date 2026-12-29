@@ -402,6 +402,7 @@ Il template usa convenzioni industry-standard (blu = input, nero = formule, verd
 
 - `references/previdenza-obbligatoria.md` — sistema contributivo INPS, tabella coefficienti, requisiti accesso pensione, riscatto della laurea, tassazione assegno
 - `references/previdenza-complementare.md` — forme (negoziale/aperto/PIP), conferimento TFR, deduzione €5.300, comparti, tassazione fondi
+- `references/superstiti-e-invalidita.md` — pensione ai superstiti (a chi spetta, quote, cumulo con i redditi, soglie 2026), pensione di inabilità con la maggiorazione, assegno ordinario, Gestione Separata, fondo e TFR in caso di morte; che cosa ne semplifica `fabbisogno-protezione.py`
 - `references/proiezione-tenore-vita.md` — metodologia gap analysis, parametri scenari, strategie di copertura
 - `references/montecarlo-pensione.md` — la dimensione **stocastica** della proiezione: perché i due pilastri hanno rischi opposti (il pubblico INPS è rivalutato al PIL, non al mercato → àncora deterministica; il fondo pensione è esposto al mercato → Monte Carlo), e la lettura onesta che ne segue (tutta la dispersione del tasso di sostituzione viene dal complementare)
 - `references/integrazione-fiscale-joint.md` — pattern fiscali joint con `it-tax-optimization`: allocazione risparmio extra, realizzo plus + deduzione fondo, sterilizzazione redditi alti

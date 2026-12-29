@@ -4539,13 +4539,14 @@ _NORME_2027 = re.compile(
     r"|" + _ART + r"\s?6[78]\b[^;\n()]{0,15}?\bc-(?:bis|ter|quater|quinquies|sexies)\b|\((?i:art)\.\s?44\)"
     r"|D\.\s?Lgs\.\s?461/(?:19)?97|L\.\s?77/1983|26-quinquies|DL 167/1990|D\.\s?Lgs\.\s?472/(?:19)?97"
     r"|D\.\s?Lgs\.\s?74/2000|L\.\s?228/2012|DPR 642/(?:19)?72|" + _ART + r"\s?19\b[^;\n]{0,20}?DL 201/2011|D\.\s?Lgs\.\s?346/(?:19)?90"
-    r"|" + _ART + r"\s?(?:17|11 c\.\s?(?:6|4-ter|4-quater|4-quinquies))\b[^;\n()]{0,40}?D\.\s?Lgs\.\s?252/2005"
+    r"|" + _ART + r"\s?(?:17|14 c\.\s?[45]|11 c\.\s?(?:6|4-ter|4-quater|4-quinquies))\b[^;\n()]{0,40}?D\.\s?Lgs\.\s?252/2005"
     r"|" + _ART + r"\s?27\b[^;\n()]{0,30}?DPR 600/(?:19)?73"
     r"|L\.\s?232/2016,?\s?c\.\s?(?:153 e )?158\b|\bc\.\s?158\b[^;\n]{0,10}L\.\s?232/2016"
     r"|L\.\s?190/2014|L\.\s?383/2001|L\.\s?207/2024[^.;\n]{0,10}c\.\s?24\b|1 c\.\s?(?:24|6) L\.\s?207/2024"
     r"|" + _ART + r"\s?11 c\.\s?3 D\.\s?Lgs\.\s?47/2000|D\.\s?Lgs\.\s?47/2000,? art\.\s?11 c\.\s?3\b"
     r"|lett(?:era|\.)\s?c-(?:bis|ter|quater|quinquies|sexies)"
-    r"|c\.\s?5-bis,?(?: ultimo periodo,?)? D\.\s?Lgs\.\s?184/1997")
+    r"|c\.\s?5-bis,?(?: ultimo periodo,?)? D\.\s?Lgs\.\s?184/1997"
+    r"|c\.\s?679-680 L\.\s?160/2019")
 # il riferimento dal 2027: «dal 2027», una freccia o il numero di uno dei testi unici (non l'anno nudo,
 # che è anche una data)
 _SUCCESSORE_2027 = re.compile(r"(?i:dal (?:1/1/|1° gennaio )?2027)|→|TU 2027|117/2026|141/2026|173/2024|174/2024"
@@ -6115,6 +6116,11 @@ def t_o4_superstiti():
     assert not integrativo("coniugi", 0) and not integrativo("conviventi", 14_900)
     assert "8.500" in avvisi(a_carico=[{"tipo": "figlio", "eta": 5}], montante_contributivo=1_200_000)   # 20% di 49.836
     assert "prima del 1996" in avvisi(contributi_solo_dal_1996=True) and "prima del 1996" not in avvisi()
+    # la maggiorazione resta una stima solo per la RAL al posto della media; l'aliquota di computo è verificata
+    assert "RAL dichiarata al posto della media" in avvisi() and "non verificata" not in avvisi()
+    # Gestione Separata: il 25% è quello dei professionisti con partita IVA, l'avviso dice gli altri due casi
+    assert all(x in avvisi(gestione="separata") for x in ("25%", "33%", "24%", "partita IVA"))
+    assert "partita IVA" not in avvisi() and "partita IVA" not in avvisi(gestione="fpld")
     vuoti = " | ".join(mod.avvisi_prestazioni(mod.nucleo(cu, {"legame": "coniugi"})))
     assert "montante_contributivo" in vuoti and "al lordo delle prestazioni INPS" in vuoti and "è una stima" not in vuoti
 
@@ -6171,6 +6177,9 @@ def t_o4_coerenza_costanti():
         assert abs(mod.coefficiente_a(eta, 10) - I.coeff_vigente(eta) * (1 - I.RIDUZIONE_COEFF_ANNUA) ** 10) < 1e-12
     assert abs(mod.montante_a({"montante_contributivo": 50_000, "ral": 30_000, "crescita_reale": I.CRESCITA_REALE_RAL, "gestione": "fpld"}, 10)
                - I.proietta(50_000, 30_000, I.CRESCITA_REALE_RAL, I.PIL_REALE, 10, 1)[0]) < 0.01
+    # il computo della Gestione Separata non è una costante altrove: è legato alla reference che lo documenta
+    gs = open(os.path.join(SKILLS, "it-pianificazione-autonomi", "references", "previdenza-gestione-separata.md"), encoding="utf-8").read()
+    assert f"va l'aliquota di computo, il {mod.ALIQUOTA_COMPUTO_SEPARATA:.0%} di IVS" in gs
 
 
 @test("O4 protezione: dati previdenziali da --from e da --dati, precedenza, chiavi della lente protette, ETA_AUTONOMIA da --set")
@@ -6537,6 +6546,20 @@ def t_o4_fisco():
     # il contrario: 530 del 2025 entrano per intero, con quelli del 2024 per primi resterebbero fuori:
     # (761,14 + 530 × 7.000/20.530) × 19% = 178,95
     assert riparto([nuovo, cop(1_291.14, "non_autosufficienza")]) == (178.95, True)
+    # oltre il tetto alle spese sceglie il contribuente (circolare AdE 6/E/2025): l'avviso dà i due estremi del conto
+    def scelta(coperture, reddito=80_000, altri=7_000):
+        return [a for a in conto(coperture, reddito, altri_oneri_detraibili=altri)["avvisi"] if "6/E/2025" in a]
+    a, = scelta([nuovo])                                                     # 7.000 di altre spese: 0 euro o 530 × 19%
+    assert "€0,00" in a and "€100,70" in a, a
+    a, = scelta([nuovo], altri=6_800)                                        # restano 200 × 19% = 38
+    assert "€38,00" in a and "€100,70" in a, a
+    a, = scelta([nuovo], 180_000, altri=4_000)                               # tetto 8.000 × 0,50 = 4.000; metà detrazione: 50,35
+    assert "€0,00" in a and "€50,35" in a, a
+    a, = scelta(misti)                                                       # i 265 del 2024 restano comunque: 265 × 19%
+    assert "€50,35" in a and "€100,70" in a, a
+    assert not scelta([nuovo], altri=6_000) and not scelta([cop(530)]) and not scelta([nuovo], 70_000)
+    assert not scelta([nuovo], 240_000)
+    assert any("spese sanitarie" in a for a in conto([cop(530)], 210_000)["avvisi"])   # fuori dal taglio di 440 euro
     vuoto = conto([])
     assert (vuoto["detrazione"], vuoto["tetto_residuo"], vuoto["letture"]) == (0, 530, [])
 
@@ -6687,6 +6710,37 @@ def t_o4_report_casi():
     rc, stdout, stderr = run_script_split(FP, "--from", os.path.join(tmp, "cu.json"), "--dati", os.path.join(tmp, "d.json"),
                                           "--json", "-", cwd=tmp)
     assert rc == 0 and json.loads(stdout)["persone"] and not os.path.exists(os.path.join(tmp, "-")), stderr
+
+
+@test("O4 reference: numeri uguali allo script, doppia citazione dal 2027, file nuovi obbligati al marcatore")
+def t_o4_reference():
+    mod = carica_modulo(FP)
+    R = lambda skill, nome: open(os.path.join(SKILLS, skill, "references", nome), encoding="utf-8").read()
+    fisco, prev, metodo = R("it-tax-optimization", "polizze-rischio.md"), R("it-pianificazione", "superstiti-e-invalidita.md"), \
+        R("it-pianificazione-obiettivi", "fabbisogno-protezione.md")
+    for valore in ("19%", "530", "750", "1.291,14", "120.000", "240.000", "75.000", "14.000", "8.000", "0,50", "0,70", "0,85", "5%"):
+        assert valore in fisco, valore
+    for vecchia, nuova in (("art. 15 c. 1 lett. f)", "art. 14 c. 1 lett. o)"), ("art. 15 c. 2", "art. 14 c. 6"),
+                           ("art. 15 c. 3-bis", "art. 14 c. 8"), ("art. 16-ter", "art. 18"),
+                           ("art. 12 c. 1 lett. c) D.Lgs. 346/1990", "art. 97 c. 1 lett. c) D.Lgs. 123/2025")):
+        assert vecchia in fisco and nuova in fisco, (vecchia, nuova)
+    mappa = R("it-tax-optimization", "mappa-nuovo-tuir.md")
+    for riga in ("art. 14 c. 1 lett. o)", "art. 14 c. 6", "art. 14 c. 8", "art. 18 c. 5", "art. 51 c. 2 lett. a)"):
+        assert riga in mappa, riga
+    for valore in ("60%", "80%", "100%", "70%", "7.954,05", "57 anni", "60 anni", "40 anni", "162/2022"):
+        assert valore in prev, valore
+    assert _euro_it(mod.TRATTAMENTO_MINIMO_ANNUO) in prev or "7.954,05" in prev
+    for parola in ("QUOTA_CONSUMO_PROPRIO", "ETA_AUTONOMIA", "QUOTA_PATRIMONIO_DISPONIBILE", "Chen", "non è consulenza"):
+        assert parola in metodo, parola
+    for rel in ("it-tax-optimization/references/polizze-rischio.md", "it-pianificazione/references/superstiti-e-invalidita.md",
+                "it-pianificazione-obiettivi/assets/fabbisogno-protezione.py"):
+        assert rel in OBBLIGATI_FRESHNESS, rel
+    # le costanti dello script come le scrivono le reference
+    it = lambda x: f"{x:,.2f}".replace(",", "§").replace(".", ",").replace("§", ".")
+    for volte, quota in mod.FASCE_CUMULO:
+        soglia = it(volte * mod.TRATTAMENTO_MINIMO_ANNUO)
+        assert any(soglia in r and f"{quota:.0%}" in r for r in prev.splitlines()), (soglia, quota)
+    assert it(mod.TRATTAMENTO_MINIMO_ANNUO) in prev and it(mod.TETTO_NON_AUTOSUFFICIENZA) in fisco
 
 
 @test("igiene O4: nessuna uscita di fabbisogno-protezione.py raccomanda, nomina compagnie o stima un premio")
@@ -10254,9 +10308,11 @@ OBBLIGATI_FRESHNESS = (
     "it-tax-optimization/references/multi-intermediario.md",
     "it-tax-optimization/references/import-dati-broker.md",
     "it-tax-optimization/references/mappa-nuovo-tuir.md",
+    "it-tax-optimization/references/polizze-rischio.md",
     "it-pianificazione/SKILL.md",
     "it-pianificazione/references/previdenza-obbligatoria.md",
     "it-pianificazione/references/previdenza-complementare.md",
+    "it-pianificazione/references/superstiti-e-invalidita.md",
     "it-pianificazione/assets/netto-pensione.py",
     "it-pianificazione/assets/proiezione-inps.py",
     "it-pianificazione/assets/ponte-pensione.py",
@@ -10268,6 +10324,7 @@ OBBLIGATI_FRESHNESS = (
     "it-pianificazione-obiettivi/references/asset-location.md",
     "it-pianificazione-obiettivi/references/capitale-umano.md",
     "it-pianificazione-obiettivi/assets/capitale-umano.py",
+    "it-pianificazione-obiettivi/assets/fabbisogno-protezione.py",
     "it-rebalance/SKILL.md",
     "it-revisione/assets/genera-ips.py",
 )
