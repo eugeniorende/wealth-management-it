@@ -378,6 +378,7 @@ SCRIPT_CLI = [
     ("it-pianificazione-obiettivi", "asset-location-optimizer.py"),
     ("it-pianificazione-obiettivi", "capitale-umano.py"),
     ("it-pianificazione-obiettivi", "importa-composizione-etf.py"),
+    ("it-pianificazione-obiettivi", "importa-rendimenti.py"),
     ("it-pianificazione-obiettivi", "look-through-portafoglio.py"),
     ("it-pianificazione-obiettivi", "decumulo-obiettivi.py"),
     ("it-pianificazione-obiettivi", "glidepath-obiettivi.py"),
@@ -395,6 +396,7 @@ ARGOMENTI_DEFAULT = {
     "genera-cruscotto.py": ("--from", os.path.join(FIXTURES, "cruscotto-allocatore.json")),
     "importa-composizione-etf.py": ("--file", os.path.join(FIXTURES, "composizione-ishares-en.csv"),
                                     "--strumento", "ETF MSCI World"),
+    "importa-rendimenti.py": (os.path.join(FIXTURES, "french-3-factors-sintetico.csv"),),
     "look-through-portafoglio.py": ("--composizione", os.path.join(FIXTURES, "composizione-look-through.csv"),
                                     "--posizioni", asset("it-pianificazione-obiettivi", "esempio-capitale-umano.json")),
 }
@@ -419,7 +421,7 @@ def _tutti_gli_script_cp1252():
 @test("T9 interfaccia: ogni script ha --help (rc 0) e respinge un argomento ignoto con rc 2")
 def t_cli_help():
     tutti = [asset(s, n) for s, n in SCRIPT_CLI]
-    assert len(tutti) == 18 and all(os.path.exists(p) for p in tutti), tutti
+    assert len(tutti) == 19 and all(os.path.exists(p) for p in tutti), tutti
     sorgenti = {os.path.basename(p): open(p, encoding="utf-8").read() for p in tutti}
     for path in tutti:
         nome = os.path.basename(path)
@@ -473,7 +475,7 @@ def t_cli_utf8():
         # lo stdout resta UTF-8: ogni script stampa almeno un «€» (l'importatore della composizione, che non
         # stampa importi, una «à»), e senza reconfigure il carattere uscirebbe in cp1252 (qui decodificato
         # come «\ufffd») anche dove non va in crash
-        carattere = "à" if nome == "importa-composizione-etf.py" else "€"
+        carattere = "à" if nome in ("importa-composizione-etf.py", "importa-rendimenti.py") else "€"
         assert carattere in out and "\ufffd" not in out, f"{nome}: stdout non UTF-8 ({out[:200]!r})"
     # nessuna open() senza encoding negli script e nel runner: su Windows leggerebbero in cp1252
     cartelle = [os.path.join(SKILLS, s, "assets") for s in sorted(os.listdir(SKILLS))] + \
@@ -6034,6 +6036,201 @@ def t_o3_rf():
         rc, so, se = _cu("--dati", asset("it-pianificazione-obiettivi", "esempio-capitale-umano.json"), "--json", out, cwd=tmp)
         assert rc == 0, se[-300:]
         assert json.load(open(out, encoding="utf-8"))["costanti"]["R_F"] == 0.01
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+# ── O3 importatore dei rendimenti di French ─────────────────────────────────
+IR = asset("it-pianificazione-obiettivi", "importa-rendimenti.py")
+FRENCH = os.path.join(FIXTURES, "french-3-factors-sintetico.csv")
+SERIE_PLUGIN = tuple(asset(s, "rendimenti-storici.csv") for s in ("it-pianificazione-obiettivi", "it-pianificazione"))
+
+
+def _righe_serie(path):
+    """{anno: [azionario, obbligazionario, inflazione]} come testo, da un CSV nel formato della serie del plugin."""
+    righe = [r.strip().split(",") for r in open(path, encoding="utf-8") if r.strip() and not r.startswith("#")]
+    assert righe[0] == ["anno", "azionario", "obbligazionario", "inflazione"], righe[0]
+    return {int(r[0]): r[1:] for r in righe[1:]}
+
+
+def _french_variante(dove, nome="french.csv", modifica=None):
+    """Copia della fixture (righe CRLF conservate) con `modifica(righe)`: la sezione annuale segue «Annual Factors»."""
+    righe = open(FRENCH, encoding="utf-8", newline="").read().split("\r\n")
+    if modifica:
+        righe = modifica(righe) or righe
+    path = os.path.join(dove, nome)
+    open(path, "w", encoding="utf-8", newline="").write("\r\n".join(righe))
+    return path
+
+
+def _annuale(anno, colonna=None, valore=None):
+    """Modifica per _french_variante: nella riga annuale di `anno` sostituisce una colonna (1 Mkt-RF … 4 RF)
+    oppure, senza colonna, toglie la riga."""
+    def modifica(righe):
+        inizio = next(i for i, r in enumerate(righe) if "Annual Factors" in r)
+        i = next(i for i in range(inizio, len(righe)) if righe[i].startswith(str(anno)))
+        if colonna is None:
+            del righe[i]
+        else:
+            celle = righe[i].split(",")
+            celle[colonna] = f"  {valore}  "
+            righe[i] = ",".join(celle)
+    return modifica
+
+
+@test("O3 importatore: azionario = Mkt-RF + RF, obbligazioni e inflazione USA allineate per anno")
+def t_o3_importa():
+    assert b"\r\n" in open(FRENCH, "rb").read(), "la fixture deve avere righe CRLF come il file di French"
+    tmp = tempfile.mkdtemp()
+    try:
+        out = os.path.join(tmp, "serie.csv")
+        rc, so, se = run_script_split(IR, FRENCH, "--out", "serie.csv", cwd=tmp)
+        assert rc == 0, se[-300:]
+        serie, plugin = _righe_serie(out), _righe_serie(SERIE_PLUGIN[0])
+        assert list(serie) == list(range(1991, 2016)), list(serie)
+        assert [float(serie[a][0]) for a in (1991, 2000, 2015)] == [15.50, -6.25, 3.12], serie
+        assert all(serie[a][1:] == plugin[a][1:] for a in serie), "obbligazioni e inflazione non allineate per anno"
+        motore = carica_modulo(asset("it-pianificazione-obiettivi", "motore_bootstrap.py"))
+        az, ob = motore.carica_storico(out)
+        inflazione = motore.carica_inflazione(out)
+        assert len(az) == len(ob) == 25 and inflazione is not None and len(inflazione) == 25
+        assert abs(az[0] - 0.155) < 1e-12 and abs(inflazione[0] - float(plugin[1991][2]) / 100) < 1e-12
+        commenti = "".join(r for r in open(out, encoding="utf-8") if r.startswith("#"))
+        for pezzo in ("french-3-factors-sintetico.csv", "Kenneth French", "dollari", "Mkt-RF + RF",
+                      "obbligazionario e inflazione: USA", "rendimenti-storici.csv", "1991-2015", "25 anni"):
+            assert pezzo in commenti, (pezzo, commenti)
+        assert re.search(r"Importato il \d\d/\d\d/\d{4}", commenti), commenti
+        righe = so.strip().splitlines()
+        assert righe[-2:] == [f"--set FILE_STORICO={os.path.realpath(out)}",
+                              f"--set MODELLO=bootstrap --set FILE_STORICO={os.path.realpath(out)}"], righe[-4:]
+        assert "25 anni (1991-2015)" in so and "non costituisce consulenza" in so, so
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test("O3 importatore: zip e CSV danno lo stesso file; --out e --json")
+def t_o3_importa_zip():
+    import zipfile
+    tmp = tempfile.mkdtemp()
+    try:
+        nome = "Developed_ex_US_3_Factors.csv"
+        csv_ = _french_variante(tmp, nome)
+        zip_ = os.path.join(tmp, "Developed_ex_US_3_Factors_CSV.zip")
+        with zipfile.ZipFile(zip_, "w", zipfile.ZIP_DEFLATED) as z:
+            z.write(csv_, nome)
+        uscite = {}
+        for etichetta, ingresso in (("csv", csv_), ("zip", zip_)):
+            cartella = os.path.join(tmp, etichetta)
+            os.mkdir(cartella)
+            rc, so, se = run_script_split(IR, ingresso, "--json", "r.json", cwd=cartella)
+            assert rc == 0, se[-300:]
+            # senza --out: rendimenti-<nome del file di French>.csv nella cartella corrente
+            out = os.path.join(cartella, "rendimenti-Developed_ex_US_3_Factors.csv")
+            uscite[etichetta] = open(out, "rb").read()
+            j = json.load(open(os.path.join(cartella, "r.json"), encoding="utf-8"))
+            assert j == {"file_origine": os.path.basename(ingresso), "out": os.path.realpath(out), "anni": 25,
+                         "primo": 1991, "ultimo": 2015, "anni_esclusi": []}, j
+        assert uscite["csv"] == uscite["zip"]
+        # su un altro file esistente --out sovrascrive quel file e dice dove ha scritto
+        altro = os.path.join(tmp, "mio.csv")
+        open(altro, "w", encoding="utf-8").write("vecchio\n")
+        rc, so, se = run_script_split(IR, zip_, "--out", altro, cwd=tmp)
+        assert rc == 0 and len(_righe_serie(altro)) == 25 and os.path.realpath(altro) in so, (rc, so, se[-300:])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test("O3 importatore: anni che la serie del plugin non ha escono con una riga che lo dice")
+def t_o3_importa_anni_esclusi():
+    tmp = tempfile.mkdtemp()
+    try:
+        def aggiungi(righe):
+            i = next(i for i, r in enumerate(righe) if r.startswith("Copyright"))
+            righe.insert(i - 1, "2099    ,    1.00   ,    0.00   ,    0.00   ,    2.00")
+        rc, so, se = run_script_split(IR, _french_variante(tmp, modifica=aggiungi), "--out", "s.csv",
+                                      "--json", "r.json", cwd=tmp)
+        assert rc == 0, se[-300:]
+        j = json.load(open(os.path.join(tmp, "r.json"), encoding="utf-8"))
+        assert [e["anno"] for e in j["anni_esclusi"]] == [2099] and "serie del plugin" in j["anni_esclusi"][0]["motivo"], j
+        assert any("2099" in r and "serie del plugin" in r for r in so.splitlines()), so
+        assert 2099 not in _righe_serie(os.path.join(tmp, "s.csv")) and j["anni"] == 25 and j["ultimo"] == 2015, j
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test("O3 importatore: errori con rc 1")
+def t_o3_importa_errori():
+    import pathlib
+    import zipfile
+    tmp = tempfile.mkdtemp()
+    originali = [open(p, "rb").read() for p in SERIE_PLUGIN]
+    try:
+        def errore(atteso, *args):
+            rc, so, se = run_script_split(IR, *args, cwd=tmp)
+            assert rc == 1 and se.startswith("ERRORE:") and "Traceback" not in se, (args, rc, so[-200:], se[-400:])
+            assert atteso in se, (atteso, se)
+            assert not [f for f in os.listdir(tmp) if f.startswith(("rendimenti-", "s.csv"))], (args, os.listdir(tmp))
+
+        def variante(atteso, modifica):
+            errore(atteso, _french_variante(tmp, modifica=modifica), "--out", "s.csv")
+
+        def senza_annuale(righe):
+            return righe[:next(i for i, r in enumerate(righe) if "Annual Factors" in r)]
+
+        def senza_rf(righe):
+            return [r.rsplit(",", 1)[0] if "," in r else r for r in righe]
+        variante("Annual Factors", senza_annuale)
+        variante("Mkt-RF,SMB,HML,RF", senza_rf)
+        variante("-99.99 nel 2000", _annuale(2000, 1, "-99.99"))
+        variante("-99.99 nel 2000", _annuale(2000, 4, "-99.99"))
+        variante("2000", _annuale(2000))                       # anno mancante in mezzo alla serie
+        variante("non è un numero", _annuale(2000, 1, "n.d."))
+        variante("non è un numero", _annuale(2000, 1, "nan"))
+
+        def diciannove(righe):
+            return [r for r in righe if not r.startswith(tuple(str(a) for a in range(2010, 2016)))]
+        variante("19 anni", diciannove)                        # 1991-2009
+        errore("non trovato", os.path.join(tmp, "non-esiste.csv"))
+        for nome, membri in (("vuoto.zip", ()), ("due.zip", ("a.csv", "b.csv"))):
+            with zipfile.ZipFile(os.path.join(tmp, nome), "w") as z:
+                for m in membri:
+                    z.writestr(m, "x")
+            errore("un solo file .csv", os.path.join(tmp, nome))
+        open(os.path.join(tmp, "pagina.zip"), "w", encoding="utf-8").write("<html></html>")
+        errore("zip", os.path.join(tmp, "pagina.zip"))
+        for serie in SERIE_PLUGIN:
+            errore("serie del plugin", FRENCH, "--out", serie)
+            errore("serie del plugin", FRENCH, "--out", os.path.relpath(serie, tmp))
+        errore("impossibile scrivere", FRENCH, "--out", os.path.join(tmp, "non", "esiste.csv"))
+        assert [open(p, "rb").read() for p in SERIE_PLUGIN] == originali
+    finally:
+        for p, contenuto in zip(SERIE_PLUGIN, originali):
+            if open(p, "rb").read() != contenuto:
+                pathlib.Path(p).write_bytes(contenuto)
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test("O3 importatore: -99.99 in testa o in coda alla serie toglie solo quell'anno")
+def t_o3_importa_estremi():
+    tmp = tempfile.mkdtemp()
+    try:
+        def estremi(righe):
+            _annuale(1991, 1, "-99.99")(righe)
+            _annuale(2014, 4, "-99.99")(righe)
+            _annuale(2015, 1, "-99.99")(righe)
+            _annuale(2000, 2, "-99.99")(righe)   # SMB non si usa: il 2000 resta
+        rc, so, se = run_script_split(IR, _french_variante(tmp, modifica=estremi), "--out", "s.csv",
+                                      "--json", "r.json", cwd=tmp)
+        assert rc == 0, se[-300:]
+        j = json.load(open(os.path.join(tmp, "r.json"), encoding="utf-8"))
+        assert [e["anno"] for e in j["anni_esclusi"]] == [1991, 2014, 2015], j
+        assert all("-99.99" in e["motivo"] for e in j["anni_esclusi"]), j
+        assert list(_righe_serie(os.path.join(tmp, "s.csv"))) == list(range(1992, 2014)), j
+        # 20 anni utili bastano
+        def venti(righe):
+            return [r for r in righe if not r.startswith(tuple(str(a) for a in range(2011, 2016)))]
+        rc, so, se = run_script_split(IR, _french_variante(tmp, modifica=venti), "--out", "v.csv", cwd=tmp)
+        assert rc == 0 and len(_righe_serie(os.path.join(tmp, "v.csv"))) == 20, se[-300:]
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

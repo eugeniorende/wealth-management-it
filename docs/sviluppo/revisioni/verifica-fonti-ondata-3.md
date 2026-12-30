@@ -124,3 +124,21 @@ Letture del **30/12/2026**. I valori coincidono con quelli dell'Appendice A dell
 | BTP€i 2% 15/02/2037, rendimento lordo all'asta del 24/09/2026 | Banca d'Italia: https://www.bancaditalia.it/media/comunicati/documenti/2026-02/cs_aste_BTP_20260924.pdf | 2,42%, calcolato su capitale e interessi non rivalutati | letto |
 
 La media lunga dipende da come si aggrega: facendola sui giorni invece che sui trimestri dà 0,12% (calcolo). Lo spot della curva è in capitalizzazione continua (nome della serie); la differenza lo usa com'è, senza convertirlo in tasso annuo.
+
+## File «3 Factors» di Kenneth French (importatore dei rendimenti non USA)
+
+Letture del **30/12/2026**. I file scaricati non entrano nel repository; la fixture dei test (`tests/fixtures/french-3-factors-sintetico.csv`) ha la stessa struttura e numeri inventati.
+
+| Dato | Fonte e indirizzo | Valore | Natura |
+|---|---|---|---|
+| File letto | Kenneth French Data Library: https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/Developed_ex_US_3_Factors_CSV.zip | zip con un solo membro, `Developed_ex_US_3_Factors.csv`; righe CRLF, senza BOM | letto |
+| Righe di testa | stesso file | «This file was created using the 202610 Bloomberg database.», riga vuota, «Missing data are indicated by -99.99.», tre righe vuote | letto |
+| Sezione mensile | stesso file | intestazione `,Mkt-RF,SMB,HML,RF`; righe `AAAAMM` da 199007 a 202610, valori con spazi ai lati | letto |
+| Sezione annuale | stesso file | riga « Annual Factors: January-December», di nuovo l'intestazione, righe `AAAA` dal 1991 al 2025; poi una riga vuota e la fine del file (nessuna riga di copyright) | letto |
+| Anni della sezione annuale | stesso file | 35 (1991-2025), nessun `-99.99` nei valori | conteggio nostro |
+| Unità, valuta, dividendi | pagina di descrizione: https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/Data_Library/f-f_3developed.html | «All returns are in U.S. dollars, include dividends and capital gains, and are not continuously compounded»; il fattore di mercato è il rendimento del portafoglio di mercato della regione meno il T-bill USA a un mese | letto |
+| Unità dei valori | stesso file | percento (per esempio RF 1991 = 5.60) | letto dai valori: il file non lo scrive |
+| Altri file regionali | https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/Europe_3_Factors_CSV.zip e https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/Developed_3_Factors_CSV.zip | stessa struttura, stessi anni (1991-2025) | letto |
+| Azionario del 1991, ex USA | `Mkt-RF` 3,85 + `RF` 5,60 | 9,45% | calcolo |
+
+`importa-rendimenti.py`, eseguito il 30/12/2026 sui tre file scaricati, scrive per ciascuno 35 anni (1991-2025) senza anni esclusi.
