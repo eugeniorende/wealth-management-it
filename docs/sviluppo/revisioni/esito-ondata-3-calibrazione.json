@@ -32,7 +32,8 @@
    "piccola duplicazione di inflazione_usata() tra decumulo-obiettivi.py e ponte-pensione.py",
    "Windows verificato solo leggendo il codice: lo dirà la CI della pull request"
   ],
-  "riesame_delle_correzioni": null
+  "riesame_delle_correzioni": "sul commit 210d68f: accettate tutte le voci (I1, M1-M6, la riga di montecarlo-pensione, i tre minori del Task 5, la compilazione di questa sezione); nessuna rottura nuova; quote 0,80 e 1,14 ricalcolate dal registro; uscite sulla serie di default di nuovo identiche byte per byte",
+  "suite": "sul commit delle correzioni 210d68f: 280 test su 280 con browser e LibreOffice obbligatori, freshness compresa; claude plugin validate . --strict superato (dall'implementatore delle correzioni)"
  },
  "non_verificati": [
   "che le durate Eurostat della disoccupazione siano durate in corso: non trovato sulle pagine di metodo aperte; è contesto e nessun numero ne dipende",
