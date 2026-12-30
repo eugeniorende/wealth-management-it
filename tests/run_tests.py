@@ -6011,6 +6011,31 @@ def t_o3_lente_esempi():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+@test("O3 R_F: default 1%, misura e marcatore nello script e nella reference")
+def t_o3_rf():
+    src = open(asset(*CU), encoding="utf-8").read()
+    riga = next(r for r in src.splitlines() if r.startswith("R_F = "))
+    assert riga.startswith("R_F = 0.01")
+    blocco = src.split("R_F = 0.01")[0][-900:] + riga      # commento sopra o accanto alla costante
+    for pezzo in ("SR_10Y", "Survey of Professional Forecasters", "3,338%", "2,019%", "29/12/2026", "Verificato: 2026-12"):
+        assert pezzo in blocco, pezzo
+    ref = open(os.path.join(SKILLS, "it-pianificazione-obiettivi", "references", "capitale-umano.md"), encoding="utf-8").read()
+    sez = ref.split("## Dove leggere il tasso privo di rischio")[1].split("\n## ")[0]
+    # il codice SPF è spezzato: scritto intero, --tabella-test lo scambia per la costante del look-through
+    for pezzo in ("YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y", "SPF.Q.U2.HICP.POINT.L" "T.Q.AVG", "--set R_F=", "BTP€i",
+                  "3,338%", "2,019%", "1,32%", "0,14%", "2,42%", "Verificato: 2026-12"):
+        assert pezzo in sez, pezzo
+    assert "- Dove leggere il tasso privo di rischio\n" in ref.split("## Indice")[1].split("\n## ")[0]
+    tmp = tempfile.mkdtemp()
+    try:
+        out = os.path.join(tmp, "o.json")
+        rc, so, se = _cu("--dati", asset("it-pianificazione-obiettivi", "esempio-capitale-umano.json"), "--json", out, cwd=tmp)
+        assert rc == 0, se[-300:]
+        assert json.load(open(out, encoding="utf-8"))["costanti"]["R_F"] == 0.01
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 # ── O4 protezione ──────────────────────────────────────────────────────────
 FP = asset("it-pianificazione-obiettivi", "fabbisogno-protezione.py")
 

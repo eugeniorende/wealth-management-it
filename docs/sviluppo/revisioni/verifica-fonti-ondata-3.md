@@ -52,3 +52,19 @@ Per i ranghi la serie finisce al 2011 anche a 1 anno. Prendendo per tutti i dipe
 | Volatilità corrispondente | radice della varianza | tra circa 0,10 e 0,20 | calcolo |
 
 **Non riletto.** Che le durate Eurostat della disoccupazione siano durate in corso: le pagine di metodo aperte il 30/12/2026 (glossario e metadati dell'indagine sulle forze di lavoro) non hanno dato il testo cercato. Nella reference è detto come contesto, fuori dal marcatore; nessun numero ne dipende. `durata_anni` non ha una fonte e resta un giudizio.
+
+## Tasso reale privo di rischio (`R_F`)
+
+Letture del **30/12/2026**. I valori coincidono con quelli dell'Appendice A della spec; il default resta 0,01.
+
+| Dato | Fonte e indirizzo | Valore | Natura |
+|---|---|---|---|
+| Spot AAA a 10 anni, ultimo valore (29/12/2026) | BCE, `YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y`: https://data-api.ecb.europa.eu/service/data/YC/B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y?format=csvdata | 3,338% | letto |
+| Spot AAA a 10 anni, inizio della serie | stessa serie | 06/09/2004; 5.705 osservazioni fino al 29/12/2026 | letto; conteggio nostro |
+| Inflazione attesa di lungo periodo, 2026-Q4 | BCE SPF, `SPF.Q.U2.HICP.POINT.LT.Q.AVG`: https://data-api.ecb.europa.eu/service/data/SPF/Q.U2.HICP.POINT.LT.Q.AVG?format=csvdata | 2,019%; orizzonte di 4 o 5 anni di calendario secondo il trimestre | letto |
+| Differenza di oggi | 3,338 − 2,019 | 1,32% | calcolo |
+| Media lunga | per ogni trimestre, media giornaliera dello spot meno la SPF del trimestre; media dei 90 trimestri 2004-Q3 - 2026-Q4 (il primo è incompleto) | 0,14% | calcolo |
+| Media degli ultimi 5 anni | media dei giorni dal 30/12/2021, ciascuno meno la SPF del suo trimestre | 0,35% | calcolo |
+| BTP€i 2% 15/02/2037, rendimento lordo all'asta del 24/09/2026 | Banca d'Italia: https://www.bancaditalia.it/media/comunicati/documenti/2026-02/cs_aste_BTP_20260924.pdf | 2,42%, calcolato su capitale e interessi non rivalutati | letto |
+
+La media lunga dipende da come si aggrega: facendola sui giorni invece che sui trimestri dà 0,12% (calcolo). Lo spot della curva è in capitalizzazione continua (nome della serie); la differenza lo usa com'è, senza convertirlo in tasso annuo.

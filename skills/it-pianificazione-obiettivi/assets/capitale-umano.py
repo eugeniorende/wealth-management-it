@@ -52,6 +52,11 @@ import numpy as np
 from motore_bootstrap import cli, e_un_esempio, errore, numero, euro, pct, scrivi_json
 
 # ── Costanti di scenario (sovrascrivibili con --set) ────────────────────────
+# R_F, tasso reale privo di rischio. Misura: spot a 10 anni della curva BCE dei titoli di Stato AAA dell'area euro
+# (YC, SR_10Y) meno l'inflazione attesa di lungo periodo della Survey of Professional Forecasters (SPF, HICP LT).
+# Letti il 30/12/2026: 3,338% (29/12/2026) − 2,019% (2026-Q4) = 1,32%; media per trimestri dal 2004: 0,14%.
+# Il default resta 1%, tra il livello di oggi e la media lunga: il capitale umano si sconta su decenni.
+# Dove rileggerla: references/capitale-umano.md — Verificato: 2026-12
 R_F = 0.01               # tasso reale privo di rischio
 NU_PENSIONE = 0.0075     # premio per il rischio normativo sulla pensione INPS
 ETA_FINE = 90            # età fino a cui si conta la pensione

@@ -6,6 +6,7 @@ Il portafoglio di chi lavora non è tutta la sua ricchezza: il bene più grande,
 
 - Perché guardare oltre il portafoglio
 - Il modello
+- Dove leggere il tasso privo di rischio
 - Azione o obbligazione: la quota azionaria del capitale umano
 - I profili e come sceglierli
 - Da dove vengono `p_u`, `durata_anni` e `sigma_h`
@@ -44,10 +45,41 @@ PP = Σ_{t=N+1..T} pensione netta / (1 + r_f + ν_pens)^t          T = anni all'
 F  = posizioni + fondo pensione + TFR maturato in azienda + liquidità
 ```
 
-- `r_f` è il tasso reale privo di rischio (default 1%, `--set R_F=...`). Il premio `ν` del profilo sconta illiquidità e rischio specifico del lavoro: Huggett e Kaplan (2016) mostrano che scontare i redditi al solo `r_f` sopravvaluta molto il capitale umano. Ibbotson et al. usano un 4% complessivo, che per un 45enne con 20 anni di stipendio vale circa il 25% di sconto.
+- `r_f` è il tasso reale privo di rischio (default 1%, `--set R_F=...`; vedi «Dove leggere il tasso privo di rischio»). Il premio `ν` del profilo sconta illiquidità e rischio specifico del lavoro: Huggett e Kaplan (2016) mostrano che scontare i redditi al solo `r_f` sopravvaluta molto il capitale umano. Ibbotson et al. usano un 4% complessivo, che per un 45enne con 20 anni di stipendio vale circa il 25% di sconto.
 - `p_u × durata` è la frazione d'anno attesa senza lavoro; la NASpI ne copre una parte (vedi sotto).
 - La pensione INPS è un blocco a sé, valutato con un piccolo premio per il rischio normativo (`NU_PENSIONE`, default 0,75%). Il montante contributivo si rivaluta con il PIL nominale, quindi la pensione non è del tutto slegata dall'economia, ma qui si tratta come una rendita indicizzata, cioè un'obbligazione.
 - Con due redditi il modello è lo stesso per ciascuna persona e il nucleo somma: `W = F + HC_1 + HC_2 + PP_1 + PP_2`, con un solo patrimonio finanziario `F` (portafoglio, liquidità e, di ciascuna persona, fondo pensione e TFR maturato). Vedi «Due redditi: il nucleo».
+
+## Dove leggere il tasso privo di rischio
+
+La misura usata per `r_f` è il rendimento nominale dei titoli di Stato AAA dell'area euro a 10 anni meno l'inflazione attesa nel lungo periodo. Le due serie sono della BCE, gratuite e scaricabili in CSV senza registrazione:
+
+| Serie | Codice | Indirizzo |
+|---|---|---|
+| Curva dei rendimenti AAA, spot a 10 anni (giornaliera, dal 06/09/2004) | `YC.B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y` | https://data-api.ecb.europa.eu/service/data/YC/B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y?format=csvdata |
+| Survey of Professional Forecasters, inflazione HICP di lungo periodo, media delle previsioni (trimestrale) | `SPF.Q.U2.HICP.POINT.LT.Q.AVG` | https://data-api.ecb.europa.eu/service/data/SPF/Q.U2.HICP.POINT.LT.Q.AVG?format=csvdata |
+
+Formula: `r_f reale = spot a 10 anni (colonna OBS_VALUE) − inflazione attesa`. Per la media lunga si fa, in ogni trimestre, la media dello spot meno il valore della Survey di quel trimestre, poi la media dei trimestri.
+
+| Lettura del 30/12/2026 | Valore |
+|---|---|
+| Spot a 10 anni al 29/12/2026 | 3,338% |
+| Inflazione attesa, 2026-Q4 | 2,019% |
+| Differenza (calcolo) | 1,32% |
+| Media dal 2004-Q3 al 2026-Q4 (calcolo) | 0,14% |
+
+Il default è 1%: sta tra il livello di oggi e la media lunga, e il capitale umano si sconta su decenni.
+
+**Confronto con i titoli indicizzati.** All'asta del 24/09/2026 il BTP€i 2% con scadenza 15/02/2037 è uscito al 2,42% reale lordo (Banca d'Italia, https://www.bancaditalia.it/media/comunicati/documenti/2026-02/cs_aste_BTP_20260924.pdf). È più alto della misura, e le due date sono diverse: il BTP€i contiene il rischio dell'emittente, che un tasso privo di rischio non deve avere. Per questo è un confronto, non la misura.
+
+**Un valore proprio** si passa con `--set R_F=0.013` (frazione, non percento).
+
+Due limiti:
+
+- l'attesa di lungo periodo della Survey guarda a 4-5 anni, non a 10 come lo spot;
+- la diagnosi 5 sposta `r_f` di ±1 punto, cioè da 0% a 2% con il default: l'intervallo contiene sia il livello di oggi sia la media lunga.
+
+*(Verificato: 2026-12, BCE curva dei rendimenti e Survey of Professional Forecasters, Banca d'Italia asta del 24/09/2026; differenza e media sono calcoli nostri.)*
 
 ## Azione o obbligazione: la quota azionaria del capitale umano
 
