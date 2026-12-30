@@ -1,0 +1,54 @@
+# Ondata 3 — verifica alle fonti primarie
+
+Rilettura dei dati della spec `docs/sviluppo/specs/2026-12-30-ondata-3-calibrazione-design.md` (§6 e Appendice A) prima di scrivere i marcatori «Verificato: 2026-12». I file scaricati non entrano nel repository.
+
+- **letto**: il valore è scritto nella fonte indicata, aperta all'indirizzo riportato.
+- **calcolo**: lo abbiamo ricavato noi dai valori letti; la formula è nella riga.
+
+## Profili del capitale umano (`p_u`, `durata_anni`, `sigma_h`)
+
+Letture del **30/12/2026**. Nessun valore arrotondato cambia rispetto alla spec.
+
+### ISTAT, transizioni a 12 mesi
+
+«La componente longitudinale della rilevazione sulle forze di lavoro», pagina https://www.istat.it/comunicato-stampa/la-componente-longitudinale-della-rilevazione-sulle-forze-di-lavoro-2/ ; tavole: https://www.istat.it/wp-content/uploads/2026/10/Tavole_statistica_report_2023_2025_def_diffusione.xlsx , foglio «Prospetto 5a», blocchi «Totale 15-64 anni» 2023-24 e 2024-25.
+
+| Dato | Valore | Natura |
+|---|---|---|
+| Tempo indeterminato, verso disoccupato | 0,73% e 0,43% | letto |
+| Tempo indeterminato, verso non occupato | 3,91% e 2,17% | letto |
+| A termine, verso disoccupato | 4,76% e 3,00% | letto |
+| A termine, verso non occupato | 16,23% e 10,71% | letto |
+| Autonomi, verso disoccupato e verso non occupato | 0,56% e 0,40%; 3,75% e 2,06% | letto |
+| Tempo indeterminato: medie dei due bienni e punto medio | 0,58% e 3,04%; (0,58 + 3,04) / 2 = 1,81% → 0,02 | calcolo |
+| A termine: medie dei due bienni e punto medio | 3,88% e 13,47%; (3,88 + 13,47) / 2 = 8,68% → 0,09 | calcolo |
+
+La spec riporta gli stessi valori a un decimale, quindi le sue medie (0,55%, 3,05%, 3,9%, 13,45%) differiscono di qualche centesimo da queste. I risultati arrotondati sono gli stessi.
+
+### GRID Italia, variazioni residue dei redditi
+
+Dati: https://data.grid-database.org/#/select_data (CSV; Italy, tutti i generi, 25-55 anni; `p10_` e `p90_` di `resid_d1yr` e `resid_d5yr`), serie temporale e «Statistics by skill» per `perm_rank` da 45 a 55 (cinque celle, media semplice). Popolazione: «Country Notes», https://www.grid-database.org/wp-content/uploads/2026/08/GRID_Country_Notes.pdf , p. 19; definizioni: «Codebook», https://www.grid-database.org/wp-content/uploads/2026/09/GRID_Codebook.pdf .
+
+| Dato | Valore | Natura |
+|---|---|---|
+| Popolazione | campione del 6,6% degli archivi INPS, 1985-2016; esclusi impiego pubblico e autonomi; almeno 4 settimane lavorate nell'anno; retribuzione soggetta a contributi | letto |
+| Anno della variazione | è quello di partenza (da `t` a `t+1` o a `t+5`): l'ultimo è il 2015 a 1 anno e il 2011 a 5 anni | letto |
+| P90 − P10, tutti: 1 anno (2015), 5 anni (2011) | 0,7069; 1,1015 | calcolo (differenza dei due percentili letti) |
+| P90 − P10, ranghi 45-55: 1 anno (2011), 5 anni (2011) | 0,3181; 0,6528 | calcolo (media delle cinque differenze) |
+| P90 − P10, medie di 10 anni, tutti: 1 anno (2006-2015), 5 anni (2002-2011) | 0,6915; 1,1125 | calcolo |
+| P90 − P10, medie di 10 anni, ranghi 45-55 (2002-2011) | 0,2966; 0,7000 | calcolo |
+| `sigma_perm = √((s5² − s1²) / 4)`, `s = (P90 − P10) / 2,563`, tutti | 0,165 (ultimo anno); 0,170 (medie di 10 anni) → 0,15 | calcolo |
+| `sigma_perm`, ranghi 45-55 | 0,111 (ultimo anno); 0,124 (medie di 10 anni) → 0,10 | calcolo |
+| Quota permanente `sigma_perm² / s1²`, tutti | 0,36 (ultimo anno); 0,40 (medie di 10 anni) | calcolo |
+
+Per i ranghi la serie finisce al 2011 anche a 1 anno. Prendendo per tutti i dipendenti gli stessi anni 2002-2011 a 1 e a 5 anni, `sigma_perm` è 0,173: l'arrotondamento per difetto non cambia.
+
+### Contesto e confronto
+
+| Dato | Fonte e indirizzo | Valore | Natura |
+|---|---|---|---|
+| Giornate di NASpI per beneficiario | INPS, XXV Rapporto annuale, p. 130: https://www.inps.it/content/dam/inps-site/pdf/dati-analisi-bilanci/rapporti-annuali/xxv-rapporto-annuale/Rapporto_annuale_XXV_2026.pdf | 130 (2023), 128 (2024), 128 (2025) | letto |
+| Varianza degli shock permanenti | Jappelli e Pistaferri, CSEF WP 229 (2009), fig. 19, p. 43: https://www.csef.it/WP/wp229.pdf | tra circa 0,01 e 0,04 (1991-2004); reddito disponibile delle famiglie al netto dei redditi da attività finanziarie | letto dal grafico, quindi approssimato |
+| Volatilità corrispondente | radice della varianza | tra circa 0,10 e 0,20 | calcolo |
+
+**Non riletto.** Che le durate Eurostat della disoccupazione siano durate in corso: le pagine di metodo aperte il 30/12/2026 (glossario e metadati dell'indagine sulle forze di lavoro) non hanno dato il testo cercato. Nella reference è detto come contesto, fuori dal marcatore; nessun numero ne dipende. `durata_anni` non ha una fonte e resta un giudizio.

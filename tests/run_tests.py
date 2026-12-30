@@ -5915,6 +5915,102 @@ def t_o4_lente_campi():
     assert rc == 0 and json.loads(stdout) == d and not os.path.exists(os.path.join(tmp, "-")), (stdout[:200], stderr[-300:])
     assert "chiavi non riconosciute" in stderr and "refuso" in stderr, stderr[-300:]
 
+
+# ── O3 calibrazione ─────────────────────────────────────────────────────────
+@test("O3 profili: valori chiusi di p_u e sigma_h, fonte e natura per ogni parametro")
+def t_o3_profili():
+    p = carica_modulo(asset(*CU)).carica_profili(asset("it-pianificazione-obiettivi", "profili-capitale-umano.csv"))
+    attesi = {"pubblico": (0.005, 0.05), "privato_stabile": (0.02, 0.10), "privato_ciclico": (0.05, 0.15),
+              "finanza": (0.04, 0.15), "autonomo": (0.0, 0.20), "imprenditore": (0.0, 0.25)}
+    assert {k: (r["p_u"], r["sigma_h"]) for k, r in p.items()} == attesi, p
+    dipendenti = ("pubblico", "privato_stabile", "privato_ciclico", "finanza")
+    nature = {}
+    for nome, r in p.items():
+        assert r["durata_anni"] == (0.5 if nome in dipendenti else 0), (nome, r["durata_anni"])
+        assert r["fonte"].strip(), nome
+        n = nature[nome] = dict(voce.strip().split(":", 1) for voce in r["natura"].split(";"))
+        assert {"s", "nu", "rho", "sigma_h", "p_u", "durata"} <= set(n) and all(v.strip() for v in n.values()), (nome, n)
+        assert all("da verificare" not in v for k, v in n.items() if k != "naspi"), (nome, n)
+        # la natura di ogni voce comincia con una di quelle spiegate nell'intestazione del CSV
+        assert all(v.startswith(("letteratura", "giudizio", "calcolo su dati", "da verificare", "non applicabile"))
+                   for v in n.values()), (nome, n)
+        # un calcolo nostro non si presenta mai come fonte primaria, e dice da quale ente vengono i dati
+        assert "fonte primaria" not in r["natura"], nome
+        assert all(re.search(r"ISTAT|GRID", v) for v in n.values() if v.startswith("calcolo su dati")), (nome, n)
+    stabile = nature["privato_stabile"]
+    assert stabile["p_u"].startswith("calcolo su dati ISTAT") and stabile["sigma_h"].startswith("calcolo su dati GRID"), stabile
+    assert "ISTAT" in p["privato_stabile"]["fonte"] and "GRID" in p["privato_stabile"]["fonte"]
+    assert nature["privato_ciclico"]["sigma_h"].startswith("calcolo su dati GRID"), nature["privato_ciclico"]
+    assert all(nature[k]["p_u"].startswith("giudizio") for k in ("pubblico", "privato_ciclico", "finanza"))
+    assert all(nature[k]["sigma_h"].startswith("giudizio") for k in ("pubblico", "finanza", "autonomo", "imprenditore"))
+    assert all("durata:giudizio" in p[k]["natura"] for k in dipendenti)
+
+
+@test("O3 profili: il CSV ha il marcatore ed è tra i file obbligati")
+def t_o3_profili_freshness():
+    rel = "it-pianificazione-obiettivi/assets/profili-capitale-umano.csv"
+    assert rel in OBBLIGATI_FRESHNESS
+    assert any(r == rel and (a, m) == (2026, 12) for r, a, m in marcatori_freshness())
+
+
+@test("O3 lente: privato_stabile senza override, frazione lavorata 0,996; l'override vince sul profilo")
+def t_o3_lente_stabile():
+    dati = {"persona": {"profilo": "privato_stabile", "eta": 40, "eta_pensione": 60, "netto_annuo": 30000, "tfr_annuo": 0,
+                        "contributo_datore_fp": 0, "crescita_reale": 0, "quota_reddito_azioni_datore": 0},
+            "pensione": {"netta_annua": 12000, "eta_fine": 85},
+            "posizioni": [{"asset_class": "azionario", "valore": 50000}], "liquidita": 10000,
+            "fondo_pensione": {"valore": 0, "quota_azionaria": 0}, "tfr_maturato_azienda": 0, "risparmio_annuo": 5000}
+    tmp = tempfile.mkdtemp()
+    try:
+        def lente(override=None):
+            d = json.loads(json.dumps(dati))
+            if override:
+                d["persona"]["override"] = override
+            out = os.path.join(tmp, "o.json")
+            rc, so, se = _cu("--dati", _scrivi_json(os.path.join(tmp, "d.json"), d), "--json", out, cwd=tmp)
+            assert rc == 0, se[-300:]
+            j = json.load(open(out, encoding="utf-8"))
+            return j, {r["eta"]: (r["p10"], r["p50"], r["p90"]) for r in j["proiezione"]}
+        # rendita di 20 anni a 1% + 2% = 3% senza crescita: 30.000 × f × (1 − 1,03^−20) / 0,03
+        rendita = 30000 * (1 - 1.03 ** -20) / 0.03
+        j, fascia = lente()
+        assert j["profilo_usato"]["p_u"] == 0.02 and j["profilo_usato"]["sigma_h"] == 0.10, j["profilo_usato"]
+        assert abs(j["bilancio"]["HC"] - rendita * 0.996) < 0.01 and abs(j["bilancio"]["HC"] - 444538.94) < 0.01, j["bilancio"]["HC"]
+        # con i valori di prima in override il risultato è quello del commit 5fa14e4 sullo stesso input
+        v, vecchia = lente({"p_u": 0.03, "sigma_h": 0.05})
+        assert abs(v["bilancio"]["HC"] - rendita * 0.994) < 0.01 and abs(v["bilancio"]["HC"] - 443646.30) < 0.01, v["bilancio"]["HC"]
+        assert abs(v["bilancio"]["W"] - 674206.88) < 0.01 and abs(v["esposizione_totale"] - 0.172865) < 1e-6, v["bilancio"]
+        for eta, attesa in {50: (0.202509, 0.257200, 0.327225), 60: (0.288021, 0.412676, 0.545072),
+                            65: (0.324540, 0.480046, 0.623790)}.items():
+            assert all(abs(x - y) < 1e-6 for x, y in zip(vecchia[eta], attesa)), (eta, vecchia[eta])
+            assert max(abs(x - y) for x, y in zip(fascia[eta], attesa)) > 1e-4, (eta, fascia[eta])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test("O3 lente: i due esempi tengono bilancio ed esposizione, i percentili della fascia sono quelli dei profili nuovi")
+def t_o3_lente_esempi():
+    tmp = tempfile.mkdtemp()
+    try:
+        for file, bilancio, esposizione, fasce in (
+            ("esempio-capitale-umano.json", {"HC": 705036.01, "PP": 194248.56, "F": 113000}, 0.277107,
+             {50: (0.27702, 0.365263), 67: (0.291488, 0.503615), 72: (0.327898, 0.540677)}),
+            ("esempio-capitale-umano-nucleo.json", {"HC": 1361037.28, "PP": 387506.55, "F": 119000}, 0.168730,
+             {50: (0.181839, 0.277953), 67: (0.239102, 0.44946), 72: (0.274716, 0.496556)}),
+        ):
+            out = os.path.join(tmp, "o.json")
+            rc, so, se = _cu("--dati", asset("it-pianificazione-obiettivi", file), "--json", out, cwd=tmp)
+            assert rc == 0, se[-300:]
+            j = json.load(open(out, encoding="utf-8"))
+            assert all(abs(j["bilancio"][k] - v) < 0.01 for k, v in bilancio.items()), (file, j["bilancio"])
+            assert abs(j["esposizione_totale"] - esposizione) < 1e-6, (file, j["esposizione_totale"])
+            righe = {r["eta"]: (r["p10"], r["p90"]) for r in j["proiezione"]}
+            for eta, attesa in fasce.items():
+                assert all(abs(x - y) < 1e-6 for x, y in zip(righe[eta], attesa)), (file, eta, righe[eta])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 # ── O4 protezione ──────────────────────────────────────────────────────────
 FP = asset("it-pianificazione-obiettivi", "fabbisogno-protezione.py")
 
@@ -11028,6 +11124,7 @@ OBBLIGATI_FRESHNESS = (
     "it-pianificazione-obiettivi/references/asset-location.md",
     "it-pianificazione-obiettivi/references/capitale-umano.md",
     "it-pianificazione-obiettivi/assets/capitale-umano.py",
+    "it-pianificazione-obiettivi/assets/profili-capitale-umano.csv",
     "it-pianificazione-obiettivi/assets/fabbisogno-protezione.py",
     "it-rebalance/SKILL.md",
     "it-revisione/assets/genera-ips.py",
@@ -11035,11 +11132,11 @@ OBBLIGATI_FRESHNESS = (
 
 
 def marcatori_freshness():
-    """[(file relativo a skills/, anno, mese)] per ogni «Verificato: AAAA-MM» nei .py e .md."""
+    """[(file relativo a skills/, anno, mese)] per ogni «Verificato: AAAA-MM» nei .py, .md e .csv."""
     trovati = []
     for base, _, files in os.walk(SKILLS):
         for f in sorted(files):
-            if f.endswith((".py", ".md")):
+            if f.endswith((".py", ".md", ".csv")):
                 rel = os.path.relpath(os.path.join(base, f), SKILLS).replace(os.sep, "/")
                 testo = open(os.path.join(base, f), encoding="utf-8", errors="replace").read()
                 for m in re.finditer(r"Verificato: (\d{4})-(\d{2})", testo):

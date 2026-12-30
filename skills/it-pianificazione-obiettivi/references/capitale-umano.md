@@ -8,6 +8,7 @@ Il portafoglio di chi lavora non è tutta la sua ricchezza: il bene più grande,
 - Il modello
 - Azione o obbligazione: la quota azionaria del capitale umano
 - I profili e come sceglierli
+- Da dove vengono `p_u`, `durata_anni` e `sigma_h`
 - La NASpI nel modello
 - Le cinque diagnosi
 - Esempio svolto
@@ -62,7 +63,7 @@ Ibbotson et al. derivano la quota dal beta del reddito sulla borsa, β = ρ·σ_
 
 ## I profili e come sceglierli
 
-I sei profili stanno in `assets/profili-capitale-umano.csv`, con la fonte di ogni riga e la natura di ogni valore (letteratura, giudizio, da verificare). Si sceglie quello più vicino e si correggono i singoli valori con `persona.override`.
+I sei profili stanno in `assets/profili-capitale-umano.csv`, con la fonte di ogni riga e la natura di ogni valore: letteratura, calcolo su dati (nostro, su dati dell'ente indicato), giudizio, da verificare. Si sceglie quello più vicino e si correggono i singoli valori con `persona.override`.
 
 | Profilo | Quota azionaria | ν | Per chi |
 |---|---|---|---|
@@ -73,10 +74,67 @@ I sei profili stanno in `assets/profili-capitale-umano.csv`, con la fonte di ogn
 | `autonomo` | 30% | 4% | Professionisti e forfettari: niente NASpI, reddito più volatile (Heaton e Lucas 2000) |
 | `imprenditore` | 60% | 5% | Chi possiede l'azienda in cui lavora |
 
-- **Precari e contratti a termine**: `privato_ciclico` con una probabilità di perdere il lavoro più alta, indicativamente `"override": {"p_u": 0.12}` (tra 0,10 e 0,15).
+- **Precari e contratti a termine**: `privato_ciclico` con una probabilità di perdere il lavoro più alta, indicativamente `"override": {"p_u": 0.09}` (tra 0,04 e 0,13: le due colonne della riga «a termine» di ISTAT, vedi sotto).
 - **Stock option, RSU, piani di azionariato**: `quota_reddito_azioni_datore`, la parte della retribuzione pagata in azioni del datore. Conta tutta come azione: è la concentrazione più rischiosa, perché lavoro e risparmio dipendono dalla stessa impresa.
 - **Settore**: `persona.settore` con il nome GICS inglese (per esempio `Information Technology`), lo stesso dei file delle posizioni degli ETF. Serve alla diagnosi 4.
-- I valori di `p_u` e `ν` sono calibrazioni di giudizio da verificare (fonti candidate in ROADMAP, tema T16): la diagnosi 5 mostra quanto pesano.
+- `p_u` di `privato_stabile` e `sigma_h` di `privato_stabile` e `privato_ciclico` sono calcoli su dati ISTAT e GRID. Gli altri `p_u` e `sigma_h` dei dipendenti sono giudizi scelti rispetto a quei dati; `durata_anni`, `ν` e i `sigma_h` di autonomi e imprenditori sono giudizi. La diagnosi 5 mostra quanto pesano `p_u` e `ν`, la fascia della proiezione dipende da `sigma_h`.
+
+## Da dove vengono `p_u`, `durata_anni` e `sigma_h`
+
+Nessuna fonte aperta copre tutti e sei i profili: dove una fonte c'è il valore è un **calcolo nostro** sui suoi dati, altrove è un giudizio e il CSV lo dice.
+
+| Profilo | `p_u` | Natura | `sigma_h` | Natura |
+|---|---|---|---|---|
+| `pubblico` | 0,005 | giudizio: estremo basso della riga «tempo indeterminato» (0,4-0,7% verso disoccupato) | 0,05 | giudizio: metà di `privato_stabile`; GRID non copre i pubblici |
+| `privato_stabile` | 0,02 | calcolo su dati ISTAT, riga «tempo indeterminato» (comprende anche i pubblici) | 0,10 | calcolo su dati GRID, fascia centrale di reddito |
+| `privato_ciclico` | 0,05 | giudizio: tra «tempo indeterminato» (0,02) e «a termine» (0,09) | 0,15 | calcolo su dati GRID, tutti i dipendenti privati |
+| `finanza` | 0,04 | giudizio: come sopra | 0,15 | giudizio: come `privato_ciclico` |
+| `autonomo` | 0 | non applicabile: non c'è un posto da perdere né NASpI, il rischio sta in `sigma_h` | 0,20 | giudizio: sopra tutti i dipendenti; GRID non copre gli autonomi |
+| `imprenditore` | 0 | non applicabile, come sopra | 0,25 | giudizio |
+
+### `p_u`: la probabilità di perdere il lavoro
+
+**Fonte.** ISTAT, «La componente longitudinale della rilevazione sulle forze di lavoro» (ottobre 2026): https://www.istat.it/comunicato-stampa/la-componente-longitudinale-della-rilevazione-sulle-forze-di-lavoro-2/ . Dalle tavole in Excel, foglio «Prospetto 5a», blocco «Totale 15-64 anni»: dove sono dopo 12 mesi gli occupati dell'anno prima, per tipo di contratto.
+
+| Riga | Verso disoccupato, 2023-24 e 2024-25 | Verso non occupato, 2023-24 e 2024-25 | Medie | Punto medio | `p_u` |
+|---|---|---|---|---|---|
+| Dipendente a tempo indeterminato | 0,73% e 0,43% | 3,91% e 2,17% | 0,58% e 3,04% | 1,81% | 0,02 |
+| Dipendente a termine | 4,76% e 3,00% | 16,23% e 10,71% | 3,88% e 13,47% | 8,68% | 0,09 |
+
+**Formula.** Le due colonne sono una forchetta: «verso disoccupato» sottostima (chi perde il lavoro e lo ritrova entro l'anno non si vede), «verso non occupato» sovrastima (conta pensionamenti e uscite volontarie). `p_u` è il punto medio delle due, ciascuna mediata sui due bienni, arrotondato al punto percentuale. Per gli autonomi la stessa tavola dà 0,56% e 0,40% verso disoccupato, 3,75% e 2,06% verso non occupato: è la chiusura dell'attività, non un licenziamento, e la lente non la usa.
+
+### `durata_anni`: resta un giudizio
+
+Il modello chiede quanto dura in media, dall'inizio alla fine, la disoccupazione di chi perde un lavoro. Nessuna fonte pubblica letta lo dà, quindi 0,5 anni è un giudizio. Due dati di contesto, e perché non bastano:
+
+- le durate della disoccupazione di Eurostat sono durate **in corso** al momento dell'intervista: contano di più gli episodi lunghi e non dicono quando finiranno (nota di metodo non riletta sulla fonte, fuori dal marcatore qui sotto);
+- le giornate di NASpI per beneficiario sono 128 nel 2025 (INPS, XXV Rapporto annuale, tabella sulla NASpI a p. 130: https://www.inps.it/content/dam/inps-site/pdf/dati-analisi-bilanci/rapporti-annuali/xxv-rapporto-annuale/Rapporto_annuale_XXV_2026.pdf): sono giornate pagate **nell'anno**, troncate dal calendario e dalla durata massima di legge.
+
+### `sigma_h`: la volatilità del reddito
+
+**Fonte.** Global Repository of Income Dynamics (GRID), Italia: dipendenti privati di 25-55 anni con almeno 4 settimane di lavoro nell'anno, da un campione degli archivi INPS, retribuzioni lorde 1985-2016. I dipendenti pubblici e gli autonomi non ci sono (GRID, «Country Notes»). Si scarica da https://data.grid-database.org/#/select_data in CSV:
+
+- «Time Series Statistics», Italy, tutti i generi, età 25-55, 10° e 90° percentile di «Residual 1-year log changes» e «Residual 5-year log changes» (colonne `p10_`, `p90_` di `resid_d1yr` e `resid_d5yr`);
+- «Statistics by skill», stessi filtri e tutti gli anni: le stesse colonne per rango di reddito permanente (`perm_rank`), di cui si prende la media dei ranghi da 45 a 55.
+
+**Formula.** `sigma_h` serve alla fascia P10-P90, quindi si ricava dai percentili. A 1 e a 5 anni `s = (P90 − P10) / 2,563` (2,563 è la distanza tra i due percentili in una normale di varianza 1). Se il reddito è una passeggiata casuale più una parte che rientra, la parte che rientra pesa uguale nelle due varianze e la differenza sono quattro anni di shock permanenti: `sigma_perm = √((s5² − s1²) / 4)`.
+
+| Popolazione | P90 − P10 a 1 anno | P90 − P10 a 5 anni | `sigma_perm`, ultimo anno | `sigma_perm`, medie di 10 anni | `sigma_h` |
+|---|---|---|---|---|---|
+| Tutti i dipendenti privati | 0,707 (2015) | 1,102 (2011) | 0,165 | 0,170 | 0,15 |
+| Ranghi 45-55 | 0,318 (2011) | 0,653 (2011) | 0,111 | 0,124 | 0,10 |
+
+L'anno è quello di partenza della variazione. Le medie di 10 anni si fanno sulle distanze P90 − P10, prima della formula: 2002-2011 (per la variazione a 1 anno di tutti i dipendenti 2006-2015).
+
+**Perché l'estremo basso.** Sono stime per eccesso, per tre ragioni:
+
+1. il reddito annuo comprende gli anni lavorati solo in parte, e la perdita del lavoro nel modello sta già in `p_u`;
+2. la parte che rientra non è indipendente da un anno all'altro: ci mette più di un anno, e la formula ne conta un pezzo come permanente;
+3. il divisore 2,563 presume una distribuzione normale, mentre le variazioni dei redditi hanno code pesanti.
+
+Per questo il profilo prende il valore più basso della riga, arrotondato per difetto a passi di 0,05. Un confronto indipendente: Jappelli e Pistaferri (CSEF WP 229, 2009, fig. 19) stimano sulle famiglie italiane dell'indagine della Banca d'Italia una varianza degli shock permanenti tra circa 0,01 e 0,04 (letta dal grafico), cioè una volatilità tra 0,10 e 0,20; è il reddito disponibile della famiglia, non la retribuzione di una persona.
+
+*(Verificato: 2026-12, ISTAT Prospetto 5A, GRID Italia, INPS XXV Rapporto annuale e CSEF WP 229; i calcoli sono nostri.)*
 
 ## La NASpI nel modello
 
@@ -108,7 +166,7 @@ Il file `assets/esempio-capitale-umano.json`: sviluppatore di 35 anni, dipendent
 - Capitale umano: €705.036, di cui €211.511 azionari (30%). Capitale pensionistico: €194.249. Patrimonio finanziario: €113.000. Ricchezza totale: €1.012.285.
 - Esposizione azionaria: **61,1%** sul patrimonio finanziario, **27,7%** sulla ricchezza totale.
 - Equivalenza: per un'esposizione totale del 25% il portafoglio dovrebbe stare al 36,2% in azioni; per il 50% non basterebbe nemmeno il 100% di azioni.
-- Proiezione: con la stessa allocazione l'esposizione totale sale al 39,2% a 67 anni (40,8% la mediana del Monte Carlo); con risparmio, TFR e fondo pensione il patrimonio finanziario supera il capitale umano a 54 anni.
+- Proiezione: con la stessa allocazione l'esposizione totale sale al 39,2% a 67 anni (41,1% la mediana del Monte Carlo); con risparmio, TFR e fondo pensione il patrimonio finanziario supera il capitale umano a 54 anni.
 - Sensibilità: domina la quota azionaria del capitale umano (±7 punti di esposizione), poi il tasso privo di rischio.
 
 ## Due redditi: il nucleo
@@ -153,7 +211,9 @@ Ogni persona ha il suo profilo, quindi la sua quota azionaria `s_i`, il suo prem
 
 Servono almeno 8 variazioni tra anni validi consecutivi; sotto, il report dice «non stimabile» e non dà indicazioni. Quando la variazione annua più ampia supera il 50%, il report la segnala: se non è un cambiamento vero del reddito (una riga doppia, degli arretrati), l'indicazione ne è gonfiata.
 
-**L'ipotesi del 20%.** Le variazioni annue contengono una parte che resta (un aumento, un cambio di ruolo) e una che rientra (premi, straordinari). Il modello accumula ogni anno lo shock di `sigma_h`, quindi gli serve la sola parte che resta. Dall'estratto di una persona questa parte non si ricava in modo affidabile: con trent'anni di dati la stima è indistinguibile da zero. Lo script prende allora dall'estratto la scala delle variazioni e dalla letteratura la quota che resta: la volatilità osservata moltiplicata per la radice di 0,20. Il 20% è la quota permanente della varianza misurata da Carroll e Samwick (1997) sul campione intero. È una media sulle famiglie, non la misura della persona: l'intervallo P10-P90 dice solo l'errore di campionamento dell'osservata, non l'incertezza su questa ipotesi.
+**L'ipotesi del 20%.** Le variazioni annue contengono una parte che resta (un aumento, un cambio di ruolo) e una che rientra (premi, straordinari). Il modello accumula ogni anno lo shock di `sigma_h`, quindi gli serve la sola parte che resta. Dall'estratto di una persona questa parte non si ricava in modo affidabile: con trent'anni di dati la stima è indistinguibile da zero. Lo script prende allora dall'estratto la scala delle variazioni e dalla letteratura la quota che resta: la volatilità osservata moltiplicata per la radice di 0,20. Il 20% è la quota permanente della varianza misurata da Carroll e Samwick (1997) sul campione intero. È una media sulle famiglie, non la misura della persona: l'intervallo P10-P90 dice solo l'errore di campionamento dell'osservata, non l'incertezza su questa ipotesi. I dati GRID, con la formula di «Da dove vengono `p_u`, `durata_anni` e `sigma_h`», darebbero una quota più alta, 0,36-0,40 su tutti i dipendenti privati (`sigma_perm²` diviso `s1²`): è una stima per eccesso per le stesse tre ragioni, e il 20% resta.
+
+**Perché spesso è più bassa del profilo.** L'estratto di una persona con una carriera continua non contiene i cambi di lavoro e le uscite che i dati di popolazione contengono, gli anni parziali e quelli di disoccupazione escono dalla stima, e la quota permanente è il 20% invece del 36-40%. Un'indicazione sotto il profilo non è quindi un errore, ma descrive una carriera andata bene finora: chi si aspetta cambi tenga il valore del profilo.
 
 **Come usarla.** La lente non la legge da sola. Chi vuole usarla scrive il valore nella persona, `persona.override.sigma_h` (o `persone[i].override.sigma_h`); lo script la stampa tra i «parametri pronti» solo quando è stimabile. Muove solo la fascia P10-P90 della proiezione: bilancio, esposizione, sovrapposizione e sensibilità non leggono `sigma_h`.
 
@@ -196,6 +256,8 @@ L'ultimo comando è il nucleo di due redditi (`assets/esempio-capitale-umano-nuc
 - «Il reddito si ferma» lascia ferma la pensione di chi si ferma e non conta la NASpI.
 - Morte e invalidità non sono in questa lente, e nemmeno la pensione ai superstiti: le stima `assets/fabbisogno-protezione.py` sui flussi del suo JSON (`fabbisogno-protezione.md`).
 - Nel cruscotto l'asse è l'età della persona 1 e la sovrapposizione mostra un solo settore, quello più sovrappesato; il report dello script li ha tutti.
+- `p_u` e `sigma_h` vengono da medie di popolazione, e solo per alcuni profili: gli scarti tra pubblico, settori, autonomi e imprenditori sono giudizi, `durata_anni` pure. I dati GRID italiani si fermano al 2016.
+- La quota permanente del 20% di `importa-previdenza.py` è più bassa di quella che si ricava da GRID (0,36-0,40, per eccesso): l'indicazione personale può essere bassa, ed è spesso sotto il profilo.
 - La volatilità indicata dall'estratto INPS prende dalla persona la scala delle variazioni e dalla letteratura la parte che resta: non è una misura personale della parte permanente e descrive il passato.
 - Nessuna fiscalità esplicita su TFR e rendimenti: costi e imposte sono nei rendimenti reali netti, come nel resto della skill. Il TFR in azienda rende il rendimento obbligazionario reale, un'approssimazione della rivalutazione di legge (1,5% più il 75% dell'inflazione).
 
@@ -222,4 +284,7 @@ Verificata il 25/10/2026 (testo letto per Merton 1971 e Ibbotson et al. 2007; pe
 - Gomes (2020), «Portfolio Choice Over the Life Cycle: A Survey», *Annual Review of Financial Economics* 12:277-304.
 - Duarte, Fonseca, Goodman e Parker (2021), «Simple Allocation Rules and Optimal Portfolio Choice Over the Lifecycle», NBER WP 29559: https://www.nber.org/papers/w29559
 - Carroll e Samwick (1997), «The Nature of Precautionary Wealth», *Journal of Monetary Economics* 40(1):41-71 (tabella 1, campione intero: la quota permanente della varianza delle variazioni annue del reddito).
+- Jappelli e Pistaferri (2009), «Does Consumption Inequality Track Income Inequality in Italy?», CSEF Working Paper 229: https://www.csef.it/WP/wp229.pdf (letto il 30/12/2026).
+- Hoffmann, Malacrino e Pistaferri (2022), «Labor Reforms and Earnings Dynamics: The Italian Case»: la ricerca italiana di GRID, https://www.grid-database.org/research-paper/ita-2022 (scheda, non il testo).
+- Global Repository of Income Dynamics, dati e «Country Notes»: https://www.grid-database.org/documentation (letto il 30/12/2026).
 - Catherine (2022), «Countercyclical Labor Income Risk and Portfolio Choices over the Life Cycle», *Review of Financial Studies*.
