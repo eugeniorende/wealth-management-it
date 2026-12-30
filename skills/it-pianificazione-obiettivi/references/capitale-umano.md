@@ -245,7 +245,7 @@ Servono almeno 8 variazioni tra anni validi consecutivi; sotto, il report dice �
 
 **L'ipotesi del 20%.** Le variazioni annue contengono una parte che resta (un aumento, un cambio di ruolo) e una che rientra (premi, straordinari). Il modello accumula ogni anno lo shock di `sigma_h`, quindi gli serve la sola parte che resta. Dall'estratto di una persona questa parte non si ricava in modo affidabile: con trent'anni di dati la stima è indistinguibile da zero. Lo script prende allora dall'estratto la scala delle variazioni e dalla letteratura la quota che resta: la volatilità osservata moltiplicata per la radice di 0,20. Il 20% è la quota permanente della varianza misurata da Carroll e Samwick (1997) sul campione intero. È una media sulle famiglie, non la misura della persona: l'intervallo P10-P90 dice solo l'errore di campionamento dell'osservata, non l'incertezza su questa ipotesi. I dati GRID, con la formula di «Da dove vengono `p_u`, `durata_anni` e `sigma_h`», darebbero una quota più alta, 0,36-0,40 su tutti i dipendenti privati (`sigma_perm²` diviso `s1²`): è una stima per eccesso per le stesse tre ragioni, e il 20% resta.
 
-**Perché spesso è più bassa del profilo.** L'estratto di una persona con una carriera continua non contiene i cambi di lavoro e le uscite che i dati di popolazione contengono, gli anni parziali e quelli di disoccupazione escono dalla stima, e la quota permanente è il 20% invece del 36-40%. Un'indicazione sotto il profilo non è quindi un errore, ma descrive una carriera andata bene finora: chi si aspetta cambi tenga il valore del profilo.
+**Perché spesso è più bassa del profilo.** L'estratto di una persona con una carriera continua non contiene i cambi di lavoro e le uscite che i dati di popolazione contengono, gli anni parziali e quelli di disoccupazione escono dalla stima, e la quota permanente è il 20%, contro lo 0,36-0,40 di GRID, che è una stima per eccesso. Un'indicazione sotto il profilo non è quindi un errore, ma descrive una carriera andata bene finora: chi si aspetta cambi tenga il valore del profilo.
 
 **Come usarla.** La lente non la legge da sola. Chi vuole usarla scrive il valore nella persona, `persona.override.sigma_h` (o `persone[i].override.sigma_h`); lo script la stampa tra i «parametri pronti» solo quando è stimabile. Muove solo la fascia P10-P90 della proiezione: bilancio, esposizione, sovrapposizione e sensibilità non leggono `sigma_h`.
 
@@ -316,7 +316,9 @@ Verificata il 25/10/2026 (testo letto per Merton 1971 e Ibbotson et al. 2007; pe
 - Gomes (2020), «Portfolio Choice Over the Life Cycle: A Survey», *Annual Review of Financial Economics* 12:277-304.
 - Duarte, Fonseca, Goodman e Parker (2021), «Simple Allocation Rules and Optimal Portfolio Choice Over the Lifecycle», NBER WP 29559: https://www.nber.org/papers/w29559
 - Carroll e Samwick (1997), «The Nature of Precautionary Wealth», *Journal of Monetary Economics* 40(1):41-71 (tabella 1, campione intero: la quota permanente della varianza delle variazioni annue del reddito).
-- Jappelli e Pistaferri (2009), «Does Consumption Inequality Track Income Inequality in Italy?», CSEF Working Paper 229: https://www.csef.it/WP/wp229.pdf (letto il 30/12/2026).
-- Hoffmann, Malacrino e Pistaferri (2022), «Labor Reforms and Earnings Dynamics: The Italian Case»: la ricerca italiana di GRID, https://www.grid-database.org/research-paper/ita-2022 (scheda, non il testo).
-- Global Repository of Income Dynamics, dati e «Country Notes»: https://www.grid-database.org/documentation (letto il 30/12/2026).
 - Catherine (2022), «Countercyclical Labor Income Risk and Portfolio Choices over the Life Cycle», *Review of Financial Studies*.
+
+Aggiunte il 30/12/2026 (lette per le parti usate qui: la fig. 19 del primo, la popolazione italiana e le definizioni delle variabili nel secondo):
+
+- Jappelli e Pistaferri (2009), «Does Consumption Inequality Track Income Inequality in Italy?», CSEF Working Paper 229: https://www.csef.it/WP/wp229.pdf
+- Global Repository of Income Dynamics (GRID), «Country Notes» e «Codebook»: https://www.grid-database.org/documentation

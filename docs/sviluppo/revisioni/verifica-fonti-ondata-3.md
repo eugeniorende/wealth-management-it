@@ -27,7 +27,63 @@ La spec riporta gli stessi valori a un decimale, quindi le sue medie (0,55%, 3,0
 
 ### GRID Italia, variazioni residue dei redditi
 
-Dati: https://data.grid-database.org/#/select_data (CSV; Italy, tutti i generi, 25-55 anni; `p10_` e `p90_` di `resid_d1yr` e `resid_d5yr`), serie temporale e «Statistics by skill» per `perm_rank` da 45 a 55 (cinque celle, media semplice). Popolazione: «Country Notes», https://www.grid-database.org/wp-content/uploads/2026/08/GRID_Country_Notes.pdf , p. 19; definizioni: «Codebook», https://www.grid-database.org/wp-content/uploads/2026/09/GRID_Codebook.pdf .
+Dati: https://data.grid-database.org/#/select_data , formato CSV. Selezione, per ripetere la lettura:
+
+| Scarico | Tipo di dati | Paese | Genere | Età | Anni | Statistiche | «Data cart» |
+|---|---|---|---|---|---|---|---|
+| Tutti i dipendenti privati | Time Series Statistics | Italy | All genders | 25-55 | nessuna scelta: escono tutti | `p10_resid_d1yr`, `p90_resid_d1yr`, `p10_resid_d5yr`, `p90_resid_d5yr` | 6497 |
+| Per rango di reddito permanente | Statistics by skill | Italy | All genders | 25-55 | 1985-2016, uno per uno (escono 1988-2011), senza «Pooled data» | le stesse quattro, con il suffisso `_byskill` | 6498 |
+
+Nella pagina le statistiche si chiamano «Residual 1-year log changes» e «Residual 5-year log changes», «10th percentile» e «90th percentile». Il numero del «data cart» è quello che il sito ha dato alla nostra richiesta: una nuova richiesta ne avrà un altro. Dei ranghi si usano le cinque celle con `perm_rank` 45, 47,5, 50, 52,5 e 55, in media semplice.
+
+Popolazione: «Country Notes», https://www.grid-database.org/wp-content/uploads/2026/08/GRID_Country_Notes.pdf , p. 19; definizioni: «Codebook», https://www.grid-database.org/wp-content/uploads/2026/09/GRID_Codebook.pdf . I due documenti sono elencati in https://www.grid-database.org/documentation , aperta lo stesso giorno.
+
+**Letto**: percentili di tutti i dipendenti privati (variazioni logaritmiche, quattro decimali; l'anno è quello di partenza).
+
+| Anno | P10 a 1 anno | P90 a 1 anno | P10 a 5 anni | P90 a 5 anni |
+|---|---|---|---|---|
+| 2002 | −0,2918 | 0,3848 | −0,4467 | 0,6352 |
+| 2003 | −0,2950 | 0,3185 | −0,4417 | 0,5938 |
+| 2004 | −0,3121 | 0,3172 | −0,5613 | 0,5828 |
+| 2005 | −0,2724 | 0,3413 | −0,5402 | 0,5813 |
+| 2006 | −0,2540 | 0,3947 | −0,5461 | 0,5628 |
+| 2007 | −0,3130 | 0,3612 | −0,6211 | 0,5208 |
+| 2008 | −0,4764 | 0,2961 | −0,6595 | 0,4709 |
+| 2009 | −0,3608 | 0,3327 | −0,6224 | 0,5122 |
+| 2010 | −0,3471 | 0,3439 | −0,6043 | 0,5202 |
+| 2011 | −0,4024 | 0,3011 | −0,5765 | 0,5250 |
+| 2012 | −0,4083 | 0,2894 | non c'è | non c'è |
+| 2013 | −0,3455 | 0,3167 | non c'è | non c'è |
+| 2014 | −0,3099 | 0,3548 | non c'è | non c'è |
+| 2015 | −0,2904 | 0,4165 | non c'è | non c'è |
+
+**Letto**: percentili delle cinque celle di rango, ultimo anno.
+
+| Rango (2011) | P10 a 1 anno | P90 a 1 anno | P10 a 5 anni | P90 a 5 anni |
+|---|---|---|---|---|
+| 45,0 | −0,2128 | 0,1281 | −0,4963 | 0,2012 |
+| 47,5 | −0,1966 | 0,1250 | −0,4621 | 0,1969 |
+| 50,0 | −0,1974 | 0,1262 | −0,4795 | 0,1909 |
+| 52,5 | −0,1844 | 0,1231 | −0,4449 | 0,1807 |
+| 55,0 | −0,1810 | 0,1157 | −0,4439 | 0,1676 |
+
+**Calcolo** sui percentili letti: medie delle cinque celle di rango, anno per anno.
+
+| Anno | P10 a 1 anno | P90 a 1 anno | P10 a 5 anni | P90 a 5 anni |
+|---|---|---|---|---|
+| 2002 | −0,1619 | 0,0928 | −0,3450 | 0,2097 |
+| 2003 | −0,1363 | 0,1177 | −0,3229 | 0,2344 |
+| 2004 | −0,1390 | 0,1255 | −0,5099 | 0,2478 |
+| 2005 | −0,1336 | 0,1271 | −0,4539 | 0,2472 |
+| 2006 | −0,1137 | 0,1473 | −0,4517 | 0,2512 |
+| 2007 | −0,1499 | 0,1252 | −0,5009 | 0,2299 |
+| 2008 | −0,2847 | 0,1348 | −0,5578 | 0,2150 |
+| 2009 | −0,1610 | 0,1916 | −0,5322 | 0,2873 |
+| 2010 | −0,1529 | 0,1527 | −0,5206 | 0,2299 |
+| 2011 | −0,1944 | 0,1236 | −0,4653 | 0,1875 |
+| Media 2002-2011 | −0,1627 | 0,1338 | −0,4660 | 0,2340 |
+
+**Popolazione, definizioni e calcoli.**
 
 | Dato | Valore | Natura |
 |---|---|---|

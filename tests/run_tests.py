@@ -5950,7 +5950,7 @@ def t_o3_profili():
 def t_o3_profili_freshness():
     rel = "it-pianificazione-obiettivi/assets/profili-capitale-umano.csv"
     assert rel in OBBLIGATI_FRESHNESS
-    assert any(r == rel and (a, m) == (2026, 12) for r, a, m in marcatori_freshness())
+    assert any(r == rel and (a, m) >= (2026, 12) for r, a, m in marcatori_freshness())
 
 
 @test("O3 lente: privato_stabile senza override, frazione lavorata 0,996; l'override vince sul profilo")
@@ -5980,10 +5980,12 @@ def t_o3_lente_stabile():
         v, vecchia = lente({"p_u": 0.03, "sigma_h": 0.05})
         assert abs(v["bilancio"]["HC"] - rendita * 0.994) < 0.01 and abs(v["bilancio"]["HC"] - 443646.30) < 0.01, v["bilancio"]["HC"]
         assert abs(v["bilancio"]["W"] - 674206.88) < 0.01 and abs(v["esposizione_totale"] - 0.172865) < 1e-6, v["bilancio"]
-        for eta, attesa in {50: (0.202509, 0.257200, 0.327225), 60: (0.288021, 0.412676, 0.545072),
-                            65: (0.324540, 0.480046, 0.623790)}.items():
-            assert all(abs(x - y) < 1e-6 for x, y in zip(vecchia[eta], attesa)), (eta, vecchia[eta])
-            assert max(abs(x - y) for x, y in zip(fascia[eta], attesa)) > 1e-4, (eta, fascia[eta])
+        for ottenuta, attese in (
+            (vecchia, {50: (0.202509, 0.257200, 0.327225), 60: (0.288021, 0.412676, 0.545072), 65: (0.324540, 0.480046, 0.623790)}),
+            (fascia, {50: (0.201551, 0.257048, 0.327063), 60: (0.287718, 0.416667, 0.549890), 65: (0.322838, 0.483389, 0.627182)}),
+        ):
+            for eta, attesa in attese.items():
+                assert all(abs(x - y) < 1e-6 for x, y in zip(ottenuta[eta], attesa)), (eta, ottenuta[eta])
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
