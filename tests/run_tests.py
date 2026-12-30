@@ -6235,6 +6235,214 @@ def t_o3_importa_estremi():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# ── O3 serie storica letta dai quattro script ───────────────────────────────
+MC_OB = asset("it-pianificazione-obiettivi", "montecarlo-obiettivi.py")
+DEC_OB = asset("it-pianificazione-obiettivi", "decumulo-obiettivi.py")
+MC_PE = asset("it-pianificazione", "montecarlo-pensione.py")
+PONTE = asset("it-pianificazione", "ponte-pensione.py")
+SERIE_IMPORTATA = {"file": "serie.csv", "anni": 25, "primo": 1991, "ultimo": 2015}
+RIGA_IMPORTATA = "Serie storica: serie.csv (25 anni, 1991-2015), serie propria"
+
+
+@contextlib.contextmanager
+def _serie_importata():
+    """(cartella temporanea, percorso della serie che l'importatore scrive dalla fixture)."""
+    tmp = os.path.realpath(tempfile.mkdtemp())
+    try:
+        rc, so, se = run_script_split(IR, FRENCH, "--out", "serie.csv", cwd=tmp)
+        assert rc == 0, se[-300:]
+        yield tmp, os.path.join(tmp, "serie.csv")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _scrivi_serie(path, righe):
+    open(path, "w", encoding="utf-8").write("anno,azionario,obbligazionario,inflazione\n" + "\n".join(righe) + "\n")
+    return path
+
+
+@test("O3 serie: motore, serie_propria e righe (due copie identiche)")
+def t_o3_serie_motore():
+    copie = [asset(s, "motore_bootstrap.py") for s in ("it-pianificazione-obiettivi", "it-pianificazione")]
+    assert open(copie[0], "rb").read() == open(copie[1], "rb").read()
+    m = carica_modulo(copie[0])
+    assert (m.SERIE_DEFAULT, m.SOGLIA_SERIE_CORTA) == ("rendimenti-storici.csv", 50)
+    assert m.serie_propria("rendimenti-storici.csv") is None
+    with _serie_importata() as (tmp, serie):
+        info = m.serie_propria(serie)
+        assert info == SERIE_IMPORTATA, info
+        righe = m.righe_serie_propria(info)
+        assert righe[0] == RIGA_IMPORTATA and len(righe) > 1, righe
+        avviso = " ".join(righe[1:])
+        for pezzo in ("25 anni", "anni '30", "anni '70", "meno severe"):
+            assert pezzo in avviso, (pezzo, avviso)
+        # la serie di default con un altro nome è una serie propria, ma lunga: nessun avviso
+        lunga = os.path.join(tmp, "lunga.csv")
+        shutil.copy(SERIE_PLUGIN[0], lunga)
+        info = m.serie_propria(lunga)
+        assert info == {"file": "lunga.csv", "anni": 98, "primo": 1928, "ultimo": 2025}, info
+        assert m.righe_serie_propria(info) == ["Serie storica: lunga.csv (98 anni, 1928-2025), serie propria"]
+        # la soglia è 50 anni esclusi; dei decenni si nominano solo quelli che mancano davvero
+        base = {"file": "x.csv", "primo": 1951, "ultimo": 2000}
+        assert len(m.righe_serie_propria({**base, "anni": 50})) == 1
+        avviso = " ".join(m.righe_serie_propria({**base, "anni": 49, "ultimo": 1999})[1:])
+        assert "49 anni" in avviso and "'30" in avviso and "'70" not in avviso, avviso
+        avviso = " ".join(m.righe_serie_propria({**base, "anni": 48, "primo": 1928, "ultimo": 1975})[1:])
+        assert "48 anni" in avviso and "'30" not in avviso and "meno severe" not in avviso, avviso
+        # file che non si leggono come serie: errore, mai un'eccezione
+        cattivi = [os.path.join(tmp, "manca.csv"), tmp, "", 3,
+                   _scrivi_serie(os.path.join(tmp, "vuota.csv"), []),
+                   _scrivi_serie(os.path.join(tmp, "corta.csv"), ["1991,1.0"]),
+                   _scrivi_serie(os.path.join(tmp, "testo.csv"), ["1991,1.0,2.0,3.0", "1992,n.d.,2.0,3.0"]),
+                   _scrivi_serie(os.path.join(tmp, "nan.csv"), ["1991,nan,2.0,3.0"]),
+                   _scrivi_serie(os.path.join(tmp, "infl.csv"), ["1991,1.0,2.0,x"])]
+        for cattivo in cattivi:
+            try:
+                m.serie_propria(cattivo)
+            except SystemExit as e:
+                assert str(e).startswith("ERRORE:"), (cattivo, e)
+            else:
+                raise AssertionError(f"{cattivo!r}: atteso un errore")
+        # una serie propria può fermarsi a due colonne (senza inflazione)
+        due = _scrivi_serie(os.path.join(tmp, "due.csv"), ["1991,1.0,2.0", "1992,3.0,4.0"])
+        assert m.serie_propria(due) == {"file": "due.csv", "anni": 2, "primo": 1991, "ultimo": 1992}
+
+
+@test("O3 serie: i quattro script con la serie importata la dichiarano")
+def t_o3_serie_script():
+    with _serie_importata() as (tmp, serie):
+        def lancia(script, *args, con_json=True):
+            coda = ("--json", "r.json") if con_json else ()
+            rc, so, se = run_script_split(script, "--set", f"FILE_STORICO={serie}", *args, *coda, cwd=tmp)
+            assert rc == 0, (script, args, se[-400:])
+            assert so.count(RIGA_IMPORTATA) == 1, (script, args, so[:900])
+            assert "anni '30" in so and "anni '70" in so, (script, so[:900])
+            for vietato in ("S&P 500", "storica USA", "storici USA", "USA storica", "mercato USA"):
+                assert vietato not in so, (script, args, vietato)
+            if con_json:
+                j = json.load(open(os.path.join(tmp, "r.json"), encoding="utf-8"))
+                assert j["serie_storica"] == SERIE_IMPORTATA, (script, j.get("serie_storica"))
+                assert "USA" not in str(j.get("inflazione")), j["inflazione"]
+            return so
+        so = lancia(MC_OB, "--set", "MODELLO=bootstrap", "--set", "N_SIM=500")
+        assert "BOOTSTRAP storico (25 anni" in so and "si usa solo con" not in so, so[:900]
+        so = lancia(DEC_OB, "--set", "N_SIM=300", con_json=False)
+        assert "LENTE USA vs GLOBALE" not in so and "scenario globale" not in so, so
+        assert "serie propria: la correzione da USA a mondo non si applica" in so, so[-600:]
+        dati = [r for r in so.splitlines() if r.startswith("Dati:")]
+        assert len(dati) == 1 and "serie.csv" in dati[0], dati
+        so = lancia(PONTE, "--set", "N_SIM=500")
+        assert "serie.csv, nominale, deflazionata con" in so, so
+        lancia(MC_PE, "--set", "N_SIM=500")
+        so = lancia(MC_PE, "--set", "N_SIM=500", "--set", "RICENTRA_MEDIA=False")
+        assert "rendimenti reali di serie.csv (serie deflazionata, media non ricentrata)" in so, so
+
+
+@test("O3 serie: con la serie di default report e JSON identici a prima")
+def t_o3_serie_default():
+    # valori copiati dai report e dai JSON di 5fa14e4 (seed 42, costanti di default)
+    tmp = tempfile.mkdtemp()
+    try:
+        def lancia(script, *args, righe=(), chiavi=None):
+            coda = ("--json", "r.json") if chiavi else ()
+            rc, so, se = run_script_split(script, *args, *coda, cwd=tmp)
+            assert rc == 0 and not se, (script, se[-300:])
+            assert "Serie storica:" not in so and "serie propria" not in so, (script, so[:900])
+            for r in righe:
+                assert r in so.splitlines(), (script, args, r)
+            if chiavi:
+                j = json.load(open(os.path.join(tmp, "r.json"), encoding="utf-8"))
+                assert list(j) == chiavi.split(), (script, list(j))
+                return j
+        chiavi_mc = ("modello n_sim seed capacita_mensile inflazione finestra glide scarti_dal_foglio obiettivi "
+                     "totale_versamento_deterministico totale_versamento_confidenza rischio_sistemico")
+        j = lancia(MC_OB, chiavi=chiavi_mc, righe=("Modello rendimenti: Normale i.i.d.",))
+        assert j["modello"] == "normale", j
+        j = lancia(MC_OB, "--set", "MODELLO=bootstrap", chiavi=chiavi_mc, righe=(
+            "Modello rendimenti: BOOTSTRAP storico (98 anni, blocchi da 5, media ricentrata sul profilo)",
+            "Modello: BOOTSTRAP a blocchi dalla serie storica USA (S&P 500 e T-Bond, nominali in",
+            "dollari): code grasse e correlazioni azionario/obbligazionario della storia. Media"))
+        assert [o["probabilita_successo"] for o in j["obiettivi"]] == [0.3736, 0.3935, 0.4392], j
+        assert j["totale_versamento_confidenza"] == 1593.38, j
+        lancia(DEC_OB, righe=(
+            "Dati: S&P 500 + US T-Bond (Damodaran), nominali in dollari, bootstrap a blocchi. "
+            "USA = caso storicamente favorevole → successi ottimistici.",
+            "Termini reali: inflazione USA storica anno per anno (CPI dicembre su dicembre).",
+            "   probabilità che il capitale duri 30 anni: 89,6%",
+            "   • migliori rendimenti PRIMA:  capitale finale €1.031.258",
+            "     rende ~0 e il mercato USA recupera in fretta, quindi il costo-rendimento supera la",
+            "4) LENTE USA vs GLOBALE — de-rating dell'azionario (€20.000/anno, buffer 2)",
+            "   scenario globale (derating −1,5%):       successo 81,6%   ← prudente"))
+        chiavi_pe = ("montante_fp rendita_fp pensione_inps_lorda ral_finale anni tasso_sostituzione_lordo prob_target "
+                     "target")
+        j = lancia(MC_PE, chiavi=chiavi_pe)
+        assert j["montante_fp"] == {"p10": 105552, "mediana": 169205, "p90": 277326}, j
+        j = lancia(MC_PE, "--set", "RICENTRA_MEDIA=False", chiavi=chiavi_pe, righe=(
+            "Comparto fondo pensione: 50% azionario, rendimenti reali storici USA (serie deflazionata, media non "
+            "ricentrata)",))
+        assert j["montante_fp"] == {"p10": 176162, "mediana": 292210, "p90": 503135}, j
+        j = lancia(PONTE, righe=("  serie storica USA nominale in dollari, deflazionata con inflazione USA storica anno "
+                                 "per anno (CPI dicembre su dicembre)",),
+                   chiavi="anni_ponte eta_uscita eta_pensione_vecchiaia montante_fp_all_uscita probabilita_successo "
+                          "inflazione capitale_ponte capitale_necessario rita costo_permanente_lordo_annuo")
+        assert (j["probabilita_successo"], j["capitale_necessario"]) == (0.2107, {"85%": 53167.0, "95%": 58619.0}), j
+        assert j["inflazione"] == "inflazione USA storica anno per anno (CPI dicembre su dicembre)", j
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test("O3 serie: Monte Carlo degli obiettivi in modello normale avvisa e non dichiara la serie")
+def t_o3_serie_normale():
+    with _serie_importata() as (tmp, serie):
+        for path in (serie, os.path.join(tmp, "manca.csv")):   # la serie non si legge: un percorso errato non è un errore
+            rc, so, se = run_script_split(MC_OB, "--set", f"FILE_STORICO={path}", "--set", "N_SIM=500",
+                                          "--json", "r.json", cwd=tmp)
+            assert rc == 0, se[-300:]
+            assert any("⚠️" in r and "FILE_STORICO" in r and "MODELLO=bootstrap" in r for r in so.splitlines()), so[:900]
+            assert "serie propria" not in so and "Modello rendimenti: Normale i.i.d." in so, so[:900]
+            j = json.load(open(os.path.join(tmp, "r.json"), encoding="utf-8"))
+            assert "serie_storica" not in j and j["modello"] == "normale", list(j)
+
+
+@test("O3 serie: percorso inesistente")
+def t_o3_serie_inesistente():
+    tmp = tempfile.mkdtemp()
+    try:
+        manca = os.path.join(tmp, "manca.csv")
+        for script in (DEC_OB, MC_PE, PONTE):
+            rc, so, se = run_script_split(script, "--set", f"FILE_STORICO={manca}", cwd=tmp)
+            assert rc == 1 and se.startswith("ERRORE:") and "manca.csv" in se and "Traceback" not in se, (script, rc, se[-400:])
+            assert len(so.strip().splitlines()) == 1, (script, so)   # solo la riga degli override: nessun report a metà
+        rc, so, se = run_script_split(MC_OB, "--set", "MODELLO=bootstrap", "--set", f"FILE_STORICO={manca}",
+                                      "--set", "N_SIM=500", "--json", "r.json", cwd=tmp)
+        assert rc == 0 and "serie storica non trovata" in so and "Reimposto MODELLO='normale'" in so, (rc, so[:600], se[-300:])
+        assert "serie propria" not in so and "si usa solo con" not in so, so[:900]
+        assert "serie_storica" not in json.load(open(os.path.join(tmp, "r.json"), encoding="utf-8"))
+        # un file che c'è ma non è una serie: errore anche nel Monte Carlo degli obiettivi
+        testo = _scrivi_serie(os.path.join(tmp, "testo.csv"), ["1991,n.d.,2.0,3.0"])
+        for script, args in ((MC_OB, ("--set", "MODELLO=bootstrap")), (DEC_OB, ()), (MC_PE, ()), (PONTE, ())):
+            rc, so, se = run_script_split(script, *args, "--set", f"FILE_STORICO={testo}", cwd=tmp)
+            assert rc == 1 and se.startswith("ERRORE:") and "1991" in se and "Traceback" not in se, (script, rc, se[-400:])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test("O3 serie: orizzonte più lungo della serie")
+def t_o3_serie_orizzonte():
+    with _serie_importata() as (tmp, serie):
+        serie = f"FILE_STORICO={serie}"
+        rc, so, se = run_script_split(DEC_OB, "--set", serie, "--set", "ORIZZONTE_ANNI=40", "--set", "N_SIM=300", cwd=tmp)
+        assert rc == 0 and "Traceback" not in se, se[-400:]
+        assert "capitale duri 40 anni" in so and "la serie ha 25 anni per un orizzonte di 40" in so, so
+        # orizzonte coperto dalla serie: il campione della sezione 2 non ripete anni e nessuna riga lo dice
+        rc, so, se = run_script_split(DEC_OB, "--set", serie, "--set", "ORIZZONTE_ANNI=25", "--set", "N_SIM=300", cwd=tmp)
+        assert rc == 0 and "per un orizzonte di" not in so, (se[-400:], so)
+        rc, so, se = run_script_split(PONTE, "--set", serie, "--set", "ETA_USCITA=29", "--set", "N_SIM=300", cwd=tmp)
+        assert rc == 0 and "(40 anni da finanziare)" in so, (rc, se[-400:])
+        rc, so, se = run_script_split(MC_PE, "--set", serie, "--set", "ANNI=40", "--set", "N_SIM=300", cwd=tmp)
+        assert rc == 0, se[-400:]
+
+
 # ── O4 protezione ──────────────────────────────────────────────────────────
 FP = asset("it-pianificazione-obiettivi", "fabbisogno-protezione.py")
 

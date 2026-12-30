@@ -20,12 +20,13 @@ Tre output:
    sequenza. Lo script confronta la probabilità di successo e il capitale finale mediano
    con e senza buffer, rendendo visibile il trade-off (il buffer protegge ma rende ~0).
 
-⚠️ La serie storica è S&P 500 + US T-Bond (Damodaran): rendimenti NOMINALI in dollari, che
+⚠️ La serie storica di default è S&P 500 + US T-Bond (Damodaran): rendimenti NOMINALI in dollari, che
 lo script porta in termini reali anno per anno con l'inflazione USA storica (CPI dicembre su
 dicembre, colonna del CSV): la stagflazione degli anni '70 resta nella serie, dove il rischio
 di sequenza pesa di più. Nessuna componente di cambio: è l'esperienza di un investitore USA.
 Il mercato USA è storicamente ECCEZIONALE, quindi i tassi di successo qui sono OTTIMISTICI
-per un investitore europeo.
+per un investitore europeo. Con una serie propria (--set FILE_STORICO=/percorso/serie.csv) il
+report la dichiara e la correzione da USA a mondo (DERATING_AZIONARIO) non si applica.
 La celebre "regola del 4%" nasce su questi dati e su orizzonte 30 anni; va presa come
 punto di partenza, non come garanzia. Vedi decumulo.md per i caveat. NON è consulenza.
 
@@ -35,7 +36,9 @@ Uso:        python decumulo-obiettivi.py
 
 import numpy as np
 
-from motore_bootstrap import carica_inflazione, carica_storico, cli, deflaziona, numero
+from motore_bootstrap import SERIE_DEFAULT as _SERIE_DEFAULT
+from motore_bootstrap import (carica_inflazione, carica_storico, cli, deflaziona, numero, righe_serie_propria,
+                              serie_propria)
 
 # ─────────────────────────── INPUT (editabili) ───────────────────────────
 CAPITALE_INIZIALE     = 500000     # capitale a inizio decumulo (€)
@@ -68,6 +71,8 @@ def inflazione_usata():
     if storica is None:
         return INFLAZIONE_RIPIEGO, (f"inflazione costante {numero(INFLAZIONE_RIPIEGO*100, 1)}% "
                                     "(la serie non ha la colonna inflazione)")
+    if FILE_STORICO != _SERIE_DEFAULT:
+        return storica, "inflazione anno per anno della serie (colonna inflazione)"
     return storica, "inflazione USA storica anno per anno (CPI dicembre su dicembre)"
 
 
@@ -136,26 +141,33 @@ def monte_carlo(prelievo, buffer_anni, derating=0.0):
 
 
 def demo_sequenza():
-    """Stesso insieme di rendimenti, due ordini opposti: dimostra il rischio di sequenza."""
+    """Stesso insieme di rendimenti, due ordini opposti: dimostra il rischio di sequenza.
+    Se l'orizzonte supera la serie il campione ripete degli anni; l'ultimo valore è quanti anni ha la serie."""
     rng = np.random.default_rng(SEED)
     returns = carica_rendimenti_reali()
-    sample = rng.choice(returns, size=ORIZZONTE_ANNI, replace=False)
+    sample = rng.choice(returns, size=ORIZZONTE_ANNI, replace=ORIZZONTE_ANNI > len(returns))
     peggiori_prima = np.sort(sample)            # ascendente
     migliori_prima = np.sort(sample)[::-1]      # discendente
     # prelievo aggressivo per rendere visibile l'esito (6% del capitale)
     prelievo = round(CAPITALE_INIZIALE * 0.06)
     r_pp = simula_decumulo(peggiori_prima.tolist(), prelievo, 0)
     r_mp = simula_decumulo(migliori_prima.tolist(), prelievo, 0)
-    return prelievo, float(np.mean(sample)), r_pp, r_mp
+    return prelievo, float(np.mean(sample)), r_pp, r_mp, len(returns)
 
 
 def stampa():
+    propria = serie_propria(FILE_STORICO)       # None con la serie di default
     print(f"\n{'='*72}")
     print(f"DECUMULO — capitale €{numero(CAPITALE_INIZIALE)}, orizzonte {ORIZZONTE_ANNI} anni, "
           f"{PESO_AZIONARIO*100:.0f}/{(1-PESO_AZIONARIO)*100:.0f}")
     print(f"{'='*72}")
-    print("Dati: S&P 500 + US T-Bond (Damodaran), nominali in dollari, bootstrap a blocchi. "
-          "USA = caso storicamente favorevole → successi ottimistici.")
+    if propria:
+        for riga in righe_serie_propria(propria):
+            print(riga)
+        print(f"Dati: {propria['file']}, rendimenti nominali, bootstrap a blocchi.")
+    else:
+        print("Dati: S&P 500 + US T-Bond (Damodaran), nominali in dollari, bootstrap a blocchi. "
+              "USA = caso storicamente favorevole → successi ottimistici.")
     print(f"Termini reali: {inflazione_usata()[1]}.")
 
     # 1) tasso sostenibile (base)
@@ -175,10 +187,12 @@ def stampa():
         print(f"   €{numero(prel):>8}{numero(t*100, 1):>10}%{numero(pp*100, 1):>14}%")
 
     # 2) rischio di sequenza
-    prelievo, media, r_pp, r_mp = demo_sequenza()
+    prelievo, media, r_pp, r_mp, anni_serie = demo_sequenza()
     print(f"\n2) RISCHIO DI SEQUENZA — stesso insieme di rendimenti, due ordini opposti")
     print(f"   (prelievo {numero(prelievo/CAPITALE_INIZIALE*100)}% = €{numero(prelievo)}/anno; "
           f"rendimento medio reale identico nei due casi: {numero(media*100, 1, segno=True)}%)")
+    if ORIZZONTE_ANNI > anni_serie:
+        print(f"   (la serie ha {anni_serie} anni per un orizzonte di {ORIZZONTE_ANNI}: l'insieme ripete degli anni)")
     def descrivi(r):
         ok, anno, fin = r
         return (f"capitale finale €{numero(fin)}" if ok
@@ -194,13 +208,24 @@ def stampa():
     print(f"   senza buffer:           successo {numero(p0*100, 1)}%  | finale mediano €{numero(fin0)}")
     print(f"   buffer {BUFFER_ANNI} anni:           successo {numero(pB*100, 1)}%  | finale mediano €{numero(finB)}")
     verso = "alza" if pB > p0 else "abbassa"
-    print(f"   → su questi dati il buffer {verso} il successo di {numero(abs(pB-p0)*100, 1)} punti: la liquidità")
-    print(f"     rende ~0 e il mercato USA recupera in fretta, quindi il costo-rendimento supera la")
-    print(f"     protezione. È il consenso accademico (Estrada, Kitces): il buffer NON è un free lunch.")
-    print(f"     Il suo valore vero è (1) non essere COSTRETTI a vendere in un crollo — beneficio")
-    print(f"     comportamentale — e (2) coprire bear market PROLUNGATI, che la media USA sottostima.")
+    if propria:
+        print(f"   → su questi dati il buffer {verso} il successo di {numero(abs(pB-p0)*100, 1)} punti: la liquidità")
+        print(f"     rende ~0, quindi protegge solo se i ribassi pesano più del rendimento a cui rinuncia. Il")
+        print(f"     consenso accademico (Estrada, Kitces) è che il buffer NON è un free lunch. Il suo valore")
+        print(f"     vero è (1) non essere COSTRETTI a vendere in un crollo — beneficio comportamentale — e")
+        print(f"     (2) coprire bear market PROLUNGATI, che la serie può non contenere.")
+    else:
+        print(f"   → su questi dati il buffer {verso} il successo di {numero(abs(pB-p0)*100, 1)} punti: la liquidità")
+        print(f"     rende ~0 e il mercato USA recupera in fretta, quindi il costo-rendimento supera la")
+        print(f"     protezione. È il consenso accademico (Estrada, Kitces): il buffer NON è un free lunch.")
+        print(f"     Il suo valore vero è (1) non essere COSTRETTI a vendere in un crollo — beneficio")
+        print(f"     comportamentale — e (2) coprire bear market PROLUNGATI, che la media USA sottostima.")
 
-    # 4) lente USA vs globale (de-rating dell'azionario)
+    # 4) lente USA vs globale (de-rating dell'azionario): su una serie propria la correzione sarebbe doppia
+    if propria:
+        print(f"\n4) Sezione saltata — serie propria: la correzione da USA a mondo non si applica "
+              f"(DERATING_AZIONARIO).\n")
+        return
     print(f"\n4) LENTE USA vs GLOBALE — de-rating dell'azionario (€{numero(PRELIEVO_ANNUO_REALE)}/anno, buffer {BUFFER_ANNI})")
     p_usa, _, _ = monte_carlo(PRELIEVO_ANNUO_REALE, BUFFER_ANNI, derating=0.0)
     p_glob, _, _ = monte_carlo(PRELIEVO_ANNUO_REALE, BUFFER_ANNI, derating=DERATING_AZIONARIO)
