@@ -6078,6 +6078,15 @@ def _annuale(anno, colonna=None, valore=None):
     return modifica
 
 
+def _righe_set(path):
+    """Le due righe --set attese in coda: il percorso va tra virgolette se la console lo spezzerebbe
+    (spazi, o le «\\» di Windows), con la stessa regola di riga_set dell'importatore."""
+    valore = f"FILE_STORICO={path}"
+    if re.search(r"[^\w./:=-]", valore):
+        valore = f'"{valore}"'
+    return [f"--set {valore}", f"--set MODELLO=bootstrap --set {valore}"]
+
+
 @test("O3 importatore: azionario = Mkt-RF + RF, obbligazioni e inflazione USA allineate per anno")
 def t_o3_importa():
     assert b"\r\n" in open(FRENCH, "rb").read(), "la fixture deve avere righe CRLF come il file di French"
@@ -6101,8 +6110,7 @@ def t_o3_importa():
             assert pezzo in commenti, (pezzo, commenti)
         assert re.search(r"Importato il \d\d/\d\d/\d{4}", commenti), commenti
         righe = so.strip().splitlines()
-        assert righe[-2:] == [f"--set FILE_STORICO={os.path.realpath(out)}",
-                              f"--set MODELLO=bootstrap --set FILE_STORICO={os.path.realpath(out)}"], righe[-4:]
+        assert righe[-2:] == _righe_set(os.path.realpath(out)), righe[-4:]
         assert "25 anni (1991-2015)" in so and "non costituisce consulenza" in so, so
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -6165,8 +6173,8 @@ def t_o3_importa_errori():
     tmp = tempfile.mkdtemp()
     originali = [open(p, "rb").read() for p in SERIE_PLUGIN]
     try:
-        def errore(atteso, *args):
-            rc, so, se = run_script_split(IR, *args, cwd=tmp)
+        def errore(atteso, *args, cwd=tmp):
+            rc, so, se = run_script_split(IR, *args, cwd=cwd)
             assert rc == 1 and se.startswith("ERRORE:") and "Traceback" not in se, (args, rc, so[-200:], se[-400:])
             assert atteso in se, (atteso, se)
             assert not [f for f in os.listdir(tmp) if f.startswith(("rendimenti-", "s.csv"))], (args, os.listdir(tmp))
@@ -6200,7 +6208,10 @@ def t_o3_importa_errori():
         errore("zip", os.path.join(tmp, "pagina.zip"))
         for serie in SERIE_PLUGIN:
             errore("serie del plugin", FRENCH, "--out", serie)
-            errore("serie del plugin", FRENCH, "--out", os.path.relpath(serie, tmp))
+            # percorso relativo, dalla cartella degli asset: tra il checkout e la cartella temporanea può non
+            # esistere un percorso relativo (Windows, dischi diversi)
+            errore("serie del plugin", FRENCH, "--out", os.path.join("..", "assets", os.path.basename(serie)),
+                   cwd=os.path.dirname(serie))
         errore("impossibile scrivere", FRENCH, "--out", os.path.join(tmp, "non", "esiste.csv"))
         assert [open(p, "rb").read() for p in SERIE_PLUGIN] == originali
     finally:
@@ -6231,6 +6242,66 @@ def t_o3_importa_estremi():
             return [r for r in righe if not r.startswith(tuple(str(a) for a in range(2011, 2016)))]
         rc, so, se = run_script_split(IR, _french_variante(tmp, modifica=venti), "--out", "v.csv", cwd=tmp)
         assert rc == 0 and len(_righe_serie(os.path.join(tmp, "v.csv"))) == 20, se[-300:]
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test("O3 importatore: la riga --set va tra virgolette se il percorso ha spazi o «\\»")
+def t_o3_importa_virgolette():
+    m = carica_modulo(IR)
+    assert m.riga_set("/a/b.csv") == "--set FILE_STORICO=/a/b.csv"
+    assert m.riga_set("C:\\dati\\b.csv", "MODELLO=bootstrap") == \
+        '--set MODELLO=bootstrap --set "FILE_STORICO=C:\\dati\\b.csv"'
+    tmp = os.path.realpath(tempfile.mkdtemp())
+    try:
+        out = os.path.join(tmp, "serie con spazi.csv")
+        rc, so, se = run_script_split(IR, FRENCH, "--out", out, cwd=tmp)
+        assert rc == 0, se[-300:]
+        assert so.strip().splitlines()[-2:] == [f'--set "FILE_STORICO={out}"',
+                                                f'--set MODELLO=bootstrap --set "FILE_STORICO={out}"'], so
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test("O3 importatore: sezione annuale spezzata, virgola decimale e --out sul file da importare sono errori")
+def t_o3_importa_file_alterato():
+    import zipfile
+    tmp = tempfile.mkdtemp()
+    try:
+        def errore(ingresso, out, *attesi):
+            prima = open(ingresso, "rb").read()
+            rc, so, se = run_script_split(IR, ingresso, "--out", out, cwd=tmp)
+            assert rc == 1 and se.startswith("ERRORE:") and "Traceback" not in se, (rc, so[-200:], se[-400:])
+            assert all(a in se for a in attesi), (attesi, se)
+            assert open(ingresso, "rb").read() == prima and not os.path.exists(os.path.join(tmp, "s.csv"))
+
+        # una riga vuota o estranea in mezzo agli anni: la serie non si tronca in silenzio
+        for estranea in ("", "nota a margine"):
+            def spezza(righe):
+                i = next(i for i, r in enumerate(righe) if r.startswith("2013    ,"))
+                righe.insert(i, estranea)
+            ingresso = _french_variante(tmp, modifica=spezza)
+            numero = next(n for n, r in enumerate(open(ingresso, encoding="utf-8"), 1) if r.startswith("2013    ,")) - 1
+            errore(ingresso, "s.csv", f"riga {numero}", repr(estranea), "2013")
+
+        def subito(righe):   # anche subito sotto l'intestazione
+            i = next(i for i, r in enumerate(righe) if r.startswith("1991    ,"))
+            righe.insert(i, "")
+        errore(_french_variante(tmp, modifica=subito), "s.csv", "1991", "originale")
+        errore(_french_variante(tmp, modifica=_annuale(2000, 1, "-12,25")), "s.csv", "2000", "originale", "risalvato")
+
+        def punto_e_virgola(righe):
+            return [r.replace(",", ";") for r in righe]
+        errore(_french_variante(tmp, modifica=punto_e_virgola), "s.csv", "Mkt-RF,SMB,HML,RF", "originale")
+
+        # --out non sovrascrive lo scaricamento: CSV o zip, scritto in un modo o nell'altro
+        csv_ = _french_variante(tmp)
+        errore(csv_, csv_, "file da importare")
+        errore(csv_, os.path.join(".", os.path.basename(csv_)), "file da importare")
+        zip_ = os.path.join(tmp, "french.zip")
+        with zipfile.ZipFile(zip_, "w") as z:
+            z.write(csv_, "french.csv")
+        errore(zip_, zip_, "file da importare")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

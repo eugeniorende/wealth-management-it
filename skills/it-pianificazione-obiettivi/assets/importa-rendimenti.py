@@ -45,6 +45,8 @@ MANCANTE = -99.99                      # dato mancante nei file di French
 FILE_PLUGIN = "rendimenti-storici.csv"  # da qui obbligazionario e inflazione, anno per anno
 
 COLONNE_FRENCH = ["", "Mkt-RF", "SMB", "HML", "RF"]
+_ALTERATO = ("il file è probabilmente stato modificato o risalvato (per esempio da un foglio di calcolo): "
+             "serve quello originale scaricato dalla libreria")
 _QUI = os.path.dirname(os.path.abspath(__file__))
 # le due copie della serie del plugin, su cui --out non può scrivere
 _SERIE_PLUGIN = (os.path.join(_QUI, "rendimenti-storici.csv"),
@@ -86,14 +88,20 @@ def sezione_annuale(righe):
         del dati[0]
     intestazione = [c.strip() for c in dati[0].split(",")] if dati else []
     if intestazione != COLONNE_FRENCH:
-        errore(f"la sezione annuale non ha le colonne attese Mkt-RF,SMB,HML,RF (trovato: {','.join(intestazione)!r})")
+        errore(f"la sezione annuale non ha le colonne attese Mkt-RF,SMB,HML,RF (trovato: {','.join(intestazione)!r}); "
+               f"{_ALTERATO}")
     anni = []
-    for riga in dati[1:]:
+    for j, riga in enumerate(dati[1:], 1):
         if not re.match(r"\d{4}", riga):
+            # la sezione finisce qui: se dopo ci sono altri anni, la riga l'ha spezzata e la serie sarebbe troncata
+            oltre = next((r for r in dati[j + 1:] if re.match(r"\d{4}", r)), None)
+            if oltre is not None:
+                errore(f"la sezione annuale si interrompe alla riga {len(righe) - len(dati) + j + 1} ({riga!r}), ma "
+                       f"dopo ci sono altre righe di dati (la prima: {oltre!r}): {_ALTERATO}")
             break
         celle = [c.strip() for c in riga.split(",")]
         if len(celle) != len(COLONNE_FRENCH) or not re.fullmatch(r"\d{4}", celle[0]):
-            errore(f"riga annuale non riconosciuta: {riga!r}")
+            errore(f"riga annuale non riconosciuta: {riga!r}; {_ALTERATO}")
         valori = []
         for colonna in (1, 4):   # Mkt-RF e RF
             try:
@@ -135,11 +143,11 @@ def componi(anni):
     return [(a, az, *plugin[a]) for a, az in serie], sorted(esclusi)
 
 
-def e_la_serie_del_plugin(path):
+def stesso_file(a, b):
+    """Vero se i due percorsi portano allo stesso file (collegamenti, percorsi relativi, maiuscole su Windows)."""
     def forma(p):
         return os.path.normcase(os.path.realpath(p))
-    return any(forma(path) == forma(s) or (os.path.exists(path) and os.path.exists(s) and os.path.samefile(path, s))
-               for s in _SERIE_PLUGIN)
+    return forma(a) == forma(b) or (os.path.exists(a) and os.path.exists(b) and os.path.samefile(a, b))
 
 
 def scrivi_serie(path, serie, origine):
@@ -177,8 +185,10 @@ def main():
     nome, righe = leggi_file(args.file)
     serie, esclusi = componi(sezione_annuale(righe))
     out = os.path.abspath(args.out or f"rendimenti-{os.path.splitext(nome)[0]}.csv")
-    if e_la_serie_del_plugin(out):
+    if any(stesso_file(out, s) for s in _SERIE_PLUGIN):
         errore(f"--out punta alla serie del plugin ({out}): scegli un altro percorso, nella tua cartella di lavoro")
+    if stesso_file(out, args.file):
+        errore(f"--out punta al file da importare ({out}), che andrebbe perso: scegli un altro percorso")
     scrivi_serie(out, serie, nome)
     out = os.path.realpath(out)
     primo, ultimo = serie[0][0], serie[-1][0]
@@ -197,6 +207,7 @@ def main():
           "montecarlo-obiettivi.py, che di default non legge la serie.")
     print(riga_set(out))
     print(riga_set(out, "MODELLO=bootstrap"))
+
 
 if __name__ == "__main__":
     main()
