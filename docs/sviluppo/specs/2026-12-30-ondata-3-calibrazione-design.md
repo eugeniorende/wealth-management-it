@@ -1,6 +1,6 @@
 # Ondata 3, prima parte — calibrazione del capitale umano e rendimenti non USA (design)
 
-Stato: bozza del 30/12/2026, in attesa dell'approvazione del proprietario; letta da un revisore contro il repository (§6.3, §6.4, §7.2). È la spec della prima parte dell'ondata 3 del programma di completamento (`2026-11-14-completamento-roadmap-design.md`, §8), che ne fissa l'impianto e lascia a questa spec le serie da usare. Issue #71.
+Stato: approvata dal proprietario il 30/12/2026; letta da un revisore contro il repository (§6.3, §6.4, §7.2). È la spec della prima parte dell'ondata 3 del programma di completamento (`2026-11-14-completamento-roadmap-design.md`, §8), che ne fissa l'impianto e lascia a questa spec le serie da usare. Issue #71.
 
 > ⚠️ Come il resto del plugin: strumento di pianificazione personale, non consulenza finanziaria, fiscale o previdenziale.
 
@@ -209,7 +209,7 @@ Piano in `docs/sviluppo/piani/`, esecuzione per task con revisione, revisione fi
 
 ## 11. Cosa resta al proprietario
 
-- Approvare questa spec, in particolare il §6.3: i nuovi `sigma_h` raddoppiano la volatilità del reddito dei profili da dipendente, con un effetto piccolo sui percentili stampati.
+- Approvata il 30/12/2026, compreso il §6.3: i nuovi `sigma_h` raddoppiano la volatilità del reddito dei profili da dipendente, con un effetto piccolo sui percentili stampati.
 - La seconda parte dell'ondata, da febbraio 2027.
 
 ## 12. Cosa resta al costruttore
