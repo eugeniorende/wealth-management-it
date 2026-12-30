@@ -6514,6 +6514,29 @@ def t_o3_serie_orizzonte():
         assert rc == 0, se[-400:]
 
 
+@test("O3 reference: la sezione «Una serie non USA» e i rimandi dalle altre reference e dalle due skill")
+def t_o3_reference_serie():
+    def leggi(*p):
+        return open(os.path.join(SKILLS, *p), encoding="utf-8").read()
+    sez = leggi("it-pianificazione-obiettivi", "references", "mercati-e-correlazione.md")
+    assert sez.count("\n## Una serie non USA\n") == 1
+    sez = sez.split("\n## Una serie non USA\n")[1].split("\n## ")[0]
+    for pezzo in ("Developed_ex_US_3_Factors", "Europe_3_Factors", "Developed_3_Factors", "importa-rendimenti.py",
+                  "--set FILE_STORICO=", "--set MODELLO=bootstrap --set FILE_STORICO=", "percorso assoluto",
+                  # i limiti: valuta, colonne USA, lunghezza, ruolo; e gli usi che danno un risultato falso o un errore
+                  "in dollari", "Obbligazioni e inflazione restano USA", "35 anni contro 98", "affianca", "consecutivi", "BOM",
+                  "DERATING_AZIONARIO", "valore di default"):
+        assert pezzo in sez, pezzo
+    rimando = "«Una serie non USA»"
+    for p in (("it-pianificazione-obiettivi", "references", "monte-carlo.md"),
+              ("it-pianificazione-obiettivi", "references", "decumulo.md"),
+              ("it-pianificazione", "references", "montecarlo-pensione.md"),
+              ("it-pianificazione-obiettivi", "SKILL.md"), ("it-pianificazione", "SKILL.md")):
+        testo = leggi(*p)
+        righe = [r for r in testo.replace("\n\n", "\0").split("\0") if rimando in r]
+        assert righe and any("mercati-e-correlazione.md" in r for r in righe), p
+
+
 # ── O4 protezione ──────────────────────────────────────────────────────────
 FP = asset("it-pianificazione-obiettivi", "fabbisogno-protezione.py")
 
@@ -8143,7 +8166,7 @@ def t_ce_documentazione():
     step8 = skill.split("Step 8")[1]
     assert "${CLAUDE_SKILL_DIR}/assets/importa-composizione-etf.py" in step8 and "--strumento" in step8
     assert step8.index("importa-composizione-etf.py") < step8.index("capitale-umano.py\" --dati"), step8[:600]
-    assert "references/composizione-etf.md" in skill and 'version: "0.28"' in skill
+    assert "references/composizione-etf.md" in skill and 'version: "0.29"' in skill
     ref = open(os.path.join(ob, "references", "composizione-etf.md"), encoding="utf-8").read()
     for parola in ("iShares", "Xtrackers", "Vanguard", "Amundi", "SPDR", "ICB", "da confermare", "non si ridistribuisc",
                    "${CLAUDE_SKILL_DIR}/assets/importa-composizione-etf.py"):
@@ -11267,7 +11290,7 @@ def t_lt_documentazione():
     skill = open(os.path.join(ob, "SKILL.md"), encoding="utf-8").read()
     step8 = skill.split("Step 8")[1]
     assert "${CLAUDE_SKILL_DIR}/assets/look-through-portafoglio.py" in step8 and "--posizioni" in step8 and "--isin" in step8
-    assert 'version: "0.28"' in skill and "look-through-portafoglio.py" in skill.split("## Riferimenti")[1]
+    assert 'version: "0.29"' in skill and "look-through-portafoglio.py" in skill.split("## Riferimenti")[1]
     ref = open(os.path.join(ob, "references", "composizione-etf.md"), encoding="utf-8").read()
     for parola in ("look-through", "titolo", "ISIN", "a mano", "copertura", "minimo"):
         assert parola in ref, parola

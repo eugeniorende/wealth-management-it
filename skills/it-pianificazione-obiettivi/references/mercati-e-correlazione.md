@@ -22,7 +22,7 @@ Esempio svolto sull'azionario mondiale DMS, 5,2% reale, con la volatilità 18% d
 
 **(b) Il de-rating per gli scenari grezzi.** Quando si usano i rendimenti storici **grezzi** (senza ricentrare — è il caso del Monte Carlo di **decumulo**, `assets/decumulo-obiettivi.py`, dove conta l'intera distribuzione USA, e del capitale-ponte di `ponte-pensione.py` nella skill `it-pianificazione`, che spende euro di oggi fino alla pensione), la serie va prima portata in termini reali **anno per anno** con l'inflazione storica: con un'inflazione costante del 2% l'azionario USA renderebbe ~7,9% reale invece di ~6,8%, e la stagflazione degli anni '70 (1974: −25,9% nominale con inflazione al 12,3%, −34% reale) sparirebbe proprio dove il rischio di sequenza pesa di più. Poi conviene applicare un **de-rating**: uno scarto verso il basso sui rendimenti azionari (dell'ordine di **−1,5%**, lo scarto storico USA-vs-mondo) per trasformare "storia USA" in "scenario globale rappresentativo". Lo script di decumulo ha il parametro `DERATING_AZIONARIO` e mostra di quanto cala la probabilità di successo passando dalla lente USA a quella mondiale: è il modo onesto di non spacciare la fortuna americana per la norma.
 
-> Nota sui dati: non si è inserita una serie annuale Europa/mondo nel CSV perché una serie lunga, pulita e verificabile non è banale da ricostruire senza rischiare di inventare numeri — e un dato inventato sarebbe peggio del caveat. La colonna inflazione del CSV è la variazione dicembre su dicembre del CPI-U USA, calcolata dagli indici del BLS (fonte primaria); serve a deflazionare la serie americana, non rende la serie europea. Il de-rating (ancorato alle statistiche aggregate DMS) e la guida sulla calibrazione del rendimento atteso ottengono lo stesso scopo senza fabbricare una serie. Chi disponga di una propria serie mondiale può sostituirla nel CSV (stesse colonne) e fare il bootstrap su quella.
+> Nota sui dati: il CSV del plugin non ha una serie annuale Europa/mondo, perché una serie lunga quanto quella USA, pulita e verificabile non è banale da ricostruire senza rischiare di inventare numeri — e un dato inventato sarebbe peggio del caveat. La colonna inflazione del CSV è la variazione dicembre su dicembre del CPI-U USA, calcolata dagli indici del BLS (fonte primaria); serve a deflazionare la serie americana, non rende la serie europea. Il de-rating (ancorato alle statistiche aggregate DMS) e la guida sulla calibrazione del rendimento atteso ottengono lo stesso scopo senza fabbricare una serie. Per una prova con la storia di altri mercati, dal 1991, c'è l'importatore della sezione «Una serie non USA»: la serie si passa con `--set FILE_STORICO=…`, senza toccare il CSV del plugin.
 
 ## 2. Gli obiettivi non sono indipendenti: il rischio sistemico
 
@@ -34,8 +34,48 @@ La correzione: simulare gli obiettivi **congiuntamente**, estraendo un **unico p
 
 La lettura pratica: le probabilità **marginali** di ciascun obiettivo restano quelle che sono, ma la domanda di resilienza — *qual è il rischio che, in un brutto scenario, salti più di un obiettivo insieme?* — ha una risposta peggiore di quella che il prodotto delle probabilità suggerirebbe. È il motivo per cui un fondo di emergenza adeguato e gli obiettivi essenziali ben coperti vengono **prima**: sono proprio quelli che non possono permettersi di saltare nello stesso anno in cui salta tutto il resto.
 
+## Una serie non USA
+
+Accanto alla serie del plugin si può leggere una serie azionaria non USA, come **prova di robustezza**: le conclusioni reggono anche con la storia di altri mercati? La fonte è la Kenneth French Data Library, gratuita. Il plugin non ne ridistribuisce i dati: il file lo scarica l'utente, e resta nella sua cartella di lavoro.
+
+**1. Scaricare il file** (CSV compresso in uno zip; anni 1991-2025 alla lettura del 30/12/2026):
+
+| File | Mercati | Quando sceglierlo |
+|---|---|---|
+| [`Developed_ex_US_3_Factors`](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/Developed_ex_US_3_Factors_CSV.zip) | mondo sviluppato senza gli USA | la scelta normale: è la storia che manca alla serie del plugin |
+| [`Europe_3_Factors`](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/Europe_3_Factors_CSV.zip) | sola Europa | chi vuole guardare la sola Europa |
+| [`Developed_3_Factors`](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/Developed_3_Factors_CSV.zip) | mondo sviluppato, USA compresi | chi vuole il mondo intero: gli USA vi pesano molto, quindi è la prova meno diversa dalla serie del plugin |
+
+**2. Importarlo**, dalla cartella di lavoro (zip o CSV estratto, senza riaprirlo e risalvarlo in Excel):
+
+```bash
+python "${CLAUDE_SKILL_DIR}/assets/importa-rendimenti.py" Developed_ex_US_3_Factors_CSV.zip
+```
+
+Scrive `rendimenti-Developed_ex_US_3_Factors.csv` (`--out` per un altro nome), con `azionario = Mkt-RF + RF`.
+
+**3. Passarlo agli script.** L'importatore stampa in coda le due righe pronte, con il percorso assoluto (tra virgolette se serve):
+
+- `--set FILE_STORICO=<percorso assoluto>` per `decumulo-obiettivi.py` e, nella skill `it-pianificazione`, per `ponte-pensione.py` e `montecarlo-pensione.py`;
+- `--set MODELLO=bootstrap --set FILE_STORICO=<percorso assoluto>` per `montecarlo-obiettivi.py`, che di default usa la Normale e non legge alcuna serie: senza `MODELLO=bootstrap` avvisa e basta.
+
+Il report dichiara la serie letta («Serie storica: … serie propria») e, sotto i 50 anni, avvisa che è corta; i tre script con `--json` scrivono `serie_storica`. Si lancia lo script due volte, con la serie del plugin e con questa, e si confrontano i due esiti.
+
+**I limiti, da dire insieme al risultato:**
+
+- **Tutto in dollari.** I rendimenti azionari sono nominali in dollari, visti da un investitore USA, come quelli della serie del plugin: manca il cambio con l'euro. I due Monte Carlo ricentrano la media e della serie usano solo la forma; decumulo e ponte usano la serie grezza e leggono rendimenti reali in dollari.
+- **Obbligazioni e inflazione restano USA.** La libreria non ha serie obbligazionarie o dei prezzi di altri paesi: l'importatore prende le due colonne dalla serie del plugin, anno per anno. Un anno che la serie del plugin non ha ancora resta fuori, e lo script lo dice.
+- **35 anni contro 98.** Sono pochi blocchi indipendenti, e il periodo non contiene né gli anni '30 né gli anni '70: le code sono di norma meno severe. La serie importata **affianca** quella del plugin e non la sostituisce; un esito migliore su 35 anni non è una ragione per rilassare il piano. Se l'orizzonte supera la lunghezza della serie gli script girano lo stesso, ripetendo degli anni (il decumulo lo scrive nella sua sezione 2).
+- **Niente de-rating.** Con una serie propria il decumulo salta la lente «USA vs globale»: `DERATING_AZIONARIO` porta la storia USA a uno scenario mondiale, e su dati non USA la correzione sarebbe doppia.
+
+**Errori da evitare:**
+
+- **Per i dati USA lasciare `FILE_STORICO` al valore di default.** Una copia di `rendimenti-storici.csv`, o il suo percorso assoluto, conta come serie propria: i numeri sono gli stessi, ma il decumulo salta la lente «USA vs globale», che lì servirebbe.
+- **Una serie compilata a mano deve avere anni consecutivi e in ordine** (colonne `anno,azionario,obbligazionario,inflazione`, in percento, virgola come separatore e punto decimale; l'inflazione è facoltativa). Gli script leggono le righe nell'ordine in cui sono e non controllano i buchi: un anno mancante o fuori posto falsa i blocchi senza alcun avviso. L'importatore invece i buchi li rifiuta.
+- **Un CSV risalvato da Excel in «CSV UTF-8» comincia con un BOM ed è rifiutato** («riga non valida»); lo stesso con il punto e virgola come separatore. Si rigenera con l'importatore, o si salva in UTF-8 senza BOM da un editor di testo.
+
 ## In sintesi
 
 Due aggiustamenti, una sola direzione: rendere la simulazione meno compiacente. Il primo dice *non confondere la fortuna USA con il rendimento atteso* (calibrazione globale + de-rating). Il secondo dice *non confondere obiettivi indipendenti con obiettivi che condividono il mercato* (simulazione congiunta). Entrambi spostano le conclusioni verso il prudente, ed entrambi sono il tipo di onestà metodologica che un piano serio deve avere. I risultati restano ordini di grandezza per ragionare sul rischio, non garanzie.
 
-Cross-reference: `monte-carlo.md` (il modello, le volatilità per profilo, gli altri limiti), `decumulo.md` (dove il de-rating e il rischio di sequenza si incontrano), e gli script `montecarlo-obiettivi.py` (simulazione congiunta) e `decumulo-obiettivi.py` (de-rating).
+Cross-reference: `monte-carlo.md` (il modello, le volatilità per profilo, gli altri limiti), `decumulo.md` (dove il de-rating e il rischio di sequenza si incontrano), e gli script `montecarlo-obiettivi.py` (simulazione congiunta), `decumulo-obiettivi.py` (de-rating) e `importa-rendimenti.py` (serie non USA).

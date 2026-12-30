@@ -1,12 +1,12 @@
 # Ondata 3, prima parte — calibrazione del capitale umano e rendimenti non USA (design)
 
-Stato: approvata dal proprietario il 30/12/2026; letta da un revisore contro il repository (§6.3, §6.4, §7.2). È la spec della prima parte dell'ondata 3 del programma di completamento (`2026-11-14-completamento-roadmap-design.md`, §8), che ne fissa l'impianto e lascia a questa spec le serie da usare. Issue #71.
+Stato: approvata dal proprietario il 30/12/2026; letta da un revisore contro il repository (§6.3, §6.4, §7.2). **Implementata il 30/12/2026** sul branch di lavoro (piano `docs/sviluppo/piani/2026-12-30-ondata-3-calibrazione.md`); le scelte prese in esecuzione sono nel §14. È la spec della prima parte dell'ondata 3 del programma di completamento (`2026-11-14-completamento-roadmap-design.md`, §8), che ne fissa l'impianto e lascia a questa spec le serie da usare. Issue #71.
 
 > ⚠️ Come il resto del plugin: strumento di pianificazione personale, non consulenza finanziaria, fiscale o previdenziale.
 
 ## 1. Intento
 
-L'ondata 3 è segnata «da febbraio 2027» perché aspetta le circolari INPS. Ma solo due voci su cinque dipendono da quelle circolari. Il proprietario ha deciso il 30/12/2026 di chiudere subito le altre tre, così a febbraio restano solo i numeri delle circolari.
+L'ondata 3 è segnata «da febbraio 2027» perché aspetta le circolari INPS. Ma solo due voci su sei dipendono da quelle circolari. Il proprietario ha deciso il 30/12/2026 di chiudere subito le altre quattro, così a febbraio restano solo i numeri delle circolari.
 
 | Voce | In questa spec | Perché |
 |---|---|---|
@@ -135,7 +135,7 @@ Sono stime per eccesso, per tre ragioni che la reference riporta: i dati contano
 | `autonomo` | 0,20 | 0,20 | giudizio: sopra tutti i dipendenti; GRID non copre gli autonomi |
 | `imprenditore` | 0,25 | 0,25 | giudizio |
 
-`sigma_h` entra solo nella fascia P10-P90 della proiezione (diagnosi 3): bilancio, esposizione, sensibilità e fabbisogno di protezione non cambiano. La fascia stampata è quella dell'**esposizione azionaria totale**, non del reddito: con 0,10 al posto di 0,05 il reddito simulato a 30 anni si allarga da circa ×/÷1,4 a circa ×/÷2, ma i percentili dell'esposizione si muovono poco. Sui due esempi lo spostamento massimo misurato dal revisore è di circa mezzo punto (P10 finale da 29,5% a 29,0% sull'esempio singolo, da 23,8% a 23,5% sul nucleo).
+`sigma_h` entra solo nella fascia P10-P90 della proiezione (diagnosi 3): bilancio, esposizione, sensibilità e fabbisogno di protezione non cambiano. La fascia stampata è quella dell'**esposizione azionaria totale**, non del reddito: con 0,10 al posto di 0,05 il reddito simulato a 30 anni si allarga da circa ×/÷1,4 a circa ×/÷2, ma i percentili dell'esposizione si muovono poco. Sui due esempi lo spostamento massimo, misurato in esecuzione su tutti gli anni, è di 0,76 punti (P10 dell'esempio singolo; 0,66 sul nucleo): a 65 anni il P10 passa da 29,5% a 29,0% sull'esempio singolo e da 23,8% a 23,5% sul nucleo.
 
 ### 6.4 CSV, reference e limiti
 
@@ -229,6 +229,44 @@ Piano in `docs/sviluppo/piani/`, esecuzione per task con revisione, revisione fi
 7. Nessuna opzione nuova per la serie: `--set FILE_STORICO=` con percorso assoluto. Il decumulo con una serie propria non stampa la lente «USA vs globale».
 8. Obbligazioni e inflazione USA nella serie importata.
 9. Un solo importatore, in `it-pianificazione-obiettivi`.
+
+## 14. Scelte prese in esecuzione
+
+Precisano la spec o se ne scostano. Le letture sono in `docs/sviluppo/revisioni/verifica-fonti-ondata-3.md`, i mutanti in `docs/sviluppo/revisioni/esito-ondata-3-calibrazione.json`.
+
+**Numeri riletti**
+
+- Prospetto 5A di ISTAT letto a due decimali: a tempo indeterminato le medie sono 0,58% e 3,04% (non 0,55% e 3,05%), punto medio 1,81%; a termine 3,88% e 13,47% (non 3,9% e 13,45%), punto medio 8,68%. Gli arrotondati 0,02 e 0,09 non cambiano (§6.1).
+- Lo spostamento massimo dei percentili dei due esempi, su tutti gli anni della proiezione, è di 0,76 punti (P10 dell'esempio singolo) e non di circa mezzo punto; il §6.3 è corretto.
+- La media lunga di `R_F` dipende da come si aggrega: 0,14% per trimestri, circa 0,12% per giorni o senza il primo trimestre, che è incompleto. Lo spot della BCE è in capitalizzazione continua e si usa senza conversione: come tasso annuo la differenza di oggi sarebbe circa 1,38% invece di 1,32%. Il default resta 1% (§5).
+- La sensibilità ±1 punto non «copre la distanza» tra oggi e media lunga, che è di 1,18 punti: la reference dice che l'intervallo da 0% a 2% contiene entrambi i livelli (§5).
+- Che le durate Eurostat della disoccupazione siano in corso non si è potuto rileggere sulle pagine di metodo: nella reference è contesto, fuori dal marcatore, e nessun numero ne dipende (§6.2).
+
+**Profili e test**
+
+- Il test sul CSV chiede un marcatore «almeno 2026-12», non esattamente quello, così la riverifica del 2027 non lo rompe (§8).
+- In più rispetto al §8: P10, P50 e P90 di `privato_stabile` chiusi a tre età, con i valori nuovi e con i vecchi in override.
+
+**Importatore** (§7.1)
+
+- Un `-99.99` in testa o in coda alla serie toglie solo quell'anno, con una riga che lo dice; in mezzo è un errore. Prima si tolgono gli anni che la serie del plugin non ha, poi si guardano gli estremi. Contano solo `Mkt-RF` e `RF`.
+- Sono errori anche gli anni non consecutivi, i valori non numerici, una sezione annuale spezzata da una riga vuota o estranea (prima troncava la serie in silenzio) e un file risalvato con altri separatori; il messaggio chiede il file originale.
+- `--out` uguale al file da importare è rifiutato, come quello sulla serie del plugin: il file scaricato andrebbe perso. Un altro file esistente si sovrascrive.
+- Il nome di default viene dal file dentro lo zip, quindi zip e CSV danno lo stesso risultato.
+- Le righe `--set` sono due (la seconda con `MODELLO=bootstrap`) e vanno tra virgolette quando il percorso lo richiede (spazi, `\` di Windows).
+
+**Script che leggono la serie** (§7.2)
+
+- L'avviso sotto i 50 anni nomina solo i decenni che la serie davvero non contiene (gli anni '30, gli anni '70) e dice code «di norma meno severe»: una serie 1965-2010 contiene gli anni '70, e l'esito di un piano può comunque peggiorare.
+- Decumulo: con una serie più corta dell'orizzonte la sezione 2 si fermava con un errore, già con i 30 anni di default. Ora il campione ripete degli anni e una riga lo dice. Blocchi e motore non cambiano.
+- Decumulo e ponte: con una serie propria l'inflazione è descritta come «inflazione anno per anno della serie (colonna inflazione)», perché di un file dell'utente non si sa se sia quella USA; e il testo del buffer non nomina più il mercato USA.
+- Monte Carlo degli obiettivi con `MODELLO=bootstrap`: un file che manca riporta al modello normale con rc 0, come prima; un file che c'è ma non è una serie valida è un errore, rc 1.
+- «Serie propria» si decide dal valore di `FILE_STORICO`, non dal contenuto: una copia della serie del plugin, o il suo percorso assoluto, conta come serie propria e il decumulo salta la lente «USA vs globale». La reference dice di lasciare il default per i dati USA.
+- Non controllati, e dichiarati nella reference: gli anni non consecutivi o fuori ordine di una serie compilata a mano. Un CSV con BOM è rifiutato.
+
+**Documentazione**
+
+- La sezione «Una serie non USA» sta solo in `mercati-e-correlazione.md`, con rimandi dalle altre reference e dalle due skill; in `commands/` nessun rimando, perché i comandi non elencano né importatori né opzioni degli script (§9).
 
 ## Appendice A. Fonti lette il 30/12/2026
 

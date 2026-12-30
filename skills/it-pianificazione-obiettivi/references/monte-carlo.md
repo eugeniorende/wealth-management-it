@@ -121,7 +121,7 @@ Un Monte Carlo è uno strumento per **ragionare sul rischio**, non una prevision
 
 2. **Con la Normale, rendimenti i.i.d.**: ogni anno indipendente e identico al precedente, mentre la realtà ha autocorrelazione e mean reversion. Il `"bootstrap"` a blocchi preserva in parte la sequenza storica, ma resta vincolato al campione disponibile.
 
-3. **Il passato non predice il futuro, e la serie è americana**: il bootstrap usa dati USA 1928-2025, nominali in dollari, di un investitore USA (il mercato con la serie più lunga e i rendimenti più favorevoli — *survivorship/success bias* — e nessuna componente di cambio per chi investe in euro). La ricentratura della media riduce questo bias sulla tendenza centrale, ma la *forma* resta quella della storia americana, che potrebbe non ripetersi. Si può sostituire il CSV con una propria serie.
+3. **Il passato non predice il futuro, e la serie è americana**: il bootstrap usa dati USA 1928-2025, nominali in dollari, di un investitore USA (il mercato con la serie più lunga e i rendimenti più favorevoli — *survivorship/success bias* — e nessuna componente di cambio per chi investe in euro). La ricentratura della media riduce questo bias sulla tendenza centrale, ma la *forma* resta quella della storia americana, che potrebbe non ripetersi. Per provare con i mercati non USA si importa una serie a parte e la si passa con `--set MODELLO=bootstrap --set FILE_STORICO=…`: come, e con quali limiti, in `mercati-e-correlazione.md`, «Una serie non USA».
 
 4. **Volatilità e rendimenti attesi sono ipotesi**: cambiarli (tabella Parametri, o il CSV) cambia i risultati; sono il principale punto di incertezza.
 

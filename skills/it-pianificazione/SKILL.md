@@ -2,7 +2,7 @@
 name: it-pianificazione
 description: "Pianificazione pensionistica integrata per lavoratori dipendenti italiani: previdenza obbligatoria (INPS contributivo), complementare (fondi pensione, PIP, TFR) e proiezione del tenore di vita dopo la pensione. Usa questa skill quando l'utente parla di pensione futura, quando e quanto prenderò di pensione, conferimento del TFR, scelta del fondo pensione (negoziale, aperto, PIP), deduzione €5.300, anzianità contributiva, coefficiente di trasformazione, tasso di sostituzione, gap pensionistico, anticipata vs vecchiaia, riscatto della laurea, anticipazioni del fondo, capitale vs rendita, RITA, uscita anticipata con capitale-ponte, o chiede «ce la farò a mantenere lo stile di vita?». Legge l'estratto conto INPS e lo storico del fondo con gli script della skill. Per autonomi, partite IVA e forfettari usa `it-pianificazione-autonomi`. NON copre dipendenti pubblici, ricongiunzione e totalizzazione (rinvia a INPS o a un consulente). NON sostituisce un consulente previdenziale abilitato."
 metadata:
-  version: "0.16"
+  version: "0.17"
 ---
 
 # it-pianificazione
@@ -413,4 +413,4 @@ Il template usa convenzioni industry-standard (blu = input, nero = formule, verd
 - `assets/riscatto-laurea.py` — riscatto della laurea, agevolato e ordinario a confronto: onere, costo netto dopo la deduzione, rata, pensione lorda in più, anni per rientrare e anticipo sull'anticipata ordinaria; legge con `--from` il JSON di `importa-previdenza.py` e di `proiezione-inps.py`, e con `--json` passa il montante con il riscatto a `proiezione-inps.py --from` (Pattern P7)
 - `assets/ponte-pensione.py` — «posso smettere a X anni?»: Monte Carlo del capitale-ponte dall'uscita alla vecchiaia, RITA integrata, costi permanenti dell'uscita (vedi «Uscita anticipata e RITA»)
 - `assets/montecarlo-pensione.py` — il **Monte Carlo** del tasso di sostituzione: àncora l'INPS al valore deterministico del foglio e simula solo il fondo pensione via block bootstrap sulla serie storica USA nominale in dollari (Damodaran), di cui di default usa solo la forma: la media è ricentrata sul rendimento reale del comparto; con `RICENTRA_MEDIA = False` la serie si deflaziona anno per anno (stesso motore di obiettivi). Restituisce i percentili del tasso di sostituzione, la probabilità di una soglia obiettivo, e la decomposizione àncora-pubblica / banda-di-mercato-complementare. Richiede numpy; usa `rendimenti-storici.csv`
-- `assets/rendimenti-storici.csv` — serie annuale azionario/obbligazionario (Damodaran/NYU Stern, 1928–2025) per il bootstrap; sostituibile con una propria serie
+- `assets/rendimenti-storici.csv` — serie annuale azionario/obbligazionario (Damodaran/NYU Stern, 1928–2025) per il bootstrap; con `--set FILE_STORICO=…` `montecarlo-pensione.py` e `ponte-pensione.py` leggono una serie non USA (come importarla: `mercati-e-correlazione.md` di `it-pianificazione-obiettivi`, «Una serie non USA»)

@@ -123,7 +123,7 @@ Letture del **30/12/2026**. I valori coincidono con quelli dell'Appendice A dell
 | Media degli ultimi 5 anni | media dei giorni dal 30/12/2021, ciascuno meno la SPF del suo trimestre | 0,35% | calcolo |
 | BTP€i 2% 15/02/2037, rendimento lordo all'asta del 24/09/2026 | Banca d'Italia: https://www.bancaditalia.it/media/comunicati/documenti/2026-02/cs_aste_BTP_20260924.pdf | 2,42%, calcolato su capitale e interessi non rivalutati | letto |
 
-La media lunga dipende da come si aggrega: facendola sui giorni invece che sui trimestri dà 0,12% (calcolo). Lo spot della curva è in capitalizzazione continua (nome della serie); la differenza lo usa com'è, senza convertirlo in tasso annuo.
+La media lunga dipende da come si aggrega: facendola sui giorni invece che sui trimestri, o togliendo il primo trimestre che è incompleto, dà 0,12% (calcolo): si legge come «circa 0,1%». Lo spot della curva è in capitalizzazione continua (nome della serie); la differenza lo usa com'è, senza convertirlo in tasso annuo. Convertito, 3,338% diventa e^0,03338 − 1 = 3,394%, circa 0,06 punti in più, e la differenza sarebbe circa 1,38% (calcolo).
 
 ## File «3 Factors» di Kenneth French (importatore dei rendimenti non USA)
 

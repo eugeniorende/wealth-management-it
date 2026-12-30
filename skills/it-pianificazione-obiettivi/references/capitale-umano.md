@@ -66,9 +66,14 @@ Formula: `r_f reale = spot a 10 anni (colonna OBS_VALUE) − inflazione attesa`.
 | Spot a 10 anni al 29/12/2026 | 3,338% |
 | Inflazione attesa, 2026-Q4 | 2,019% |
 | Differenza (calcolo) | 1,32% |
-| Media dal 2004-Q3 al 2026-Q4 (calcolo) | 0,14% |
+| Media dal 2004-Q3 al 2026-Q4 (calcolo) | 0,14%, circa 0,1% |
 
 Il default è 1%: sta tra il livello di oggi e la media lunga, e il capitale umano si sconta su decenni.
+
+Due precisazioni sul calcolo, nostre:
+
+- lo spot della BCE è in capitalizzazione continua e qui si usa com'è, senza conversione. Come tasso annuo sarebbe più alto di circa 0,06 punti, e la differenza di oggi sarebbe circa 1,38% invece di 1,32%;
+- la media lunga dipende da come si aggrega: 0,14% per trimestri, circa 0,12% per giorni o senza il primo trimestre, che è incompleto. Si legge come «circa 0,1%».
 
 **Confronto con i titoli indicizzati.** All'asta del 24/09/2026 il BTP€i 2% con scadenza 15/02/2037 è uscito al 2,42% reale lordo (Banca d'Italia, https://www.bancaditalia.it/media/comunicati/documenti/2026-02/cs_aste_BTP_20260924.pdf). È più alto della misura, e le due date sono diverse: il BTP€i contiene il rischio dell'emittente, che un tasso privo di rischio non deve avere. Per questo è un confronto, non la misura.
 

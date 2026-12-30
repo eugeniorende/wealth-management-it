@@ -1,10 +1,14 @@
-# Passaggio della sessione di sviluppo — 29/12/2026
+# Passaggio della sessione di sviluppo — 30/12/2026
 
-Documento per riprendere lo sviluppo in un'altra sessione (Claude Code in cloud o su un'altra macchina). Sostituisce la versione del 07/11/2026, che si fermava alla 0.12.0, e prima ancora quella del 24/10/2026; i §§ 2.1-2.8 restano la storia della 0.11.0 e di T13, il § 2.9 copre i temi entrati dopo, il § 3 è lo stato di fine ondata 1, e il § 1 porta in testa l'ondata 4 (parte sulla protezione), completa al 29/12/2026, e sotto la storia di prima; cosa fare adesso è nel § 3.2. Tutto ciò che serve è nel repository: questo file, `ROADMAP.md`, `docs/audit-2026-10.md` e i dati in `docs/sviluppo/`.
+Documento per riprendere lo sviluppo in un'altra sessione (Claude Code in cloud o su un'altra macchina). Sostituisce la versione del 07/11/2026, che si fermava alla 0.12.0, e prima ancora quella del 24/10/2026; i §§ 2.1-2.8 restano la storia della 0.11.0 e di T13, il § 2.9 copre i temi entrati dopo, il § 3 è lo stato di fine ondata 1, e il § 1 porta in testa la prima parte dell'ondata 3 (calibrazione e rendimenti non USA), completa sul branch di lavoro al 30/12/2026, poi l'ondata 4 (parte sulla protezione) e la storia di prima; cosa fare adesso è nei §§ 3.2 e 3.3. Tutto ciò che serve è nel repository: questo file, `ROADMAP.md`, `docs/audit-2026-10.md` e i dati in `docs/sviluppo/`.
 
 ## 1. Dove siamo
 
-- **Stato al 29/12/2026, ondata 4, parte sulla protezione.** È **unita a `develop` con la PR #78** (merge commit `cd4873d`, 29/12/2026; issue #73 chiusa) e **non rilasciata**: la 0.16.0 non è uscita, il manifest dice ancora 0.14.0 e le voci sono nella sezione «Non rilasciato» del changelog. Il branch di sessione `claude/dazzling-fermi-p2llx1` è stato cancellato su GitHub dopo il merge e ricreato da `develop` per i rilievi rimandati (issue #77). L'ondata 3 (calibrazione e parametri 2027, da febbraio 2027) non è cominciata, e l'aggiustamento dei target dell'ondata 4 aspetta ancora la decisione sulla postura. Lo stesso giorno, con la PR #76 (merge commit `1627ac6`), è entrata su `develop` l'igiene della suite (issue #72).
+- **Stato al 30/12/2026, ondata 3, prima parte: calibrazione e rendimenti non USA.** È completa sul branch di sessione `claude/dazzling-fermi-p2llx1`, ripartito da `develop` a `5fa14e4`; la pull request su `develop` non è ancora aperta e nulla è rilasciato. Il proprietario ha diviso l'ondata il 30/12/2026: le voci 3.1, 3.2, 3.4 e 3.5 non dipendono dalle circolari INPS e sono qui; NASpI (3.3) e parametri 2027 (3.6) restano per febbraio 2027 e tengono aperta la issue #71. I seguiti dell'ondata 4 (issue #77, chiusa) sono su `develop` con la PR #79 (merge commit `5fa14e4`, 29/12/2026).
+  - **Che cosa è stato costruito**: `p_u` e `sigma_h` dei profili del capitale umano ricalibrati su ISTAT e GRID, con la natura di ogni parametro nel CSV e il suo marcatore; la misura di `R_F` con le fonti BCE (il default resta 1%); `importa-rendimenti.py`, che porta nella cartella di lavoro una serie azionaria non USA della libreria di French; i quattro script con `FILE_STORICO` che dichiarano la serie letta. **I percentili della lente cambiano** (al più 0,76 punti sui due esempi) e con `privato_stabile` anche il capitale umano: tabelle in «Output cambiati» del CHANGELOG. Skill: it-pianificazione-obiettivi 0.29, it-pianificazione 0.17.
+  - **Come è stata eseguita**: spec `docs/sviluppo/specs/2026-12-30-ondata-3-calibrazione-design.md`, piano `docs/sviluppo/piani/2026-12-30-ondata-3-calibrazione.md`, cinque task, ognuno con un esecutore e un revisore con contesto fresco; fonti rilette nel registro `docs/sviluppo/revisioni/verifica-fonti-ondata-3.md`. Mutanti in `docs/sviluppo/revisioni/esito-ondata-3-calibrazione.json`; l'esito della revisione finale dell'intero branch va nella chiave `revisione_finale` dello stesso file, che finché è `null` non è stata registrata.
+  - **Suite**: 276 test in `tests/run_tests.py`.
+- **Stato al 29/12/2026, ondata 4, parte sulla protezione.** È **unita a `develop` con la PR #78** (merge commit `cd4873d`, 29/12/2026; issue #73 chiusa) e **non rilasciata**: la 0.16.0 non è uscita, il manifest dice ancora 0.14.0 e le voci sono nella sezione «Non rilasciato» del changelog. Il branch di sessione `claude/dazzling-fermi-p2llx1` è stato cancellato su GitHub dopo il merge e ricreato da `develop` per i rilievi rimandati (issue #77). L'ondata 3 a quella data non era cominciata (vedi sopra), e l'aggiustamento dei target dell'ondata 4 aspetta ancora la decisione sulla postura. Lo stesso giorno, con la PR #76 (merge commit `1627ac6`), è entrata su `develop` l'igiene della suite (issue #72).
   - **Che cosa è stato costruito**: `fabbisogno-protezione.py` in it-pianificazione-obiettivi (fabbisogno in caso di morte e di invalidità totale anno per anno, in due misure, con la forma della copertura, lo scoperto e il conto della detrazione dei premi); tre reference (`fabbisogno-protezione.md`, `superstiti-e-invalidita.md`, `polizze-rischio.md`) con il verbale delle fonti; il comando `/protezione`; lo Step 9 della skill; la sezione «Protezione» del cruscotto; il confronto del fabbisogno tra due revisioni, con il contratto di input e il template di it-revisione; la sezione nella versione anonimizzata, con gli importi in indice e senza il conto fiscale. Skill: it-pianificazione-obiettivi 0.27, it-pianificazione 0.16, it-revisione 0.12, it-tax-optimization 0.12; dopo la issue #77, it-pianificazione-obiettivi 0.28 e it-revisione 0.13.
   - **Come è stata eseguita**: spec `docs/sviluppo/specs/2026-12-29-ondata-4-protezione-design.md`, due piani (`docs/sviluppo/piani/2026-12-29-ondata-4-protezione-modello.md` e `docs/sviluppo/piani/2026-12-29-ondata-4-protezione-cruscotto.md`), quindici task, ognuno con un esecutore e un revisore con contesto fresco (la sola documentazione di chiusura è passata dalla revisione finale). Poi una revisione finale dell'intero branch (nessun rilievo critico, due importanti), una sola passata di correzioni e un riesame mirato, che le ha accettate. Il workflow `review-tema-roadmap.js` non è stato lanciato. Esito e mutanti in `docs/sviluppo/revisioni/esito-ondata-4-protezione.json`.
   - **Suite e branch**: 257 test in `tests/run_tests.py` dopo la issue #77 (253 alla PR #78). Il branch dell'ondata partiva da `develop` a `1627ac6`; quello della #77 parte da `cd4873d`.
@@ -124,7 +128,7 @@ Con il calendario del README («Freshness fiscale»):
 **Ondate 2, 3 e 4**, con le date da cui dipendono (dal «Programma di completamento» della ROADMAP; ciascuna avrà la propria spec prima del piano):
 
 - **Ondata 2, capitale umano, il modello** (0.14.0): **fatta il 30/11/2026** (PR #67): volatilità personale del reddito dall'estratto INPS; secondo reddito del nucleo.
-- **Ondata 3, calibrazione e parametri 2027** (0.15.0, da febbraio 2027, quando sono uscite le circolari INPS): `R_F`, `p_u` e `durata_anni`, NASpI, `sigma_h`, rendimenti azionari non USA, parametri 2027 del calendario del README.
+- **Ondata 3, calibrazione e parametri 2027** (0.15.0), divisa in due il 30/12/2026: la prima parte (`R_F`, `p_u` e `durata_anni`, `sigma_h`, rendimenti azionari non USA) è completa sul branch di lavoro (§ 3.3); la seconda (NASpI e parametri 2027 del calendario del README) va fatta da febbraio 2027, quando sono uscite le circolari INPS.
 - **Ondata 4, postura** (0.16.0, prima di giugno 2027 o dopo la riverifica dei marcatori): polizza vita; aggiustamento dei target, che aspetta dal proprietario la decisione sulla postura.
 - **Igiene della suite, con scadenza**: prima di luglio 2027 il test del filtro `--only`/`--skip` pretende che il test di freshness passi, e dalla scadenza dei marcatori di giugno 2026 fermerebbe la CI delle PR; entro metà settembre 2027 `_json_esempio()` fissa `ANNI=25` e i test del cruscotto che usano quella fixture cadono quando la persona della fixture compie 38 anni arrotondati.
 
@@ -208,7 +212,7 @@ Le altre (diritto dei figli a fine anno, 750 euro solo per il caso morte, Gestio
 
 - La riduzione di 440 euro sui premi di contratti fino al 2024: solo istruzioni in bozza (730/2027 e Redditi PF 2027), nessun documento li nomina. Da riguardare sulle istruzioni definitive.
 - La tabella dei coefficienti di trasformazione 2027-2028: lavoro.gov.it non era raggiungibile; decreto, data e decorrenza sono confermati dal comunicato in Gazzetta, i valori restano quelli letti a novembre.
-- I valori 2027 (ondata 3). Importi INAIL e soglie dell'invalidità civile sono fuori perimetro e non letti.
+- I valori 2027 (ondata 3, seconda parte). Importi INAIL e soglie dell'invalidità civile sono fuori perimetro e non letti.
 - Aspetto della pagina: controllata a occhio il 29/12/2026 la sezione «Protezione» in tema scuro, a 375 px e a 1280 px, su schermate di Chromium con l'esempio (gate chiuso) e con dati di prova a gate aperto. Nessun grafico tagliato, nessuna tabella che trabocca, testo leggibile; nessuna modifica. Restano non guardati il tema chiaro e le altre sezioni.
 
 **3. Rilievi minori rimandati.** Chiusi con la issue #77; restano:
@@ -226,6 +230,39 @@ Le altre (diritto dei figli a fine anno, 750 euro solo per il caso morte, Gestio
 - Decidere la postura per l'aggiustamento dei target (la voce che tiene aperta l'ondata 4).
 - Il rilascio della 0.16.0, compreso l'ordine rispetto alla 0.15.0 (spec §11).
 - La pubblicazione della pagina del cruscotto come Artifact, anche anonimizzata.
+
+### 3.3 Dopo la prima parte dell'ondata 3 (calibrazione)
+
+**1. Scelte prese in esecuzione, da confermare o ribaltare.** L'elenco completo è nella spec §14; quelle che contano di più:
+
+- **`sigma_h` all'estremo basso dell'evidenza GRID** e `pubblico` a 0,05, metà di `privato_stabile`: il secondo è giudizio, perché GRID non copre i pubblici.
+- **Spostamento dei percentili**: al più 0,76 punti sui due esempi, più del «circa mezzo punto» che la spec diceva all'approvazione.
+- **`R_F` a 1%**: sta tra il livello di oggi (1,32%) e la media dal 2004 (circa 0,1%). Lo spot della BCE è in capitalizzazione continua ed è usato senza conversione (come tasso annuo la differenza sarebbe circa 1,38%).
+- **Serie propria riconosciuta dal valore di `FILE_STORICO`**, non dal contenuto: una copia della serie del plugin conta come propria e il decumulo salta la lente «USA vs globale». La reference dice di lasciare il default per i dati USA.
+
+**2. La seconda parte dell'ondata, da febbraio 2027** (issue #71, che resta aperta): vuole una spec sua.
+
+- NASpI (voce 3.3): importi 2027 dalla circolare INPS e sostituzione calcolata dalla retribuzione lorda; oggi `naspi` nel CSV dei profili è l'unica natura «da verificare».
+- Parametri 2027 del calendario del README (voce 3.6): legge di bilancio, circolari INPS, serie Damodaran e CPI di dicembre 2026.
+
+**3. Rilettura annuale delle fonti** (righe nel calendario del README, metodo in `capitale-umano.md`, letture in `verifica-fonti-ondata-3.md`).
+
+- Ottobre: Prospetto 5A di ISTAT, per `p_u`. Dicembre: curva BCE e Survey of Professional Forecasters, per `R_F`. Quando GRID aggiorna l'Italia, oggi ferma al 2016: `sigma_h`.
+- Dopo l'aggiornamento di gennaio della serie Damodaran, chi usa una serie importata può rifare l'importazione: l'anno 2026 entra solo quando ce l'ha anche la serie del plugin.
+- Non riletto: che le durate Eurostat della disoccupazione siano in corso. È contesto, nessun numero ne dipende.
+
+**4. Limiti noti, lasciati.**
+
+- Gli anni non consecutivi o fuori ordine di una serie compilata a mano non sono controllati dagli script, e un CSV con BOM è rifiutato con «riga non valida» senza nominare il BOM: la reference avverte di entrambi.
+- La quota permanente del 20% in `importa-previdenza.py` non è cambiata: con la stessa regola GRID darebbe 0,36-0,40, stima per eccesso (limite dichiarato in reference).
+- Le correzioni per Windows dell'importatore sono provate solo su Linux: le conferma la CI.
+- «plugin 0.16.0» accanto alle versioni 0.29 e 0.17 nella storia delle skill va ricontrollato al rilascio, come per l'ondata 4: l'ordine tra 0.15.0 e 0.16.0 non è deciso, e le due ondate stanno nella stessa sezione «Non rilasciato».
+
+**5. Cosa resta al proprietario.**
+
+- La pull request del branch su `develop` e il merge.
+- Leggere «Output cambiati» del CHANGELOG prima della prossima revisione annuale: una parte delle differenze nella sezione del capitale umano può venire dai profili nuovi.
+- Provare `importa-rendimenti.py` sul file vero e confrontare il decumulo con le due serie.
 
 ## 4. Regole di lavoro
 
@@ -266,5 +303,6 @@ In CI: `RICHIEDI_LIBREOFFICE=1` rende obbligatori i test Excel e `RICHIEDI_BROWS
 - Passaggio del 21/10/2026: stato prima della 0.10.0, temi su branch separati, note fuori perimetro (§ 4 di allora): tutto chiuso tranne il conteggio dei test del README (§ 2.1).
 - `docs/sviluppo/revisioni/`: `review-<tema>.json` (esiti delle revisioni avversariali: `confermati`, `contesi`, `non_verificati`) ed `esito-<tema>.json` (cosa è stato applicato), uno per tema; esito-t2, esito-t3 ed esito-t13 ricostruiti con la PR #47. Per la 0.11.0: esito-t9a, esito-t9bcd, esito-t12 ed esito-t14 (quest'ultimo copre anche la PR #49). Dopo: esito-t13b e esito-t16a; per T15 e T17 l'esito della revisione finale è nei commit di correzione (`9772053`, `cfac020`, `daa37cc`, `83c51da`), senza file JSON.
 - Ondata 4, protezione: spec `docs/sviluppo/specs/2026-12-29-ondata-4-protezione-design.md`; piani `docs/sviluppo/piani/2026-12-29-ondata-4-protezione-modello.md` e `-cruscotto.md`; verbale delle fonti `docs/sviluppo/revisioni/verifica-fonti-ondata-4.md`; esito `docs/sviluppo/revisioni/esito-ondata-4-protezione.json`.
+- Ondata 3, prima parte: spec `docs/sviluppo/specs/2026-12-30-ondata-3-calibrazione-design.md`; piano `docs/sviluppo/piani/2026-12-30-ondata-3-calibrazione.md`; registro delle fonti `docs/sviluppo/revisioni/verifica-fonti-ondata-3.md`; mutanti ed esito `docs/sviluppo/revisioni/esito-ondata-3-calibrazione.json`.
 - `docs/sviluppo/t11/`: `mappa-nuovo-tuir.md` e `doppie-citazioni.md` sono bozze storiche, già integrate nella reference; i verbali `verifica-2026-10-22-*.md` sono la fonte delle corrispondenze 2027.
 - Circ. AdE 30/E/2023: il PDF sul sito AdE dà 404; copia integrale su dirittobancario.it.
