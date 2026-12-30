@@ -48,7 +48,7 @@ COLONNE_FRENCH = ["", "Mkt-RF", "SMB", "HML", "RF"]
 _ALTERATO = ("il file è probabilmente stato modificato o risalvato (per esempio da un foglio di calcolo): "
              "serve quello originale scaricato dalla libreria")
 _QUI = os.path.dirname(os.path.abspath(__file__))
-# le due copie della serie del plugin, su cui --out non può scrivere
+# le due copie della serie del plugin, su cui --out e --json non possono scrivere
 _SERIE_PLUGIN = (os.path.join(_QUI, "rendimenti-storici.csv"),
                  os.path.join(_QUI, "..", "..", "it-pianificazione", "assets", "rendimenti-storici.csv"))
 
@@ -89,7 +89,7 @@ def sezione_annuale(righe):
     intestazione = [c.strip() for c in dati[0].split(",")] if dati else []
     if intestazione != COLONNE_FRENCH:
         errore(f"la sezione annuale non ha le colonne attese Mkt-RF,SMB,HML,RF (trovato: {','.join(intestazione)!r}); "
-               f"{_ALTERATO}")
+               f"{_ALTERATO}, oppure non è un file «3 Factors»")
     anni = []
     for j, riga in enumerate(dati[1:], 1):
         if not re.match(r"\d{4}", riga):
@@ -189,6 +189,11 @@ def main():
         errore(f"--out punta alla serie del plugin ({out}): scegli un altro percorso, nella tua cartella di lavoro")
     if stesso_file(out, args.file):
         errore(f"--out punta al file da importare ({out}), che andrebbe perso: scegli un altro percorso")
+    if args.json:   # prima di scrivere qualunque cosa: --json arriva per ultimo e coprirebbe il file
+        for altro, cosa in ((args.file, "al file da importare"), (out, "allo stesso file di --out, la serie"),
+                            *((s, "alla serie del plugin") for s in _SERIE_PLUGIN)):
+            if stesso_file(args.json, altro):
+                errore(f"--json punta {cosa} ({args.json}), che andrebbe perso: scegli un altro percorso")
     scrivi_serie(out, serie, nome)
     out = os.path.realpath(out)
     primo, ultimo = serie[0][0], serie[-1][0]

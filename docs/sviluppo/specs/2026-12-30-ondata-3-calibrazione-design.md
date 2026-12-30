@@ -99,6 +99,8 @@ Le due colonne del prospetto sono una forchetta. «Verso disoccupato» sottostim
 | Tempo indeterminato | 0,55% | 3,05% | 1,8% | 0,02 |
 | A termine | 3,9% | 13,45% | 8,7% | 0,09 |
 
+Le medie sono quelle lette all'approvazione, a un decimale; quelle rilette a due decimali sono nel §14 e non cambiano `p_u`.
+
 | Profilo | Oggi | Nuovo | Natura |
 |---|---|---|---|
 | `privato_stabile` | 0,03 | **0,02** | calcolo su dati ISTAT (riga «tempo indeterminato», che comprende anche i pubblici) |
@@ -124,7 +126,7 @@ Fonte: Global Repository of Income Dynamics (GRID), Italia, dipendenti privati d
 | Tutti i dipendenti privati | 0,165 | 0,170 |
 | Fascia centrale di reddito permanente (ranghi 45-55) | 0,111 | 0,124 |
 
-Sono stime per eccesso, per tre ragioni che la reference riporta: i dati contano anche i periodi senza lavoro, che nel modello stanno già in `p_u`; la parte che rientra non è indipendente da un anno all'altro; il divisore 2,563 presume una distribuzione normale e le variazioni dei redditi hanno code pesanti. Per questo i profili prendono **l'estremo basso** dell'evidenza, arrotondato per difetto a passi di 0,05.
+Sono stime per eccesso, per due ragioni che la reference riporta: i dati contano anche i periodi senza lavoro, che nel modello stanno già in `p_u`; la parte che rientra non è indipendente da un anno all'altro. Il divisore 2,563 aggiunge un'incertezza di segno ignoto: presume una distribuzione normale, e le variazioni dei redditi hanno code pesanti. Sui ranghi 45-55 la quota permanente implicita è 0,80 nell'ultimo anno e 1,14 sulle medie di 10 anni: sopra 1 è impossibile, quindi su quella fascia il modello della formula non regge (§14). Per questo i profili prendono **l'estremo basso** dell'evidenza, arrotondato per difetto a passi di 0,05.
 
 | Profilo | Oggi | Nuovo | Natura |
 |---|---|---|---|
@@ -141,7 +143,7 @@ Sono stime per eccesso, per tre ragioni che la reference riporta: i dati contano
 
 - **CSV dei profili**: le colonne `fonte` e `natura` si aggiornano riga per riga. Ai valori di `natura` si aggiunge «calcolo su dati» (ente, tavola, anno). L'intestazione del CSV prende data e marcatore `Verificato: 2026-12`, e il CSV entra in `OBBLIGATI_FRESHNESS`. Oggi `marcatori_freshness()` legge solo `.py` e `.md`: la scansione si estende ai `.csv` di `skills/`.
 - **Reference**: la sezione dei profili di `capitale-umano.md` riporta per ogni parametro la fonte, l'indirizzo, i filtri di scarico e la formula. La frase «i valori di `p_u` e `ν` sono calibrazioni di giudizio da verificare (… ROADMAP, tema T16)» si riscrive con lo stato vero.
-- **Limite dichiarato, quota permanente**: `importa-previdenza.py` assume che il 20% della varianza delle variazioni annue sia permanente. Con la regola del §6.3 GRID dà 0,36-0,40 su tutti i dipendenti privati, stima per eccesso per le stesse ragioni. La reference lo dice; il 20% non cambia in questa ondata.
+- **Limite dichiarato, quota permanente**: `importa-previdenza.py` assume che il 20% della varianza delle variazioni annue sia permanente. Con la regola del §6.3 GRID dà 0,36-0,40 su tutti i dipendenti privati, stima per eccesso per le stesse ragioni, e 0,80-1,14 sui ranghi 45-55, dove il modello non regge. La reference lo dice; il 20% non cambia in questa ondata.
 - **Limite dichiarato, stima personale**: dopo l'ondata, l'indicazione personale dall'estratto INPS sarà spesso più bassa del profilo. La reference spiega perché (l'estratto di una persona con carriera continua non contiene i cambi di lavoro e le uscite che i dati di popolazione contengono).
 
 ### 6.5 Output cambiati
@@ -242,6 +244,13 @@ Precisano la spec o se ne scostano. Le letture sono in `docs/sviluppo/revisioni/
 - La sensibilità ±1 punto non «copre la distanza» tra oggi e media lunga, che è di 1,18 punti: la reference dice che l'intervallo da 0% a 2% contiene entrambi i livelli (§5).
 - Che le durate Eurostat della disoccupazione siano in corso non si è potuto rileggere sulle pagine di metodo: nella reference è contesto, fuori dal marcatore, e nessun numero ne dipende (§6.2).
 
+**Dopo la revisione finale dell'intero branch**
+
+- `sigma_h` (§6.3): le ragioni della «stima per eccesso» sono due e non tre. Le code pesanti spostano la stima in su se stanno nella parte che rientra, in giù se stanno in quella permanente: sono un'incertezza di segno ignoto. Taciuto fin qui e ora scritto: sui ranghi 45-55 la quota permanente implicita è 0,80 (2011) e 1,14 (medie di 10 anni), sopra 1 nel secondo caso, quindi lì il modello della formula non regge. I valori del CSV non cambiano.
+- Una serie propria con il BOM si legge (§7.2), e gli anni ripetuti, fuori ordine o con buchi sono un errore che nomina il primo anno sbagliato.
+- `--json` dell'importatore ha le stesse protezioni di `--out`, e non può essere il file di `--out` (§7.1).
+- Il Monte Carlo pensione con `RICENTRA_MEDIA=False` e una serie propria senza la colonna inflazione dichiara l'inflazione costante che usa, come decumulo e ponte.
+
 **Profili e test**
 
 - Il test sul CSV chiede un marcatore «almeno 2026-12», non esattamente quello, così la riverifica del 2027 non lo rompe (§8).
@@ -262,7 +271,7 @@ Precisano la spec o se ne scostano. Le letture sono in `docs/sviluppo/revisioni/
 - Decumulo e ponte: con una serie propria l'inflazione è descritta come «inflazione anno per anno della serie (colonna inflazione)», perché di un file dell'utente non si sa se sia quella USA; e il testo del buffer non nomina più il mercato USA.
 - Monte Carlo degli obiettivi con `MODELLO=bootstrap`: un file che manca riporta al modello normale con rc 0, come prima; un file che c'è ma non è una serie valida è un errore, rc 1.
 - «Serie propria» si decide dal valore di `FILE_STORICO`, non dal contenuto: una copia della serie del plugin, o il suo percorso assoluto, conta come serie propria e il decumulo salta la lente «USA vs globale». La reference dice di lasciare il default per i dati USA.
-- Non controllati, e dichiarati nella reference: gli anni non consecutivi o fuori ordine di una serie compilata a mano. Un CSV con BOM è rifiutato.
+- Il JSON ottenuto con una serie propria non va nel cruscotto né nella revisione annuale: `genera-cruscotto.py` non legge `serie_storica` e la probabilità sembrerebbe una come le altre. La reference lo dice; il cruscotto non cambia in questa ondata.
 
 **Documentazione**
 
@@ -278,7 +287,7 @@ Lette da un ricercatore sulla fonte primaria, salvo dove è scritto «calcolo».
 | Inflazione attesa di lungo periodo | BCE SPF, `SPF.Q.U2.HICP.POINT.LT.Q.AVG` | 2,019% (2026-Q4) |
 | Differenza | calcolo | 1,32%; media 2004-2026 0,14%; ultimi 5 anni 0,35% |
 | BTP€i 2037, asta del 24/09/2026 | Banca d'Italia | 2,42% lordo |
-| Transizioni a 12 mesi | ISTAT, componente longitudinale FdL, Prospetto 5A | indeterminato: 0,7 / 0,4 verso disoccupato, 3,9 / 2,2 verso non occupato; a termine: 4,8 / 3,0 e 16,2 / 10,7; autonomi: 0,6 / 0,4 e 3,8 / 2,1 |
+| Transizioni a 12 mesi (a due decimali: vedi §14) | ISTAT, componente longitudinale FdL, Prospetto 5A | indeterminato: 0,7 / 0,4 verso disoccupato, 3,9 / 2,2 verso non occupato; a termine: 4,8 / 3,0 e 16,2 / 10,7; autonomi: 0,6 / 0,4 e 3,8 / 2,1 |
 | NASpI, giornate per beneficiario | INPS, XXV Rapporto annuale | 128 (2025) |
 | Crescita residua dei redditi, 25-55 anni | GRID Italia, `p10_`, `p90_` di `resid_d1yr` e `resid_d5yr` | P90−P10 a 1 anno 0,707 (2015), a 5 anni 1,102 (2011) |
 | `sigma_perm` | calcolo su GRID | 0,165 (totale), 0,111 (ranghi 45-55); medie di 10 anni 0,170 e 0,124 |

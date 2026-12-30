@@ -7,7 +7,33 @@
   "docs/sviluppo/piani/2026-12-30-ondata-3-calibrazione.md"
  ],
  "esecuzione": "cinque task, un esecutore e un revisore con contesto fresco per ciascuno; la revisione finale dell'intero branch va in «revisione_finale»",
- "revisione_finale": null,
+ "revisione_finale": {
+  "data": "30/12/2026",
+  "intervallo": "5fa14e4..095f29a",
+  "verdetto": "Pronto dopo le correzioni",
+  "gravi": 0,
+  "numeri_sbagliati": 0,
+  "importanti": [
+   "I1, sigma_h: la quota permanente implicita sui ranghi 45-55, i dati di privato_stabile, non era dichiarata: 0,80 nel 2011 e 1,14 sulle medie di 10 anni, e sopra 1 il modello della formula non regge. La terza ragione della «stima per eccesso» (code pesanti) non vale in generale: è un'incertezza di segno ignoto, e le ragioni diventano due. Corretti reference, registro delle fonti e spec §6.3, §6.4 e §14; nessun valore del CSV cambia"
+  ],
+  "minori_corretti": [
+   "M1, serie propria con BOM: ora si legge (utf-8-sig nelle due copie del motore), con un test",
+   "M2, serie propria con anni ripetuti, fuori ordine o con buchi: errore, rc 1, che nomina il primo anno sbagliato, con un test",
+   "M3, --json dell'importatore uguale al file da importare, a --out o alla serie del plugin: rifiutato prima di scrivere, con un test",
+   "M4, messaggio sulle colonne: aggiunto «oppure non è un file «3 Factors»», con un test",
+   "M5, il cruscotto non legge serie_storica: la reference dice di non passargli i JSON ottenuti con una serie propria; possibile seguito in HANDOFF, script invariato",
+   "M6, il file «3 Factors» degli USA è accettato: la reference dice di usare la serie di default",
+   "Monte Carlo pensione, RICENTRA_MEDIA=False e serie propria senza inflazione: il report dichiara l'inflazione costante di ripiego, con un test",
+   "mutante 24 descritto a parole; README, dove finisce il percorso della serie; rimandi al §14 nella spec §6.1 e nell'Appendice A"
+  ],
+  "resta_aperto": [
+   "FILE_STORICO=3 con MODELLO=bootstrap in montecarlo-obiettivi.py: TypeError, preesistente e con un ingresso irrealistico",
+   "serie_propria: con un valore di FILE_STORICO che non è una stringa il testo dell'eccezione dentro l'ERRORE è in inglese",
+   "piccola duplicazione di inflazione_usata() tra decumulo-obiettivi.py e ponte-pensione.py",
+   "Windows verificato solo leggendo il codice: lo dirà la CI della pull request"
+  ],
+  "riesame_delle_correzioni": null
+ },
  "non_verificati": [
   "che le durate Eurostat della disoccupazione siano durate in corso: non trovato sulle pagine di metodo aperte; è contesto e nessun numero ne dipende",
   "le correzioni per Windows dell'importatore (virgolette, percorsi): provate solo su Linux, le conferma la CI",
@@ -15,13 +41,11 @@
  ],
  "rimandati": [
   "NASpI (voce 3.3) e parametri 2027 (voce 3.6): seconda parte dell'ondata, da febbraio 2027, issue #71",
-  "anni non consecutivi o fuori ordine in una serie compilata a mano: non controllati dagli script, dichiarati nella reference",
-  "CSV con BOM: rifiutato con «riga non valida», senza nominare il BOM; dichiarato nella reference",
   "copia o percorso assoluto della serie del plugin: vale come serie propria e il decumulo salta la lente «USA vs globale»; la reference dice di lasciare il default",
   "«plugin 0.16.0» nella storia delle skill da ricontrollare al rilascio"
  ],
- "suite": "276 test su 276, con browser e LibreOffice obbligatori, nessuno saltato; claude plugin validate . --strict superato",
- "mutanti_nota": "24 mutanti su una copia di lavoro, uno alla volta, ognuno con «python3 -B tests/run_tests.py --only O3» (19 test): tutti uccisi, nessun test aggiunto per chiuderne uno. L'elenco dei test caduti riguarda il solo gruppo O3. I mutanti del motore toccano tutte e due le copie, tranne il 24.",
+ "suite": "280 test su 280, con browser e LibreOffice obbligatori, nessuno saltato; claude plugin validate . --strict superato",
+ "mutanti_nota": "24 mutanti su una copia di lavoro, uno alla volta, ognuno con «python3 -B tests/run_tests.py --only O3» (19 test, prima delle correzioni della revisione finale): tutti uccisi, nessun test aggiunto per chiuderne uno. L'elenco dei test caduti riguarda il solo gruppo O3. I mutanti del motore toccano tutte e due le copie, tranne il 24.",
  "mutanti": [
   {
    "nome": "1 punto medio di p_u: 0,02 -> 0,03 in privato_stabile",
@@ -274,7 +298,7 @@
    "file": [
     "skills/it-pianificazione-obiettivi/assets/motore_bootstrap.py"
    ],
-   "modifica": "`SOGLIA_SERIE_CORTA = 50` -> `SOGLIA_SERIE_CORTA = 50`",
+   "modifica": "uno spazio in più dopo `50` in `SOGLIA_SERIE_CORTA = 50`, nella sola copia di it-pianificazione-obiettivi",
    "test_che_fallisce": [
     "O3 serie: motore, serie_propria e righe (due copie identiche)"
    ]

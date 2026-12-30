@@ -204,11 +204,12 @@ def _righe_storico(path_csv):
     Un percorso relativo si risolve rispetto alla cartella del motore, dove stanno anche gli
     script e rendimenti-storici.csv: così gli script funzionano lanciati dalla cartella di
     lavoro dell'utente. Per una serie propria, passare un percorso assoluto.
+    utf-8-sig: il «CSV UTF-8» di Excel comincia con un BOM.
     """
     if not os.path.isabs(path_csv):
         path_csv = os.path.join(os.path.dirname(os.path.abspath(__file__)), path_csv)
     righe = []
-    with open(path_csv, encoding="utf-8") as f:
+    with open(path_csv, encoding="utf-8-sig") as f:
         for riga in f:
             riga = riga.strip()
             if not riga or riga.startswith("#") or riga.lower().startswith("anno"):
@@ -247,6 +248,7 @@ def serie_propria(path_csv):
     Ritorna {"file": nome senza cartella, "anni", "primo", "ultimo"}: il nome senza cartella perché finisce
     nel report e nel JSON, che si condividono. Controlla ogni riga prima delle simulazioni: file che non si
     legge, senza righe o con valori che non sono numeri → ERRORE (rc 1) invece di un traceback a metà report.
+    Gli anni devono essere consecutivi e in ordine: un anno ripetuto, mancante o fuori posto falserebbe i blocchi.
     """
     if path_csv == SERIE_DEFAULT:
         return None
@@ -269,6 +271,10 @@ def serie_propria(path_csv):
         if not valida:
             raise SystemExit(f"ERRORE: riga non valida nella serie storica {path_csv}: {','.join(celle)!r} "
                              f"(attesi anno,azionario,obbligazionario[,inflazione], in numeri)")
+    for prima, anno in zip(anni, anni[1:]):
+        if anno != prima + 1:
+            raise SystemExit(f"ERRORE: anni non consecutivi nella serie storica {path_csv}: dopo il {prima} viene il "
+                             f"{anno}, atteso il {prima + 1} (una riga per anno, in ordine e senza buchi)")
     return {"file": os.path.basename(path_csv), "anni": len(anni), "primo": min(anni), "ultimo": max(anni)}
 
 

@@ -59,6 +59,9 @@ Ogni skill ha anche una versione propria (`metadata.version` nel frontmatter di 
   - `montecarlo-obiettivi.py`, `decumulo-obiettivi.py`, `montecarlo-pensione.py` e `ponte-pensione.py` dichiarano la serie letta con `--set FILE_STORICO=…`: una riga nel report, un avviso sotto i 50 anni, la chiave `serie_storica` nel JSON (il decumulo non ha `--json`). Con una serie propria il decumulo non stampa la lente «USA vs globale». Il Monte Carlo degli obiettivi in modello normale avvisa che la serie non è usata.
   - Un `FILE_STORICO` che non esiste o non è una serie valida dà un errore chiaro invece di un traceback; nel Monte Carlo degli obiettivi un file che manca riporta ancora al modello normale.
   - Decumulo: con una serie più corta dell'orizzonte la sezione 2 si fermava con un errore; ora ripete degli anni e lo dice.
+  - Una serie propria si legge anche con il BOM (il «CSV UTF-8» di Excel, se il separatore è la virgola); anni ripetuti, fuori ordine o con buchi sono un errore che nomina il primo anno sbagliato.
+  - `importa-rendimenti.py` rifiuta un `--json` che punta al file da importare, al file di `--out` o alla serie del plugin, prima di scrivere.
+  - Monte Carlo pensione con `RICENTRA_MEDIA=False` e una serie propria senza la colonna inflazione: il report dichiara l'inflazione costante del 2% che usa.
   - Reference: `mercati-e-correlazione.md`, sezione «Una serie non USA» (quale file, comandi, limiti, errori da evitare), con i rimandi dalle altre; `capitale-umano.md`, fonti, formule e limiti dei profili. Registro delle letture in `docs/sviluppo/revisioni/verifica-fonti-ondata-3.md`.
 
   **Output cambiati** (lente del capitale umano; con la serie storica di default i quattro script danno report e JSON identici a prima):

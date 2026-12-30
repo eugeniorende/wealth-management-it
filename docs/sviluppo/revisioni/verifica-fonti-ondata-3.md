@@ -96,8 +96,11 @@ Popolazione: «Country Notes», https://www.grid-database.org/wp-content/uploads
 | `sigma_perm = √((s5² − s1²) / 4)`, `s = (P90 − P10) / 2,563`, tutti | 0,165 (ultimo anno); 0,170 (medie di 10 anni) → 0,15 | calcolo |
 | `sigma_perm`, ranghi 45-55 | 0,111 (ultimo anno); 0,124 (medie di 10 anni) → 0,10 | calcolo |
 | Quota permanente `sigma_perm² / s1²`, tutti | 0,36 (ultimo anno); 0,40 (medie di 10 anni) | calcolo |
+| Quota permanente `sigma_perm² / s1²`, ranghi 45-55 | 0,80 (2011); 1,14 (medie 2002-2011) | calcolo |
 
 Per i ranghi la serie finisce al 2011 anche a 1 anno. Prendendo per tutti i dipendenti gli stessi anni 2002-2011 a 1 e a 5 anni, `sigma_perm` è 0,173: l'arrotondamento per difetto non cambia.
+
+Sui ranghi 45-55 la quota permanente delle medie di 10 anni supera 1: `sigma_perm` 0,124 contro `s1` 0,2966 / 2,563 = 0,116 (calcolo). Nel modello della formula (passeggiata casuale più una parte che rientra) è impossibile, quindi su quella fascia l'ipotesi non regge. È una ragione in più per prendere l'estremo basso; il valore 0,10 resta coerente con il confronto indipendente qui sotto.
 
 ### Contesto e confronto
 

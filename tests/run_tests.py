@@ -6189,6 +6189,10 @@ def t_o3_importa_errori():
             return [r.rsplit(",", 1)[0] if "," in r else r for r in righe]
         variante("Annual Factors", senza_annuale)
         variante("Mkt-RF,SMB,HML,RF", senza_rf)
+
+        def cinque_fattori(righe):   # originale e intatto, ma con altre colonne: il messaggio non dà per certo un ritocco
+            return [r.replace(",Mkt-RF,SMB,HML,RF", ",Mkt-RF,SMB,HML,RMW,CMA,RF") for r in righe]
+        variante("oppure non è un file «3 Factors»", cinque_fattori)
         variante("-99.99 nel 2000", _annuale(2000, 1, "-99.99"))
         variante("-99.99 nel 2000", _annuale(2000, 4, "-99.99"))
         variante("2000", _annuale(2000))                       # anno mancante in mezzo alla serie
@@ -6303,6 +6307,45 @@ def t_o3_importa_file_alterato():
             z.write(csv_, "french.csv")
         errore(zip_, zip_, "file da importare")
     finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test("O3 importatore: --json sul file da importare, su --out o sulla serie del plugin è un errore, prima di scrivere")
+def t_o3_importa_json_protetto():
+    import pathlib
+    import zipfile
+    tmp = tempfile.mkdtemp()
+    originali = [open(p, "rb").read() for p in SERIE_PLUGIN]
+    try:
+        csv_ = _french_variante(tmp)
+        zip_ = os.path.join(tmp, "french.zip")
+        with zipfile.ZipFile(zip_, "w") as z:
+            z.write(csv_, "french.csv")
+        prima = {f: open(os.path.join(tmp, f), "rb").read() for f in os.listdir(tmp)}
+
+        def errore(ingresso, json_, atteso, *args):
+            rc, so, se = run_script_split(IR, ingresso, *args, "--json", json_, cwd=tmp)
+            assert rc == 1 and se.startswith("ERRORE:") and "Traceback" not in se, (json_, rc, so[-300:], se[-400:])
+            assert "--json" in se and atteso in se, (atteso, se)
+            assert "--set" not in so and "Serie scritta" not in so, so
+            assert {f: open(os.path.join(tmp, f), "rb").read() for f in os.listdir(tmp)} == prima, os.listdir(tmp)
+
+        for ingresso in (csv_, zip_):
+            errore(ingresso, ingresso, "file da importare", "--out", "s.csv")
+            errore(ingresso, os.path.join(".", os.path.basename(ingresso)), "file da importare", "--out", "s.csv")
+        errore(csv_, "s.csv", "--out", "--out", "s.csv")
+        errore(csv_, os.path.join(tmp, "s.csv"), "--out", "--out", "s.csv")
+        errore(csv_, "rendimenti-french.csv", "--out")   # anche sul nome di default, senza --out
+        for serie in SERIE_PLUGIN:
+            errore(csv_, serie, "serie del plugin", "--out", "s.csv")
+        assert [open(p, "rb").read() for p in SERIE_PLUGIN] == originali
+        rc, so, se = run_script_split(IR, csv_, "--out", "s.csv", "--json", "s.json", cwd=tmp)
+        assert rc == 0 and len(_righe_serie(os.path.join(tmp, "s.csv"))) == 25, se[-300:]
+        assert json.load(open(os.path.join(tmp, "s.json"), encoding="utf-8"))["anni"] == 25
+    finally:
+        for p, contenuto in zip(SERIE_PLUGIN, originali):
+            if open(p, "rb").read() != contenuto:
+                pathlib.Path(p).write_bytes(contenuto)
         shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -6514,6 +6557,66 @@ def t_o3_serie_orizzonte():
         assert rc == 0, se[-400:]
 
 
+@test("O3 serie: una serie propria salvata con il BOM si legge come senza")
+def t_o3_serie_bom():
+    with _serie_importata() as (tmp, serie):
+        testo = open(serie, encoding="utf-8").read()
+        senza_commenti = "".join(r for r in testo.splitlines(keepends=True) if not r.startswith("#"))
+        for contenuto in (testo, senza_commenti):   # il BOM davanti a un commento o davanti a «anno»
+            report = []
+            for codifica in ("utf-8", "utf-8-sig"):
+                with open(serie, "w", encoding=codifica) as f:
+                    f.write(contenuto)
+                rc, so, se = run_script_split(MC_PE, "--set", f"FILE_STORICO={serie}", "--set", "N_SIM=300", cwd=tmp)
+                assert rc == 0, (codifica, se[-300:])
+                report.append(so)
+            assert open(serie, "rb").read(3) == b"\xef\xbb\xbf"
+            assert RIGA_IMPORTATA in report[1] and report[0] == report[1], report[1][:900]
+
+
+@test("O3 serie: anni ripetuti, fuori ordine o con buchi in una serie propria sono un errore che nomina l'anno")
+def t_o3_serie_anni():
+    m = carica_modulo(asset("it-pianificazione-obiettivi", "motore_bootstrap.py"))
+    tmp = tempfile.mkdtemp()
+    try:
+        serie = os.path.join(tmp, "mia.csv")
+        for anni, dopo, viene, atteso in (([1991, 1992, 1992, 1993, 1995], 1992, 1992, 1993),   # ripetuto
+                                          ([1991, 1992, 1994, 1995, 1995], 1992, 1994, 1993),   # buco: conta il primo
+                                          ([1993, 1992, 1991], 1993, 1992, 1994)):              # al contrario
+            _scrivi_serie(serie, [f"{a},1.0,2.0,3.0" for a in anni])
+            try:
+                m.serie_propria(serie)
+            except SystemExit as e:
+                assert str(e).startswith("ERRORE:") and "mia.csv" in str(e), e
+                assert f"dopo il {dopo} viene il {viene}, atteso il {atteso}" in str(e), e
+            else:
+                raise AssertionError(f"{anni}: atteso un errore")
+        for script, args in ((MC_OB, ("--set", "MODELLO=bootstrap")), (DEC_OB, ()), (MC_PE, ()), (PONTE, ())):
+            rc, so, se = run_script_split(script, *args, "--set", f"FILE_STORICO={serie}", cwd=tmp)
+            assert rc == 1 and se.startswith("ERRORE:") and "1992" in se and "Traceback" not in se, (script, rc, se[-400:])
+        _scrivi_serie(serie, [f"{a},1.0,2.0,3.0" for a in range(1991, 1996)])
+        assert m.serie_propria(serie) == {"file": "mia.csv", "anni": 5, "primo": 1991, "ultimo": 1995}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test("O3 serie: Monte Carlo pensione senza ricentratura, l'inflazione costante di ripiego è dichiarata")
+def t_o3_serie_ripiego():
+    with _serie_importata() as (tmp, serie):
+        righe = [f"{a},{v[0]},{v[1]}" for a, v in _righe_serie(serie).items()]
+        due = _scrivi_serie(os.path.join(tmp, "due.csv"), righe)
+        ripiego = "Termini reali: inflazione costante 2,0% (la serie non ha la colonna inflazione)."
+
+        def lancia(file, *args):
+            rc, so, se = run_script_split(MC_PE, "--set", f"FILE_STORICO={file}", "--set", "N_SIM=300", *args, cwd=tmp)
+            assert rc == 0, se[-300:]
+            return so.splitlines()
+        assert ripiego in lancia(due, "--set", "RICENTRA_MEDIA=False")
+        # non serve dove l'inflazione c'è, né con la media ricentrata, che non deflaziona
+        assert not [r for r in lancia(serie, "--set", "RICENTRA_MEDIA=False") if "inflazione costante" in r]
+        assert not [r for r in lancia(due) if "inflazione costante" in r]
+
+
 @test("O3 reference: la sezione «Una serie non USA» e i rimandi dalle altre reference e dalle due skill")
 def t_o3_reference_serie():
     def leggi(*p):
@@ -6525,7 +6628,7 @@ def t_o3_reference_serie():
                   "--set FILE_STORICO=", "--set MODELLO=bootstrap --set FILE_STORICO=", "percorso assoluto",
                   # i limiti: valuta, colonne USA, lunghezza, ruolo; e gli usi che danno un risultato falso o un errore
                   "in dollari", "Obbligazioni e inflazione restano USA", "35 anni contro 98", "affianca", "consecutivi", "BOM",
-                  "DERATING_AZIONARIO", "valore di default"):
+                  "DERATING_AZIONARIO", "valore di default", "cruscotto", "accetta anche"):
         assert pezzo in sez, pezzo
     rimando = "«Una serie non USA»"
     for p in (("it-pianificazione-obiettivi", "references", "monte-carlo.md"),

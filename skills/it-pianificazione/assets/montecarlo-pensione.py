@@ -122,6 +122,9 @@ def main():
     if propria:
         for riga in righe_serie_propria(propria):
             print(riga)
+        if not RICENTRA_MEDIA and carica_inflazione(FILE_STORICO) is None:
+            print(f"Termini reali: inflazione costante {numero(INFLAZIONE_RIPIEGO*100, 1)}% "
+                  f"(la serie non ha la colonna inflazione).")
 
     print(f"\n— PILASTRO COMPLEMENTARE (fondo pensione) — la parte a rischio di mercato —")
     print(f"   Montante al pensionamento:   P10 € {numero(pctl(pot,10)):>10}   "
