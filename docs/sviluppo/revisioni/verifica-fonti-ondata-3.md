@@ -122,6 +122,21 @@ Sui ranghi 45-55 la quota permanente delle medie di 10 anni supera 1: `sigma_per
 
 La definizione sta nella pagina degli indicatori principali; quella delle serie annuali dettagliate (`lfsa_esms`, da cui viene `lfsa_ugad`) non definisce la durata. L'indagine è la stessa. Nessun numero del plugin ne dipende.
 
+### Quota permanente di `importa-previdenza.py` (forchetta 20%-40%)
+
+Lettura del **31/12/2026**: Carroll e Samwick, «The Nature of Precautionary Wealth» (*Journal of Monetary Economics* 40(1), 1997), copia dell'autore datata 20 marzo 1997, tabella 1 a p. 38 del PDF: https://www.econ2.jhu.edu/people/ccarroll/nature.pdf
+
+| Dato | Valore | Natura |
+|---|---|---|
+| Campione | famiglie della Panel Study of Income Dynamics (Stati Uniti), redditi 1981-1987; N = 1325 nella tabella 1 | letto |
+| Varianza permanente, campione intero | 0,0217 (errore standard 0,0029) | letto |
+| Varianza transitoria, campione intero | 0,0440 (errore standard 0,0055) | letto |
+| Varianza della variazione a `d` anni | `d · σ_perm² + 2 · σ_trans²` (equazione 6) | letto |
+| Quota permanente della variazione a 1 anno | 0,0217 / (0,0217 + 2 × 0,0440) = 0,198 → `QUOTA_PERMANENTE` 0,20 | calcolo |
+| `QUOTA_PERMANENTE_ALTA` | 0,40: l'estremo alto di 0,36-0,40, tabella GRID qui sopra (tutti i dipendenti privati, per eccesso) | calcolo |
+
+La prima colonna della tabella 1 (0,0355) non è il denominatore: è il quadrato della variazione tra 1981 e 1987 diviso sei. Le due varianze sono stimate ammettendo che la parte transitoria sia correlata fino a due anni, mentre l'equazione 6 a un anno la presume indipendente: lo 0,20 è quindi un'approssimazione.
+
 ## Tasso reale privo di rischio (`R_F`)
 
 Letture del **30/12/2026**. I valori coincidono con quelli dell'Appendice A della spec; il default resta 0,01.
