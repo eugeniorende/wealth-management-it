@@ -942,7 +942,7 @@ def t_o2_stima():
     assert abs(s["indicata"] - atteso * math.sqrt(0.20)) < 1e-12
     assert 0 < s["p10"] < s["indicata"] < s["p90"] and s == m.stima_volatilita(reali)   # seme fisso
     corta = {a: reali[a] for a in sorted(reali)[:6]}
-    assert m.stima_volatilita(corta) == {"osservata": None, "indicata": None, "p10": None, "p90": None, "coppie": 5}
+    assert m.stima_volatilita(corta) == {"osservata": None, "indicata": None, "indicata_alta": None, "p10": None, "p90": None, "coppie": 5}
     assert m.volatilita_osservata({2001: 1.0, 2003: 2.0, 2005: 3.0}) == (None, 0)
     # il confine: 7 coppie non bastano, 8 sì
     serie = {2000 + i: 30000 * math.exp(x) for i, x in enumerate([0.00, 0.03, 0.01, 0.06, 0.04, 0.09, 0.05, 0.11, 0.10])}
@@ -999,7 +999,7 @@ def t_o2_report():
         assert "VOLATILITÀ DEL REDDITO (indicazione, da 17 variazioni annue reali)" in out
         assert f"Variazioni annue osservate:   {pct_it(s['osservata'])}" in out
         assert f"Indicazione per sigma_h:      {pct_it(s['indicata'])}   tra {pct_it(s['p10'])} e {pct_it(s['p90'])}" in out
-        assert "Anni esclusi: 1 parziale\n" in out and "persona.override.sigma_h" in out and "il 20% della loro" in out
+        assert "Anni esclusi: 1 parziale\n" in out and "persona.override.sigma_h" in out and "Il 20% della loro varianza" in out
         assert f"override.sigma_h = {s['indicata']:.3f}" in out
         assert "per capitale-umano.py (indicazione, il default resta il profilo):" in out
         assert out.index("MONTANTE CONTRIBUTIVO RICOSTRUITO") < out.index("VOLATILITÀ DEL REDDITO") < out.index("PARAMETRI PRONTI")
@@ -1046,9 +1046,10 @@ def t_o2_report():
         riga = (f"  ⚠ variazione più ampia: {pct_it(math.exp(diff) - 1, 1, True)} tra il 2014 e il 2015: se non è un "
                 "cambiamento vero del reddito (riga doppia, arretrati), l'indicazione ne è gonfiata\n")
         assert rc == 0 and riga in out and riga.startswith("  ⚠ variazione più ampia: +") and "da 17 variazioni" in out, out[-1200:]
-        assert out.index("Indicazione per sigma_h") < out.index("variazione più ampia") < out.index("L'indicazione è la parte")
+        assert out.index("Indicazione per sigma_h") < out.index("variazione più ampia") < out.index("Le due indicazioni contano")
         assert {"montante_attuale", "ral_attuale", "anzianita_contributiva"} <= set(d)     # le chiavi di oggi restano
         rc, out2 = run_script(P, X, "--set", "ANNO_CORRENTE=2026", "--set", "QUOTA_PERMANENTE=0.45")
+        assert rc == 0, out2[-600:]
         assert f"Variazioni annue osservate:   {pct_it(s['osservata'])}" in out2 and "il 45% della loro" in out2
         assert f"override.sigma_h = {s['osservata'] * math.sqrt(0.45):.3f}" in out2
         rc, out3 = run_script(P, X, "--set", "ANNO_CORRENTE=2026", "--anonimo")
@@ -1115,6 +1116,97 @@ def t_o2_non_stimabile():
             assert rc == 0 and "Indicazione per sigma_h" in out, (nome, out[-600:])
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _volatilita(*extra, fixture="estratto-inps-volatilita.xml"):
+    """(sezione «VOLATILITÀ DEL REDDITO», parametri pronti, JSON) di importa-previdenza.py su una fixture, nel 2026."""
+    tmp = tempfile.mkdtemp()
+    try:
+        path = os.path.join(tmp, "d.json")
+        rc, out = run_script(asset("it-pianificazione", "importa-previdenza.py"), os.path.join(FIXTURES, fixture),
+                             "--set", "ANNO_CORRENTE=2026", *extra, "--json", path)
+        assert rc == 0, out[-600:]
+        corpo, pronti = out.split("PARAMETRI PRONTI")
+        with open(path, encoding="utf-8") as f:
+            return "VOLATILITÀ DEL REDDITO" + corpo.split("VOLATILITÀ DEL REDDITO")[1], pronti, json.load(f)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test("O3 quota permanente: il report dà l'indicazione al 20% e al 40%, con la prima, il suo intervallo e il parametro pronto invariati")
+def t_o3_quota_forchetta():
+    m = carica_modulo(asset("it-pianificazione", "importa-previdenza.py"))
+    assert (m.QUOTA_PERMANENTE, m.QUOTA_PERMANENTE_ALTA) == (0.20, 0.40)
+    sezione, pronti, d = _volatilita()
+    assert "  Indicazione per sigma_h:      2,2%   tra 1,7% e 2,8% (P10-P90 della stima)\n" in sezione, sezione
+    assert "  Se resta il 40%, non il 20%:  3,1%\n" in sezione, sezione
+    # l'indicazione alta è quella di oggi per la radice del rapporto tra le quote
+    s = m.stima_volatilita({2000 + i: 30000 * math.exp(x) for i, x in
+                            enumerate([0.00, 0.03, 0.01, 0.06, 0.04, 0.09, 0.05, 0.11, 0.10])})
+    assert abs(s["indicata_alta"] - s["indicata"] * math.sqrt(0.40 / 0.20)) < 1e-12
+    assert m.pct(d["sigma_h_osservata"] * math.sqrt(0.40)) == "3,1%"
+    nota = " ".join(sezione.split())
+    for pezzo in ("da un estratto non si misura", "media misurata su famiglie americane (Carroll e Samwick 1997)",
+                  "il 40% è quanto danno al più i dati INPS su tutti i dipendenti privati italiani, una stima per eccesso",
+                  "sta plausibilmente in mezzo", "L'intervallo non conta questa ipotesi"):
+        assert pezzo in nota, (pezzo, sezione)
+    assert max(len(r) for r in sezione.splitlines()) <= 100, sezione
+    # il valore suggerito resta quello al 20%; la forchetta è solo un commento
+    assert "\n  override.sigma_h = 0.022   # fino a 0.031 se resta il 40%" in pronti, pronti
+    assert pronti.count("override.sigma_h") == 1
+
+
+@test("O3 quota permanente: nel JSON le chiavi di prima hanno lo stesso valore e se ne aggiungono due")
+def t_o3_quota_json():
+    prima = {"montante_attuale": 270844.35, "ral_attuale": 44600.0, "anzianita_contributiva": 19.58,
+             "contributi_solo_dal_1996": False, "sigma_h_osservata": 0.0486, "sigma_h_indicata": 0.0218,
+             "sigma_h_p10": 0.0166, "sigma_h_p90": 0.0275, "sigma_h_coppie": 17, "quota_permanente": 0.2}
+    d = _volatilita()[2]
+    assert {k: d[k] for k in prima} == prima, d
+    assert set(d) - set(prima) == {"eta_attuale", "sigma_h_indicata_alta", "quota_permanente_alta"}, d
+    assert (d["sigma_h_indicata_alta"], d["quota_permanente_alta"]) == (0.0308, 0.4), d
+    # la quota alta non tocca l'indicazione, il suo intervallo né il parametro pronto
+    _, pronti, d2 = _volatilita("--set", "QUOTA_PERMANENTE_ALTA=1")
+    assert {k: d2[k] for k in prima} == prima and d2["sigma_h_indicata_alta"] == d["sigma_h_osservata"], d2
+    assert "override.sigma_h = 0.022 " in pronti
+    # non stimabile: la chiave c'è, a null, come le altre
+    sezione, pronti, d3 = _volatilita(fixture="estratto-inps-test.xml")
+    assert "Non stimabile" in sezione and "Se resta il" not in sezione and "override.sigma_h" not in pronti, sezione
+    assert d3["sigma_h_indicata"] is None and d3["sigma_h_indicata_alta"] is None and d3["quota_permanente_alta"] == 0.4, d3
+
+
+@test("O3 quota permanente: con le due quote uguali il report dà un valore solo")
+def t_o3_quota_uguali():
+    for quota, valore, pronto in (("0.2", "2,2%", "0.022"), ("0.4", "3,1%", "0.031")):
+        sezione, pronti, d = _volatilita("--set", f"QUOTA_PERMANENTE={quota}", "--set", f"QUOTA_PERMANENTE_ALTA={quota}")
+        assert f"Indicazione per sigma_h:      {valore}   tra " in sezione and "Se resta il" not in sezione, sezione
+        assert "Le due indicazioni" not in sezione, sezione
+        assert f"si assume che sia il {float(quota) * 100:.0f}% della loro" in sezione and "Carroll e Samwick 1997" in sezione, sezione
+        assert f"  override.sigma_h = {pronto}\n" in pronti and "fino a" not in pronti, pronti
+        assert d["sigma_h_indicata_alta"] == d["sigma_h_indicata"], d
+
+
+@test("O3 quota permanente: una quota alta senza senso è un ERRORE prima di stampare dati; sotto quella bassa vale la bassa")
+def t_o3_quota_errori():
+    P, X = asset("it-pianificazione", "importa-previdenza.py"), os.path.join(FIXTURES, "estratto-inps-volatilita.xml")
+    for args in (("QUOTA_PERMANENTE_ALTA=0",), ("QUOTA_PERMANENTE_ALTA=1.5",), ("QUOTA_PERMANENTE_ALTA=True",),
+                 ("QUOTA_PERMANENTE_ALTA=[0.4]",)):
+        rc, so, se = run_script_split(P, X, *[x for a in args for x in ("--set", a)])
+        assert rc == 1 and "PILASTRO" not in so and "ERRORE: QUOTA_PERMANENTE_ALTA" in se and "Traceback" not in se, (args, rc, se)
+        assert "serve una quota tra 0 e 1, per esempio 0.4" in se, se
+    # le due quote non si contraddicono mai: l'estremo alto non scende sotto la quota, e allora il valore è uno solo
+    for args, quota, avviso in ((("QUOTA_PERMANENTE=0.45",), 0.45, "QUOTA_PERMANENTE_ALTA (40%) è sotto QUOTA_PERMANENTE"),
+                                (("QUOTA_PERMANENTE_ALTA=0.1",), 0.2, "QUOTA_PERMANENTE_ALTA (10%) è sotto QUOTA_PERMANENTE")):
+        sezione, pronti, d = _volatilita(*[x for a in args for x in ("--set", a)])
+        assert "Se resta il" not in sezione and "Le due indicazioni" not in sezione and avviso in sezione, sezione
+        assert "fino a" not in pronti, pronti
+        assert (d["quota_permanente"], d["quota_permanente_alta"]) == (quota, quota), d
+        assert d["sigma_h_indicata_alta"] == d["sigma_h_indicata"] == round(0.04864 * quota ** 0.5, 4), d
+    # con le quote in ordine nessun avviso
+    assert "è sotto QUOTA_PERMANENTE" not in _volatilita()[0]
+    # un testo lo ferma già --set, con il suo messaggio
+    rc, so, se = run_script_split(P, X, "--set", "QUOTA_PERMANENTE_ALTA=molta")
+    assert rc == 1 and "PILASTRO" not in so and "ERRORE: --set QUOTA_PERMANENTE_ALTA=molta" in se, (rc, se)
 
 
 @test("importa-previdenza: con --anonimo non stampa intestatario né data di nascita")

@@ -102,6 +102,10 @@ Ogni skill ha anche una versione propria (`metadata.version` nel frontmatter di 
   - `--json -` negli script che non prevedono il JSON su stdout (Monte Carlo, glidepath, allocatore, netto, ponte, proiezione INPS, riscatto, importatore previdenziale, e fuori da quelle due skill `genera-cruscotto.py` e `ribilanciamento-multibroker.py`) è un errore che chiede il nome di un file; prima creava un file di nome «-». Lo stesso per `-o -` del cruscotto, `--out -` di `importa-composizione-etf.py` e `genera-ips.py -`. L'errore arriva prima di scrivere qualsiasi altro file.
   - Fonti: che le durate Eurostat della disoccupazione siano in corso è letto nei metadati Eurostat; nessun numero cambia.
 
+- **Volatilità personale del reddito: la forchetta sulla quota che resta** (seguito dell'ondata 3, prima parte; decisione del proprietario, 31/12/2026). Quanta parte delle variazioni del reddito resta non si misura da un solo estratto INPS. `importa-previdenza.py` dà ora due indicazioni per `sigma_h`: con la quota al 20% (Carroll e Samwick 1997, famiglie americane), quella di prima, e al 40% (nuova costante `QUOTA_PERMANENTE_ALTA`, l'estremo alto di quello che danno i dati GRID su tutti i dipendenti privati italiani, una stima per eccesso). La nota del report dice da dove vengono e che il valore vero sta plausibilmente in mezzo. La lente del capitale umano continua a non leggerle da sola.
+
+  **Output cambiati**: nessun numero. Nel report la sezione «VOLATILITÀ DEL REDDITO» ha una riga in più e una nota riscritta, e il parametro pronto `override.sigma_h`, con lo stesso valore, ha accanto quello al 40%. Il JSON ha due chiavi in più, `sigma_h_indicata_alta` (`null` se non stimabile) e `quota_permanente_alta`. Le due quote non si contraddicono mai: l'estremo alto non scende sotto `QUOTA_PERMANENTE`. Chi con `--set` porta `QUOTA_PERMANENTE` sopra 0,40, o `QUOTA_PERMANENTE_ALTA` sotto la quota, ha un valore solo, come con le due quote uguali, e il report lo dice; `--set QUOTA_PERMANENTE` da solo funziona come prima.
+
 ## v0.14.0 (01/12/2026)
 
 L'ondata 2 del programma di completamento, voci 2.1 e 2.2; la 0.14.0 esce con la sola ondata 2 (decisione del proprietario, 30/11/2026: l'ondata 3 va nella 0.15.0) (spec `docs/sviluppo/specs/2026-11-30-ondata-2-capitale-umano-design.md`, piano `docs/sviluppo/piani/2026-11-30-ondata-2-volatilita.md`).
@@ -512,6 +516,7 @@ Le note di ogni iterazione, fino alla 0.10.0 tenute in fondo a ciascun `SKILL.md
 - Profili del capitale umano ricalibrati (`p_u` di `privato_stabile` 0,02; `sigma_h` 0,05 per `pubblico`, 0,10 per `privato_stabile`, 0,15 per `privato_ciclico`), con fonte e natura per ogni parametro; in `capitale-umano.md` le fonti, le formule e «Dove leggere il tasso privo di rischio».
 - `importa-rendimenti.py`, la serie azionaria non USA dalla libreria di French; `montecarlo-obiettivi.py` e `decumulo-obiettivi.py` dichiarano la serie letta; `mercati-e-correlazione.md` con la sezione «Una serie non USA».
 - Una copia della serie del plugin vale come il default; una serie propria si legge anche con punto e virgola e virgola decimale; `importa-rendimenti.py --json -`; `importa-composizione-etf.py --out -` è un errore (issue #81).
+- `capitale-umano.md`: la volatilità personale dall'estratto INPS con la quota che resta tra il 20% e il 40%.
 
 #### v0.28 (plugin 0.16.0)
 - `fabbisogno-protezione.py` e `capitale-umano.py`: file d'esempio riconosciuti anche per percorso; redditi fino all'età finale quando la pensione è oltre, anche nel capitale umano della lente; avvisi su capienza, partner a carico e quota di spese più precisi; ipotesi nel report; `capitale-umano.py --json -`.
@@ -643,6 +648,7 @@ Da estendere in iterazioni successive:
 #### v0.17 (plugin 0.16.0)
 - `montecarlo-pensione.py` e `ponte-pensione.py` dichiarano la serie storica letta con `FILE_STORICO` (riga nel report, avviso sotto i 50 anni, `serie_storica` nel JSON) e danno un errore chiaro se il file non è valido; rimando a «Una serie non USA» nella reference `montecarlo-pensione.md`.
 - Una copia della serie del plugin vale come il default; una serie propria si legge anche con punto e virgola e virgola decimale (issue #81).
+- `importa-previdenza.py`: due indicazioni per `sigma_h`, con la quota che resta al 20% e al 40% (`QUOTA_PERMANENTE_ALTA`); il parametro pronto resta quello al 20%.
 
 #### v0.16 (plugin 0.16.0)
 - Reference `superstiti-e-invalidita.md`: pensione ai superstiti, pensione di inabilità, assegno ordinario, Gestione Separata, fondo pensione e TFR in caso di morte.

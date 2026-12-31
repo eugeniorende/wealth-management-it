@@ -238,7 +238,7 @@ Il JSON ha la forma di `assets/esempio-capitale-umano.json` (persona, pensione, 
 
 **Il nucleo di due redditi.** Chi vive in due ha un patrimonio solo e due capitali umani: con `persone` (una lista di una o due, ciascuna con la propria pensione, il fondo pensione e il TFR) le diagnosi valgono per il nucleo, con la correlazione tra i redditi facoltativa e una riga «il reddito si ferma» per ciascuna persona. Il file d'esempio è `assets/esempio-capitale-umano-nucleo.json`.
 
-**La volatilità personale.** `importa-previdenza.py` (skill `it-pianificazione`) dà dall'estratto INPS un'indicazione per `sigma_h`; chi vuole usarla la scrive in `override.sigma_h` della persona, e muove solo la fascia della proiezione.
+**La volatilità personale.** `importa-previdenza.py` (skill `it-pianificazione`) dà dall'estratto INPS un'indicazione per `sigma_h`, con la quota che resta al 20% e al 40%; chi vuole usarla scrive un valore della forchetta in `override.sigma_h` della persona, e muove solo la fascia della proiezione.
 
 È una **lente, non un target**: non modifica l'allocazione degli obiettivi né quella che `it-rebalance` mantiene, e la riga di equivalenza è un calcolo, non una raccomandazione. Profili, metodo, nucleo, volatilità, esempio svolto e limiti in `references/capitale-umano.md`.
 
