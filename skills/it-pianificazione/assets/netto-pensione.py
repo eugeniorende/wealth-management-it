@@ -58,7 +58,7 @@ ONESTÀ METODOLOGICA
 Questo strumento è educativo e non costituisce consulenza fiscale.
 """
 
-from motore_bootstrap import cli, numero, pct, scrivi_json
+from motore_bootstrap import cli, numero, pct, riga_serie_a_monte, scrivi_json
 
 # ============================== PARAMETRI ==============================
 
@@ -184,10 +184,13 @@ def main():
                                                                 ("mediana", float(d["mediana"])),
                                                                 ("P90", float(d["p90"]))])})
     json_out = args.json
+    a_monte = args.serie_da_json.get("RENDITE_FP")   # la serie propria del Monte Carlo che ha dato le rendite, o None
 
     print("=" * 74)
     print("TASSO DI SOSTITUZIONE NETTO — pensione netta / ultimo stipendio netto")
     print("=" * 74)
+    if a_monte:
+        print(riga_serie_a_monte(a_monte, "Rendite del fondo"))
 
     # lato lavoro
     netto_lav, contr, irpef_lav, add_lav = netto_lavoratore(
@@ -257,6 +260,7 @@ def main():
                      (netto_inps + rendita_netta_fp(lorda, ANNI_ISCRIZIONE_FP, QUOTA_IMPONIBILE_FP)) / netto_lav, 4),
                  "tasso_sostituzione_lordo": round((PENSIONE_INPS_LORDA + lorda) / RAL_FINALE_LORDA, 4)}
                 for nome, lorda in RENDITE_FP],
+            **({"serie_storica": a_monte} if a_monte else {}),
         })
 
 

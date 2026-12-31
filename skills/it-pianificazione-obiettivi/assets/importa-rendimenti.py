@@ -27,18 +27,19 @@ Limiti:
 
 Uso:
     python importa-rendimenti.py <file.zip|file.csv> [--out percorso] [--set NOME=VALORE] [--json FILE]
-    (senza --out scrive rendimenti-<nome del file di French>.csv nella cartella corrente)
+    (senza --out scrive rendimenti-<nome del file di French>.csv nella cartella corrente; con --json - su stdout va solo il JSON)
 """
 
 import datetime
 import io
+import json
 import math
 import os
 import re
 import zipfile
 import zlib
 
-from motore_bootstrap import _righe_storico, cli, errore, scrivi_json
+from motore_bootstrap import _righe_storico, cli, errore, scrivi_json, verifica_destinazione
 
 ANNI_MINIMI = 20                       # sotto questa lunghezza la serie non si scrive
 MANCANTE = -99.99                      # dato mancante nei file di French
@@ -181,7 +182,7 @@ def main():
     args = cli("Importa i rendimenti azionari non USA dalla Kenneth French Data Library (file «3 Factors»).", globals(),
                argomenti=((("file",), {"help": "zip o CSV scaricato dalla libreria di French"}),
                           (("--out",), {"help": "CSV da scrivere (default: rendimenti-<nome del file>.csv qui)"})),
-               json=True)
+               json="stdout")
     nome, righe = leggi_file(args.file)
     serie, esclusi = componi(sezione_annuale(righe))
     out = os.path.abspath(args.out or f"rendimenti-{os.path.splitext(nome)[0]}.csv")
@@ -189,7 +190,11 @@ def main():
         errore(f"--out punta alla serie del plugin ({out}): scegli un altro percorso, nella tua cartella di lavoro")
     if stesso_file(out, args.file):
         errore(f"--out punta al file da importare ({out}), che andrebbe perso: scegli un altro percorso")
-    if args.json:   # prima di scrivere qualunque cosa: --json arriva per ultimo e coprirebbe il file
+    if args.out == "-":
+        errore("--out «-»: la serie va in un file, che gli script leggono; su stdout va solo il JSON, con --json -")
+    verifica_destinazione(out, "--out")
+    if args.json and args.json != "-":   # prima di scrivere: --json arriva per ultimo, coprirebbe il file o fallirebbe
+        verifica_destinazione(args.json, "--json")
         for altro, cosa in ((args.file, "al file da importare"), (out, "allo stesso file di --out, la serie"),
                             *((s, "alla serie del plugin") for s in _SERIE_PLUGIN)):
             if stesso_file(args.json, altro):
@@ -197,6 +202,11 @@ def main():
     scrivi_serie(out, serie, nome)
     out = os.path.realpath(out)
     primo, ultimo = serie[0][0], serie[-1][0]
+    risultato = {"file_origine": os.path.basename(args.file), "out": out, "anni": len(serie), "primo": primo,
+                 "ultimo": ultimo, "anni_esclusi": [{"anno": a, "motivo": m} for a, m in esclusi]}
+    if args.json == "-":                 # su stdout solo il JSON
+        print(json.dumps(risultato, ensure_ascii=False, indent=2))
+        return
     print(f"Serie scritta in {out}")
     print(f"  {len(serie)} anni ({primo}-{ultimo}) da {nome}")
     print("  azionario = Mkt-RF + RF, in dollari; obbligazionario e inflazione: USA, dalla serie del plugin")
@@ -204,9 +214,7 @@ def main():
         print(f"  Escluso il {anno}: {motivo}.")
     print("Serie più corta di quella di default: usala come prova di robustezza, la volatilità e le code cambiano.")
     if args.json:
-        scrivi_json(args.json, {"file_origine": os.path.basename(args.file), "out": out, "anni": len(serie),
-                                "primo": primo, "ultimo": ultimo,
-                                "anni_esclusi": [{"anno": a, "motivo": m} for a, m in esclusi]})
+        scrivi_json(args.json, risultato)
     print("Questo strumento è educativo e non costituisce consulenza finanziaria.")
     print("\nPer usarla: la prima riga per decumulo, ponte e Monte Carlo pensione; la seconda per "
           "montecarlo-obiettivi.py, che di default non legge la serie.")

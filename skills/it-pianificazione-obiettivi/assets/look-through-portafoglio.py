@@ -471,7 +471,7 @@ def stampa(r):
 
 
 def main():
-    args = cli(__doc__.strip().splitlines()[0].split("— ", 1)[1], spazio=globals(), json=True,
+    args = cli(__doc__.strip().splitlines()[0].split("— ", 1)[1], spazio=globals(), json="stdout",
                argomenti=[(("--composizione",), {"required": True, "metavar": "FILE",
                                                  "help": "composizione.csv scritto da importa-composizione-etf.py (o a mano)"}),
                           (("--posizioni",), {"action": "append", "required": True, "metavar": "FILE",

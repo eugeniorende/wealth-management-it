@@ -42,7 +42,7 @@
  ],
  "rimandati": [
   "NASpI (voce 3.3) e parametri 2027 (voce 3.6): seconda parte dell'ondata, da febbraio 2027, issue #71",
-  "copia o percorso assoluto della serie del plugin: vale come serie propria e il decumulo salta la lente «USA vs globale»; la reference dice di lasciare il default",
+  "quota permanente del 20% in importa-previdenza.py e un metodo migliore per sigma_h di privato_stabile: cambiano i risultati, decide il proprietario",
   "«plugin 0.16.0» nella storia delle skill da ricontrollare al rilascio"
  ],
  "suite": "280 test su 280, con browser e LibreOffice obbligatori, nessuno saltato; claude plugin validate . --strict superato",
@@ -304,5 +304,30 @@
     "O3 serie: motore, serie_propria e righe (due copie identiche)"
    ]
   }
- ]
+ ],
+ "seguito": {
+  "issue": 81,
+  "data": "2026-12-31",
+  "stato": "PR #80 unita a develop il 31/12/2026 (merge commit 817aefb); i seguiti sono sul branch claude/dazzling-fermi-p2llx1, pull request non aperta",
+  "chiusi": [
+   "genera-cruscotto.py rifiuta un JSON con serie_storica (M5 della revisione finale); netto-pensione.py e ponte-pensione.py la riportano quando leggono con --from un Monte Carlo fatto con una serie propria",
+   "copia o percorso assoluto della serie del plugin: riconosciuta dai dati, vale come il default; lo decide solo e_serie_default() nel motore",
+   "serie propria con punto e virgola e virgola decimale: si legge; convenzioni mescolate: errore",
+   "FILE_STORICO=3 o None con MODELLO=bootstrap in montecarlo-obiettivi.py: ERRORE invece del TypeError",
+   "serie_propria: messaggio in italiano per un valore di FILE_STORICO che non è una stringa",
+   "inflazione_usata() di decumulo e ponte: una sola definizione nel motore, inflazione_serie()",
+   "importa-rendimenti.py: destinazioni controllate prima di scrivere, --json - su stdout, --out - rifiutato",
+   "--json - rifiutato dal motore negli script che non prevedono il JSON su stdout: nessuno crea più un file «-»",
+   "durate Eurostat della disoccupazione in corso: letto nei metadati lfsi_esms",
+   "Windows: test-windows verde sul commit 58b3892 della PR #80"
+  ],
+  "cercato_e_non_trovato": "varianza degli shock permanenti nel testo o nelle tabelle di CSEF WP 229: resta la lettura dalla fig. 19",
+  "restano": [
+   "le foto archiviate prima di questi seguiti da un Monte Carlo con una serie propria non hanno alcun segno: --precedente le accetta e non si possono riconoscere",
+   "quota permanente del 20% in importa-previdenza.py: decisione del proprietario",
+   "metodo per sigma_h di privato_stabile: decisione del proprietario",
+   "«plugin 0.16.0» nella storia delle skill da ricontrollare al rilascio"
+  ],
+  "suite": "289 test"
+ }
 }

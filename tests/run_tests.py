@@ -6390,9 +6390,9 @@ def t_o3_serie_motore():
         avviso = " ".join(righe[1:])
         for pezzo in ("25 anni", "anni '30", "anni '70", "meno severe"):
             assert pezzo in avviso, (pezzo, avviso)
-        # la serie di default con un altro nome è una serie propria, ma lunga: nessun avviso
-        lunga = os.path.join(tmp, "lunga.csv")
-        shutil.copy(SERIE_PLUGIN[0], lunga)
+        # una serie lunga con un valore diverso da quella del plugin: propria, senza avviso
+        lunga = _scrivi_serie(os.path.join(tmp, "lunga.csv"), [
+            f"{a},{'43.82' if a == 1928 else v[0]},{v[1]},{v[2]}" for a, v in _righe_serie(SERIE_PLUGIN[0]).items()])
         info = m.serie_propria(lunga)
         assert info == {"file": "lunga.csv", "anni": 98, "primo": 1928, "ultimo": 2025}, info
         assert m.righe_serie_propria(info) == ["Serie storica: lunga.csv (98 anni, 1928-2025), serie propria"]
@@ -6638,6 +6638,320 @@ def t_o3_reference_serie():
         testo = leggi(*p)
         righe = [r for r in testo.replace("\n\n", "\0").split("\0") if rimando in r]
         assert righe and any("mercati-e-correlazione.md" in r for r in righe), p
+
+
+# ── O3 seguiti: punti rimasti aperti dopo la prima parte dell'ondata 3 (issue #81) ──
+MOTORI = tuple(asset(s, "motore_bootstrap.py") for s in ("it-pianificazione-obiettivi", "it-pianificazione"))
+SCRIPT_CON_SERIE = ((MC_OB, ("--set", "MODELLO=bootstrap")), (DEC_OB, ()), (MC_PE, ()), (PONTE, ()))
+
+
+def _italiano(origine, destinazione, codifica="utf-8-sig", decimali=","):
+    """`origine` come la risalva un Excel italiano: «;», virgola decimale, commenti con «;» tra virgolette, righe vuote
+    riempite di separatori. Con decimali="." resta il punto."""
+    righe = []
+    for r in open(origine, encoding="utf-8").read().splitlines():
+        if r.startswith("#"):
+            righe.append(f'"{r}";;;' if ";" in r else f"{r};;;")
+        else:
+            righe.append(r.replace(",", ";").replace(".", decimali))
+    with open(destinazione, "w", encoding=codifica, newline="") as f:
+        f.write("\r\n".join(righe + [";;;", ""]))
+    return destinazione
+
+
+def _uscita(funzione, *args):
+    """Il messaggio con cui `funzione` esce; un'eccezione diversa da SystemExit fa fallire il test."""
+    try:
+        funzione(*args)
+    except SystemExit as e:
+        return str(e)
+    raise AssertionError(f"{args!r}: atteso un errore")
+
+
+@test("O3 seguiti: il cruscotto rifiuta i JSON ottenuti con una serie storica propria")
+def t_o3_seguiti_cruscotto():
+    G = asset("it-revisione", "genera-cruscotto.py")
+    info = {"file": "serie.csv", "anni": 25, "primo": 1991, "ultimo": 2015}
+    attesi = ("serie storica propria", "prove di robustezza", "non vanno nel cruscotto", "serie di default", "--from")
+    for nome in ("mco.json", "mc.json", "ponte.json"):
+        proprio = _json_variante(nome, lambda d: d.update(serie_storica=info), prefisso="propria-")
+        for extra in ((), ("--anonimo",)):
+            rc, so, se, _, _ = _cruscotto(_json_esempio()["inps.json"], proprio, extra=extra)
+            assert rc == 1 and se.startswith("ERRORE:") and "Traceback" not in se, (nome, rc, se[-300:])
+            assert f"«propria-{nome}»" in se and all(a in se for a in attesi), (nome, se)
+        # lo stesso JSON senza la chiave passa come prima
+        rc, _, se, b, _ = _cruscotto(_json_esempio()[nome])
+        assert rc == 0 and "serie_storica" not in json.dumps(b), (nome, se[-300:])
+    # dal vero Monte Carlo, e senza scrivere nulla: né pagina, né bundle, né archivio
+    with _serie_importata() as (tmp, serie):
+        rc, so, se = run_script_split(MC_PE, "--set", f"FILE_STORICO={serie}", "--set", "N_SIM=300", "--json", "mc.json", cwd=tmp)
+        assert rc == 0, se[-300:]
+        prima = sorted(os.listdir(tmp))
+        rc, so, se = run_script_split(G, "--from", "mc.json", "-o", "p.html", "--json", "b.json", "--archivia", cwd=tmp)
+        assert rc == 1 and "«mc.json»" in se and "prove di robustezza" in se, (rc, se)
+        assert sorted(os.listdir(tmp)) == prima, os.listdir(tmp)
+        # --precedente legge solo un bundle o una pagina: il JSON di uno script passato lì per errore è respinto. Il test
+        # copre solo questo: una foto archiviata prima della issue #81 da un JSON così non ha alcun segno e si accetta
+        rc, so, se = run_script_split(G, "--from", _json_esempio()["inps.json"], "--precedente", "mc.json", "-o", "p.html", cwd=tmp)
+        assert rc == 1 and "non è una revisione del cruscotto" in se and sorted(os.listdir(tmp)) == prima, (rc, se)
+
+
+@test("O3 seguiti: una copia della serie del plugin si riconosce dal contenuto e vale come il default")
+def t_o3_seguiti_copia():
+    m = carica_modulo(MOTORI[0])
+    tmp = os.path.realpath(tempfile.mkdtemp())
+    try:
+        copia = os.path.join(tmp, "copia.csv")
+        shutil.copy(SERIE_PLUGIN[0], copia)
+        italiana = _italiano(SERIE_PLUGIN[0], os.path.join(tmp, "italiana.csv"))
+        for path in (*SERIE_PLUGIN, copia, italiana):
+            assert m.e_serie_default(path) and m.serie_propria(path) is None, path
+        # un solo valore diverso, un anno in meno o la colonna inflazione tolta: è una serie propria
+        testo = open(copia, encoding="utf-8").read()
+        dati = _righe_serie(copia)
+        for nome, righe in (("valore", [f"{a},{'43.82' if a == 1928 else v[0]},{v[1]},{v[2]}" for a, v in dati.items()]),
+                            ("anno", [f"{a},{','.join(v)}" for a, v in dati.items() if a != 2025]),
+                            ("due", [f"{a},{v[0]},{v[1]}" for a, v in dati.items()])):
+            path = _scrivi_serie(os.path.join(tmp, nome + ".csv"), righe)
+            assert not m.e_serie_default(path) and m.serie_propria(path)["file"] == nome + ".csv", nome
+        # niente serie leggibile: non è il default, senza errori (li dà serie_propria)
+        for path in (3, None, os.path.join(tmp, "manca.csv"), tmp):
+            assert m.e_serie_default(path) is False, path
+        assert "43.81" in testo
+
+        def lancia(script, *args, con_json):
+            rc, so, se = run_script_split(script, *args, *(("--json", "r.json") if con_json else ()), cwd=tmp)
+            assert rc == 0 and not se, (script, args, se[-400:])
+            j = open(os.path.join(tmp, "r.json"), encoding="utf-8").read() if con_json else None
+            return [r for r in so.splitlines() if not r.startswith("[override]")], j
+        for script, args in (*SCRIPT_CON_SERIE, (MC_OB, ()), (MC_PE, ("--set", "RICENTRA_MEDIA=False"))):
+            con_json = script != DEC_OB
+            args = ("--set", "N_SIM=300", *args)
+            default = lancia(script, *args, con_json=con_json)
+            for path in (copia, italiana):
+                assert lancia(script, *args, "--set", f"FILE_STORICO={path}", con_json=con_json) == default, (script, args, path)
+            if script == DEC_OB:
+                assert any("LENTE USA vs GLOBALE" in r for r in default[0]), default[0]
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test("O3 seguiti: una serie risalvata da un Excel italiano («;» e virgola decimale) si legge")
+def t_o3_seguiti_punto_e_virgola():
+    m = carica_modulo(MOTORI[0])
+    with _serie_importata() as (tmp, serie):
+        attese = [list(map(float, r)) for r in m._righe_storico(serie)]
+        assert attese[0][:2] == [1991.0, 15.5] and len(attese) == 25, attese[0]
+        # con e senza BOM, in cp1252 (il «CSV» semplice di Excel: gli accenti sono nei commenti), col punto decimale
+        cartella = os.path.join(tmp, "it")
+        os.mkdir(cartella)
+        italiana = os.path.join(cartella, "serie.csv")
+        for codifica, decimali in (("utf-8-sig", ","), ("utf-8", ","), ("cp1252", ","), ("utf-8", ".")):
+            _italiano(serie, italiana, codifica, decimali)
+            assert [list(map(float, r)) for r in m._righe_storico(italiana)] == attese, (codifica, decimali)
+            assert m.serie_propria(italiana) == SERIE_IMPORTATA, (codifica, decimali)
+        _italiano(serie, italiana)
+        for script, args in SCRIPT_CON_SERIE:
+            report = []
+            for path in (serie, italiana):
+                rc, so, se = run_script_split(script, *args, "--set", "N_SIM=300", "--set", f"FILE_STORICO={path}", cwd=tmp)
+                assert rc == 0, (script, path, se[-300:])
+                report.append([r for r in so.splitlines() if not r.startswith("[override]")])
+            assert report[0] == report[1] and any(RIGA_IMPORTATA in r for r in report[1]), script
+        # senza intestazione e senza la colonna inflazione
+        with open(italiana, "w", encoding="utf-8") as f:
+            f.write("1991;1,5;-2,25;\n1992;3;4;\n")
+        assert m.serie_propria(italiana)["anni"] == 2 and m.carica_inflazione(italiana) is None
+        assert [list(a) for a in m.carica_storico(italiana)] == [[0.015, 0.03], [-0.0225, 0.04]]
+
+
+@test("O3 seguiti: separatori o decimali mescolati in una serie propria sono un errore")
+def t_o3_seguiti_convenzioni():
+    m = carica_modulo(MOTORI[0])
+    with _serie_importata() as (tmp, _):
+        path = os.path.join(tmp, "mista.csv")
+        virgola, punto = "anno,azionario,obbligazionario,inflazione", "anno;azionario;obbligazionario;inflazione"
+        for righe, attesi in (
+                ((virgola, "1991,1.5,2.5,3.5", "1992;1,5;2,5;3,5"), ("separatore", "1992;1,5;2,5;3,5")),
+                ((punto, "1991;1,5;2,5;3,5", "1992,1.5,2.5,3.5"), ("separatore", "1992,1.5,2.5,3.5")),
+                ((punto, "1991;1,5;2,5;3,5", "1992;1.5;2,5;3,5"), ("decimali", "virgola", "punto")),
+                ((punto, "1991;1.234,5;2,5;3,5"), ("decimali", "virgola", "punto")),
+                # la virgola come separatore e come decimale: 1991, 9,45, 3,20, 1,50 (un punto fuori dai numeri non conta)
+                ((virgola, "1991,9,45,3,20,1,50"), ("più colonne", "riga 2", "1991,9,45,3,20,1,50")),
+                ((virgola, "1991,9,45,3,20,n.d."), ("più colonne", "riga 2")),
+                (("1991,9,45,3,20,1,50",), ("più colonne", "1991,9,45,3,20,1,50"))):
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("\n".join(righe) + "\n")
+            messaggio = _uscita(m.serie_propria, path)
+            assert messaggio.startswith("ERRORE:") and "mista.csv" in messaggio, messaggio
+            assert all(a in messaggio for a in attesi), (attesi, messaggio)
+            for script, args in SCRIPT_CON_SERIE:
+                rc, so, se = run_script_split(script, *args, "--set", f"FILE_STORICO={path}", cwd=tmp)
+                assert rc == 1 and se.startswith("ERRORE:") and "Traceback" not in se, (script, righe, rc, se[-300:])
+        # se un numero ha il punto la virgola non è un decimale: le colonne in più non contano, come le virgole in coda
+        for righe, dati in (
+                (("anno,azionario,obbligazionario", "1991,1.5,2,3"), [1.5, 2, 3]),            # intestazione più corta
+                ((virgola, "1991,1.5,2,3,crisi"), [1.5, 2, 3]),                                # nota senza intestazione
+                (("1991,1.5,2,3,4",), [1.5, 2, 3]),                                             # cinque colonne, senza intestazione
+                ((virgola, "1991,1.5,2,3,,"), [1.5, 2, 3]),
+                ((virgola, "1991,1,2,3,,"), [1, 2, 3])):
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("\n".join(righe) + "\n")
+            assert m.serie_propria(path) == {"file": "mista.csv", "anni": 1, "primo": 1991, "ultimo": 1991}, righe
+            assert m._numeri_serie(path) == [[1991, *dati]], righe
+        # la riga non valida si mostra com'è nel file, con il suo numero
+        for righe, attesi in (((punto, "1990;1;2;3", "1991;1,5%;2;3"), ("riga 3", "'1991;1,5%;2;3'")),
+                              (("# commento", virgola, "1991,x,2,3"), ("riga 3", "'1991,x,2,3'"))):
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("\n".join(righe) + "\n")
+            messaggio = _uscita(m.serie_propria, path)
+            assert "riga non valida" in messaggio and all(a in messaggio for a in attesi), messaggio
+        # una cella vuota non è uno zero, nemmeno nel confronto con la serie del plugin (e_serie_default)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("1991,0.0,2.0,\n")
+        assert m._numeri_serie(path) == [[1991, 0, 2, None]]
+        # un foglio Excel passato al posto del CSV
+        shutil.copy(asset("it-pianificazione-obiettivi", "pianificatore-obiettivi.xlsx"), path)
+        assert "non è un file di testo" in _uscita(m.serie_propria, path)
+
+
+@test("O3 seguiti: FILE_STORICO che non è un testo dà un ERRORE in italiano nei quattro script")
+def t_o3_seguiti_non_testo():
+    m = carica_modulo(MOTORI[0])
+    tmp = tempfile.mkdtemp()
+    try:
+        for valore in (3, None, 2.5, ["a.csv"]):
+            atteso = (f"ERRORE: FILE_STORICO={valore!r} non è un percorso: serve il percorso assoluto di un file CSV con le "
+                      f"colonne anno,azionario,obbligazionario[,inflazione]")
+            assert _uscita(m.serie_propria, valore) == atteso, valore
+        for valore in ("3", "None"):
+            for script, args in SCRIPT_CON_SERIE:
+                rc, so, se = run_script_split(script, *args, "--set", f"FILE_STORICO={valore}", cwd=tmp)
+                assert rc == 1 and se.startswith(f"ERRORE: FILE_STORICO={valore} non è un percorso"), (script, rc, se[-400:])
+                assert "Traceback" not in se and "expected" not in se, se[-400:]
+            # il modello normale non legge la serie: avviso e basta, come per un percorso sbagliato
+            rc, so, se = run_script_split(MC_OB, "--set", "N_SIM=300", "--set", f"FILE_STORICO={valore}", cwd=tmp)
+            assert rc == 0 and "FILE_STORICO non è usato" in so, (rc, se[-300:])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test("O3 seguiti: l'inflazione per deflazionare ha una sola definizione, nel motore")
+def t_o3_seguiti_inflazione():
+    m = carica_modulo(MOTORI[0])
+    with _serie_importata() as (tmp, serie):
+        due = _scrivi_serie(os.path.join(tmp, "due.csv"), ["1991,1.0,2.0", "1992,3.0,4.0"])
+        assert m.inflazione_serie(serie, 0.02, 0.03) == (0.02, "inflazione costante 2,0%")
+        assert m.inflazione_serie(due, None, 0.03) == (
+            0.03, "inflazione costante 3,0% (la serie non ha la colonna inflazione)")
+        valori, testo = m.inflazione_serie(serie, None, 0.03)
+        assert len(valori) == 25 and testo == "inflazione anno per anno della serie (colonna inflazione)"
+        for path in (m.SERIE_DEFAULT, SERIE_PLUGIN[1]):
+            valori, testo = m.inflazione_serie(path, None, 0.03)
+            assert len(valori) == 98 and testo == "inflazione USA storica anno per anno (CPI dicembre su dicembre)"
+    for script in (DEC_OB, PONTE):
+        sorgente = open(script, encoding="utf-8").read()
+        assert "return inflazione_serie(FILE_STORICO, INFLAZIONE, INFLAZIONE_RIPIEGO)" in sorgente, script
+    for script in (DEC_OB, PONTE, MC_PE, MC_OB):     # nessuno script decide da sé che cos'è una serie propria
+        assert "SERIE_DEFAULT" not in open(script, encoding="utf-8").read(), script
+
+
+@test("O3 seguiti: importatore, --json e --out si controllano prima di scrivere e «--json -» va su stdout")
+def t_o3_seguiti_importa_json():
+    tmp = os.path.realpath(tempfile.mkdtemp())
+    try:
+        def errore(*args, attesi):
+            rc, so, se = run_script_split(IR, FRENCH, *args, cwd=tmp)
+            assert rc == 1 and se.startswith("ERRORE:") and "Traceback" not in se, (args, rc, se[-300:])
+            assert all(a in se for a in attesi) and "Serie scritta" not in so, (attesi, se)
+            assert os.listdir(tmp) == [], (args, os.listdir(tmp))
+        errore("--out", "s.csv", "--json", os.path.join("manca", "r.json"), attesi=("impossibile scrivere", "non esiste"))
+        errore("--out", "s.csv", "--json", tmp, attesi=("--json", "è una cartella"))
+        errore("--out", tmp, attesi=("--out", "è una cartella"))
+        errore("--out", "-", attesi=("--out", "«-»"))
+        # come gli altri script: su stdout solo il JSON, la serie si scrive lo stesso, gli override vanno su stderr
+        rc, so, se = run_script_split(IR, FRENCH, "--out", "s.csv", "--json", "-", "--set", "ANNI_MINIMI=10", cwd=tmp)
+        assert rc == 0 and "[override]" in se, (rc, se[-300:])
+        assert json.loads(so) == {"file_origine": os.path.basename(FRENCH), "out": os.path.join(tmp, "s.csv"), "anni": 25,
+                                  "primo": 1991, "ultimo": 2015, "anni_esclusi": []}, so
+        assert os.listdir(tmp) == ["s.csv"] and len(_righe_serie(os.path.join(tmp, "s.csv"))) == 25, os.listdir(tmp)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test("O3 seguiti: la serie propria di un Monte Carlo segue i JSON che ne derivano con --from, fino al cruscotto")
+def t_o3_seguiti_catena():
+    G, NETTO = asset("it-revisione", "genera-cruscotto.py"), asset("it-pianificazione", "netto-pensione.py")
+    riga = "serie storica propria (serie.csv, 25 anni, 1991-2015)"
+    with _serie_importata() as (tmp, serie):
+        def lancia(script, out, *args):
+            rc, so, se = run_script_split(script, *args, "--json", out, cwd=tmp)
+            assert rc == 0, (script, args, se[-400:])
+            return so, json.load(open(os.path.join(tmp, out), encoding="utf-8"))
+
+        def cruscotto(nome):
+            return run_script_split(G, "--from", nome, "-o", "p.html", cwd=tmp)
+        mc = ("--set", "N_SIM=300")
+        lancia(MC_PE, "propria.json", *mc, "--set", f"FILE_STORICO={serie}")
+        lancia(MC_PE, "default.json", *mc)
+        for script, costante, valore in ((NETTO, "RENDITE_FP", "[('mia',9000.0)]"), (PONTE, "MONTANTE_FP_ALL_USCITA", "200000")):
+            so, j = lancia(script, "derivato.json", "--from", "propria.json")
+            assert j["serie_storica"] == SERIE_IMPORTATA and so.count(riga) == 1, (script, so[:900])
+            rc, _, se = cruscotto("derivato.json")
+            assert rc == 1 and "«derivato.json»" in se and "prove di robustezza" in se, (script, rc, se)
+            # la chiave segue il numero: niente chiave se il montante o la rendita vengono da un'altra parte
+            for args in (("--from", "default.json"), ("--from", "propria.json", "--from", "default.json"),
+                         ("--from", "propria.json", "--set", f"{costante}={valore}")):
+                so, j = lancia(script, "pulito.json", *args)
+                assert "serie_storica" not in j and "serie storica propria" not in so, (script, args)
+                rc, _, se = cruscotto("pulito.json")
+                assert rc == 0, (script, args, se)
+            _, j = lancia(script, "ultimo.json", "--from", "default.json", "--from", "propria.json")
+            assert j["serie_storica"] == SERIE_IMPORTATA, script
+        # il ponte con una serie sua dichiara quella
+        due = _scrivi_serie(os.path.join(tmp, "due.csv"), [f"{a},1.0,2.0,3.0" for a in range(1991, 2001)])
+        so, j = lancia(PONTE, "ponte.json", *mc, "--from", "propria.json", "--set", f"FILE_STORICO={due}")
+        assert j["serie_storica"]["file"] == "due.csv" and riga in so, j["serie_storica"]
+        # il capitale umano legge dal netto la sola pensione INPS, che non dipende dalla serie: il suo JSON resta buono
+        lancia(NETTO, "netto.json", "--from", "propria.json")
+        _, j = lancia(asset(*CU), "cu.json", "--from", "netto.json")
+        assert "serie_storica" not in j
+        rc, _, se = cruscotto("cu.json")
+        assert rc == 0, se
+
+
+@test("O3 seguiti: --json - è rifiutato dove il JSON su stdout non è previsto, e nessuno crea un file «-»")
+def t_o3_seguiti_json_trattino():
+    tmp = tempfile.mkdtemp()
+    try:
+        supportano, rifiutano = set(), set()
+        for script in sorted(glob.glob(os.path.join(SKILLS, "*", "assets", "*.py"))):
+            sorgente = open(script, encoding="utf-8").read()
+            if os.path.basename(script) == "motore_bootstrap.py" or "json=" not in sorgente or "= cli(" not in sorgente:
+                continue
+            nome = os.path.basename(script)
+            if 'json="stdout"' in sorgente:
+                supportano.add(nome)
+                assert 'args.json == "-"' in sorgente, nome
+                continue
+            rifiutano.add(nome)
+            argomenti = ("x.txt",) if nome == "importa-previdenza.py" else ()
+            rc, so, se = run_script_split(script, *argomenti, "--json", "-", cwd=tmp)
+            assert rc == 1 and se.startswith("ERRORE: --json -") and "nome di un file" in se and not so, (nome, rc, so[:200], se[-300:])
+            assert os.listdir(tmp) == [], (nome, os.listdir(tmp))
+        assert supportano == {"capitale-umano.py", "fabbisogno-protezione.py", "importa-composizione-etf.py",
+                              "importa-rendimenti.py", "look-through-portafoglio.py"}, supportano
+        assert rifiutano == {"allocatore-capitale.py", "glidepath-obiettivi.py", "importa-previdenza.py", "montecarlo-obiettivi.py",
+                             "montecarlo-pensione.py", "netto-pensione.py", "ponte-pensione.py", "proiezione-inps.py",
+                             "riscatto-laurea.py"}, rifiutano
+        rc, so, se = run_script_split(asset(*CU), "--json", "-", cwd=tmp)
+        assert rc == 0 and "bilancio" in json.loads(so) and os.listdir(tmp) == [], (rc, se[-300:])
+        # il motore non lo scrive nemmeno se uno script che lo accetta si dimentica di stamparlo
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            assert _uscita(carica_modulo(MOTORI[0]).scrivi_json, "-", {}) == "1"
+        assert "nome di un file" in err.getvalue() and not os.path.exists("-"), err.getvalue()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 # ── O4 protezione ──────────────────────────────────────────────────────────
@@ -11399,7 +11713,7 @@ def t_lt_documentazione():
         assert parola in ref, parola
     assert "isin" in open(os.path.join(ob, "references", "capitale-umano.md"), encoding="utf-8").read()
     rev = open(os.path.join(SKILLS, "it-revisione", "SKILL.md"), encoding="utf-8").read()
-    assert 'version: "0.13"' in rev
+    assert 'version: "0.14"' in rev
     contratto = rev.split("### Contratto di input")[1].split("\n## ")[0]
     assert "look-through-portafoglio.py" in contratto and "senza_composizione" in contratto
     for parola in ("regioni", "M49", "Taiwan", "strumento;dimensione;voce;peso;isin", "valuta", "--copertura", "Cambio", "ISO 4217"):

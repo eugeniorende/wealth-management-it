@@ -242,7 +242,7 @@ Precisano la spec o se ne scostano. Le letture sono in `docs/sviluppo/revisioni/
 - Lo spostamento massimo dei percentili dei due esempi, su tutti gli anni della proiezione, è di 0,76 punti (P10 dell'esempio singolo) e non di circa mezzo punto; il §6.3 è corretto.
 - La media lunga di `R_F` dipende da come si aggrega: 0,14% per trimestri, circa 0,12% per giorni o senza il primo trimestre, che è incompleto. Lo spot della BCE è in capitalizzazione continua e si usa senza conversione: come tasso annuo la differenza di oggi sarebbe circa 1,38% invece di 1,32%. Il default resta 1% (§5).
 - La sensibilità ±1 punto non «copre la distanza» tra oggi e media lunga, che è di 1,18 punti: la reference dice che l'intervallo da 0% a 2% contiene entrambi i livelli (§5).
-- Che le durate Eurostat della disoccupazione siano in corso non si è potuto rileggere sulle pagine di metodo: nella reference è contesto, fuori dal marcatore, e nessun numero ne dipende (§6.2).
+- Che le durate Eurostat della disoccupazione siano in corso non si era potuto rileggere il 30/12/2026; letto il 31/12/2026 nei metadati Eurostat (issue #81, registro delle fonti). È contesto, nessun numero ne dipende (§6.2).
 
 **Dopo la revisione finale dell'intero branch**
 
@@ -270,8 +270,14 @@ Precisano la spec o se ne scostano. Le letture sono in `docs/sviluppo/revisioni/
 - Decumulo: con una serie più corta dell'orizzonte la sezione 2 si fermava con un errore, già con i 30 anni di default. Ora il campione ripete degli anni e una riga lo dice. Blocchi e motore non cambiano.
 - Decumulo e ponte: con una serie propria l'inflazione è descritta come «inflazione anno per anno della serie (colonna inflazione)», perché di un file dell'utente non si sa se sia quella USA; e il testo del buffer non nomina più il mercato USA.
 - Monte Carlo degli obiettivi con `MODELLO=bootstrap`: un file che manca riporta al modello normale con rc 0, come prima; un file che c'è ma non è una serie valida è un errore, rc 1.
-- «Serie propria» si decide dal valore di `FILE_STORICO`, non dal contenuto: una copia della serie del plugin, o il suo percorso assoluto, conta come serie propria e il decumulo salta la lente «USA vs globale». La reference dice di lasciare il default per i dati USA.
-- Il JSON ottenuto con una serie propria non va nel cruscotto né nella revisione annuale: `genera-cruscotto.py` non legge `serie_storica` e la probabilità sembrerebbe una come le altre. La reference lo dice; il cruscotto non cambia in questa ondata.
+- «Serie propria» si decideva dal valore di `FILE_STORICO`, e il cruscotto non leggeva `serie_storica`: tutte e due le scelte sono cambiate con la issue #81 (qui sotto).
+
+**Seguiti, issue #81** (31/12/2026)
+
+- «Serie propria» si decide dal contenuto: se i numeri del file sono quelli della serie del plugin vale come il default, ovunque stia e comunque sia scritto. Lo decide un solo punto del motore, `e_serie_default()`; anche l'avviso del Monte Carlo degli obiettivi in modello normale tace su una copia.
+- Una serie propria con il punto e virgola e la virgola decimale si legge (§7.2). Il separatore lo dice la prima riga che non è un commento; con il punto e virgola vale anche il punto decimale, se è lo stesso in tutto il file. Convenzioni mescolate sono un errore; con la virgola come separatore lo sono anche più colonne del previsto, se nessun numero del file ha il punto (se c'è, la virgola non può essere un decimale). La riga non valida si mostra com'è nel file, con il suo numero.
+- Il cruscotto rifiuta un JSON con `serie_storica`, rc 1. La chiave si propaga lungo `--from`: `cli()` tiene, per ogni costante letta da un JSON, la sua `serie_storica` (`args.serie_da_json`); la riportano `netto-pensione.py` (`rendita_fp`) e `ponte-pensione.py` (`montante_fp.mediana`), solo se quel valore non è poi cambiato da `--set` o da un altro `--from`. `capitale-umano.py` legge dal netto la sola pensione INPS, che non dipende dalla serie, e non la riporta. Le foto archiviate prima non hanno il segno e `--precedente` le accetta.
+- `importa-rendimenti.py` (§7.1) controlla le destinazioni prima di scrivere, scrive il JSON su stdout con `--json -` e rifiuta `--out -`. Negli script che non lo prevedono `--json -` è un errore del motore, rc 1; chi lo prevede lo dichiara con `cli(json="stdout")`.
 
 **Documentazione**
 

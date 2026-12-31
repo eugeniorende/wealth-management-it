@@ -44,10 +44,9 @@ import sys
 import os
 import numpy as np
 
-from motore_bootstrap import SERIE_DEFAULT as _SERIE_DEFAULT
-from motore_bootstrap import (blocchi_bootstrap, carica_storico, cli, errore, euro, frazioni_glide, indici_bootstrap,
-                              leggi_pianificatore, numero, pmt_glide, righe_serie_propria, scarti_dal_foglio, scrivi_json,
-                              serie_propria)
+from motore_bootstrap import (blocchi_bootstrap, carica_storico, cli, e_serie_default, errore, euro, frazioni_glide,
+                              indici_bootstrap, leggi_pianificatore, numero, percorso_serie, pmt_glide,
+                              righe_serie_propria, scarti_dal_foglio, scrivi_json, serie_propria)
 
 # ---- Parametri della simulazione ----
 N_SIM = 20000              # numero di percorsi simulati
@@ -282,8 +281,7 @@ def main():
     global _AZ_HIST, _OB_HIST
     propria = None               # la serie propria letta: resta None col default e quando la serie non si usa
     if MODELLO == "bootstrap":
-        here = os.path.dirname(os.path.abspath(__file__))
-        csv_path = FILE_STORICO if os.path.isabs(FILE_STORICO) else os.path.join(here, FILE_STORICO)
+        csv_path = percorso_serie(FILE_STORICO)      # un valore che non è testo: ERRORE
         if not os.path.exists(csv_path):
             print(f"⚠️  MODELLO='bootstrap' ma serie storica non trovata: {csv_path}")
             print("    Reimposto MODELLO='normale'.")
@@ -291,7 +289,7 @@ def main():
         else:
             propria = serie_propria(FILE_STORICO)
             _AZ_HIST, _OB_HIST = carica_storico(csv_path)
-    elif FILE_STORICO != _SERIE_DEFAULT:
+    elif not e_serie_default(FILE_STORICO):
         print("⚠️  FILE_STORICO non è usato: il modello normale non legge la serie storica, che si usa solo con "
               "--set MODELLO=bootstrap.")
 
