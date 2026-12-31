@@ -2,7 +2,7 @@
 name: it-revisione
 description: "Revisione periodica personale della situazione finanziaria complessiva: il livello di sintesi che tiene insieme pensione, obiettivi, fiscalità e allocazione. Usa questa skill quando l'utente vuole «fare il punto», chiede una revisione annuale o di fine anno, dice «come sta andando il mio piano», «rivediamo il portafoglio», «check-up finanziario», «tiriamo le somme», o a novembre-dicembre vuole una verifica complessiva prima del 31/12; anche per l'Investment Policy Statement (IPS), il cruscotto patrimoniale e quello grafico del piano. È la skill di orchestrazione: non ricalcola le proiezioni delle altre, le richiama e le sintetizza in un quadro unico con azioni prioritizzate e un report. Si appoggia a `it-pianificazione` e `it-pianificazione-autonomi` (gap previdenziale), `it-pianificazione-obiettivi` (avanzamento), `it-tax-optimization` (minusvalenze di fine anno) e `it-rebalance` (deriva dell'allocazione). NON è consulenza finanziaria, fiscale o previdenziale: rinvia a un professionista abilitato."
 metadata:
-  version: "0.13"
+  version: "0.14"
 ---
 
 # Revisione periodica personale
@@ -84,6 +84,7 @@ Passo facoltativo. Una pagina HTML con i grafici del piano: allocazione attuale 
    Se un JSON manca, dillo e genera il cruscotto con quelli che ci sono: le sezioni senza dati non compaiono. Gli errori fermano lo script con `ERRORE:`; secondo il messaggio:
    - «non è un output riconosciuto»: è un file di input o di un altro programma, toglilo dai `--from`;
    - «sono dello stesso tipo»: due file dello stesso script (per esempio `mc.json` al pensionamento e `mc-uscita.json` all'uscita anticipata): chiedi all'utente quale usare, non scegliere tu;
+   - «serie storica propria»: è una prova di robustezza fatta con `--set FILE_STORICO`, non un numero del piano; rilancia il Monte Carlo o il ponte con la serie di default, rigenera i JSON che lo leggono con `--from` (`netto-pensione.py` e `ponte-pensione.py` portano la stessa chiave) e passa quelli. Le foto archiviate prima di questo controllo (it-revisione 0.13 o precedenti) e i JSON di allora non hanno sempre il segno: se una revisione passata usava una serie propria, non usarla come `--precedente`;
    - «manca …»: il JSON viene da una versione precedente dello script; rigeneralo con lo script, non correggerlo a mano;
    - errore su `--precedente`: una foto illeggibile (lo script la nomina e non ripiega su una più vecchia), una versione anonimizzata (numeri riscalati) o nessuna foto precedente a oggi; dillo all'utente e genera la pagina senza il confronto, oppure, se la foto illeggibile non è quella che serve, indica il file di una foto buona (`--precedente revisioni/cruscotto-AAAA-MM-GG.json`); non togliere né rinominare foto di tua iniziativa;
 2. Comunica il percorso del file e le sezioni incluse (le stampa lo script). Se lo script o la pagina avvisano che la revisione precedente viene da un'altra versione del plugin, riportalo: parte delle differenze può venire da dati normativi e metodi aggiornati. Il file resta nella cartella di lavoro e si apre nel browser con un doppio clic, anche offline.

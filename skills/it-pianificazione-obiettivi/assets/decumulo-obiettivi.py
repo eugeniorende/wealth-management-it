@@ -36,8 +36,7 @@ Uso:        python decumulo-obiettivi.py
 
 import numpy as np
 
-from motore_bootstrap import SERIE_DEFAULT as _SERIE_DEFAULT
-from motore_bootstrap import (carica_inflazione, carica_storico, cli, deflaziona, numero, righe_serie_propria,
+from motore_bootstrap import (carica_storico, cli, deflaziona, inflazione_serie, numero, righe_serie_propria,
                               serie_propria)
 
 # ─────────────────────────── INPUT (editabili) ───────────────────────────
@@ -65,15 +64,7 @@ TASSI_SENSIBILITA     = [0.03, 0.035, 0.04, 0.045, 0.05, 0.06]  # prelievi % del
 def inflazione_usata():
     """Inflazione per deflazionare la serie: l'array storico, o una costante (INFLAZIONE o il
     ripiego se la serie non ha la colonna). Ritorna (inflazione, descrizione)."""
-    if INFLAZIONE is not None:
-        return INFLAZIONE, f"inflazione costante {numero(INFLAZIONE*100, 1)}%"
-    storica = carica_inflazione(FILE_STORICO)
-    if storica is None:
-        return INFLAZIONE_RIPIEGO, (f"inflazione costante {numero(INFLAZIONE_RIPIEGO*100, 1)}% "
-                                    "(la serie non ha la colonna inflazione)")
-    if FILE_STORICO != _SERIE_DEFAULT:
-        return storica, "inflazione anno per anno della serie (colonna inflazione)"
-    return storica, "inflazione USA storica anno per anno (CPI dicembre su dicembre)"
+    return inflazione_serie(FILE_STORICO, INFLAZIONE, INFLAZIONE_RIPIEGO)
 
 
 def carica_rendimenti_reali(derating=0.0):

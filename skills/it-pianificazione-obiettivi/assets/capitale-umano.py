@@ -1043,7 +1043,7 @@ def stampa_bilancio(b, eq):
 
 
 def main():
-    args = cli(__doc__.strip().splitlines()[0].split("— ", 1)[1], spazio=globals(), json=True, da_json=DA_JSON,
+    args = cli(__doc__.strip().splitlines()[0].split("— ", 1)[1], spazio=globals(), json="stdout", da_json=DA_JSON,
                argomenti=[(("--dati",), {"metavar": "FILE", "help": "JSON di persona e patrimonio (default: l'esempio)"}),
                           (("--composizione",), {"metavar": "FILE",
                                                  "help": "CSV della composizione per la sovrapposizione settoriale (strumento;dimensione;voce;peso da "

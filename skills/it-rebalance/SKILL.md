@@ -2,7 +2,7 @@
 name: it-rebalance
 description: "Ribilanciamento di portafoglio tax-aware sotto la fiscalità italiana (regime amministrato). Usa questa skill quando l'utente parla di ribilanciamento, rebalancing, riequilibrio del portafoglio, allocazione target vs effettiva, drift dell'asset allocation, portafoglio sbilanciato («le azioni sono cresciute troppo»), riportare i pesi all'allocazione obiettivo con o senza vendere, ribilanciare con i nuovi versamenti o i dividendi, prelievo in decumulo, ribilanciamento di fine anno coordinato con le minusvalenze. Misura il drift con le bande 5/25 e applica la gerarchia delle leve (versamenti, flussi, vendite in minus, vendite tassate con gate), con il CSV degli ordini per broker. Coordina con `it-tax-optimization`: in Italia ogni vendita è un evento fiscale (plus/minus sul costo medio ponderato, zainetto). NON è consulenza di investimento: non raccomanda quale asset allocation scegliere, che è input dell'utente. NON copre i fondi pensione (vincolati)."
 metadata:
-  version: "0.8"
+  version: "0.9"
 ---
 
 # it-rebalance

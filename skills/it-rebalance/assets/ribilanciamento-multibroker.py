@@ -942,6 +942,9 @@ def main(argv=None):
                     help="scrive il piano in JSON (drift, allocazione risultante, imposta, zainetto, ordini), "
                          "letto da genera-cruscotto.py di it-revisione")
     args = ap.parse_args(argv)
+    if args.json == "-":
+        print("ERRORE: --json -: questo script non scrive il JSON su stdout, serve il nome di un file", file=sys.stderr)
+        raise SystemExit(1)
     try:
         if args.dati:
             carica_dati(args.dati, zainetto_esterno=bool(args.zainetto))

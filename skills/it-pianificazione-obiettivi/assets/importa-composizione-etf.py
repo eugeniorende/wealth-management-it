@@ -53,7 +53,7 @@ import re
 import unicodedata
 import warnings
 
-from motore_bootstrap import cli, errore, numero, pct, scrivi_json
+from motore_bootstrap import cli, errore, numero, pct, scrivi_json, verifica_destinazione
 
 # ── Colonne riconosciute ────────────────────────────────────────────────────
 # Per ruolo, i nomi delle intestazioni in italiano e in inglese. L'ordine conta: con due colonne candidate per lo
@@ -1401,18 +1401,6 @@ def scrivi_out(path, testa, blocchi, nuovi, oggi):
         errore(f"impossibile scrivere {path}: {e.strerror}")
 
 
-def verifica_destinazione(path, opzione):
-    """Prima di leggere o scrivere qualsiasi cosa: la destinazione è un file in una cartella che esiste ed è
-    scrivibile. Così un --json sbagliato non lascia composizione.csv già riscritto, né un --out sbagliato il JSON."""
-    if os.path.isdir(path):
-        errore(f"{opzione} {path}: è una cartella, serve il percorso di un file")
-    cartella = os.path.dirname(os.path.abspath(path))
-    if not os.path.isdir(cartella):
-        errore(f"impossibile scrivere {path}: la cartella {cartella} non esiste")
-    if not os.access(path if os.path.exists(path) else cartella, os.W_OK):
-        errore(f"impossibile scrivere {path}: permesso negato")
-
-
 # ── Report ──────────────────────────────────────────────────────────────────
 
 def stampa(composizioni, out, conservati, formato):
@@ -1450,7 +1438,7 @@ def stampa(composizioni, out, conservati, formato):
 
 
 def main():
-    args = cli(__doc__.strip().splitlines()[0].split("— ", 1)[1], spazio=globals(), json=True,
+    args = cli(__doc__.strip().splitlines()[0].split("— ", 1)[1], spazio=globals(), json="stdout",
                argomenti=[(("--file",), {"action": "append", "required": True, "metavar": "FILE",
                                          "help": "file delle posizioni dell'emittente, CSV o XLSX (ripetibile)"}),
                           (("--strumento", "--isin"), {"action": "append", "required": True, "metavar": "NOME|ISIN",
@@ -1484,6 +1472,8 @@ def main():
         coperture[chiave] = codice_valuta(valuta)
 
     # tutto letto e validato prima di scrivere: un errore lascia composizione.csv com'era
+    if args.out == "-":
+        errore("--out -: la composizione va in un CSV, serve il nome di un file; su stdout va solo il JSON, con --json -")
     verifica_destinazione(args.out, "--out")
     if args.json and args.json != "-":
         verifica_destinazione(args.json, "--json")

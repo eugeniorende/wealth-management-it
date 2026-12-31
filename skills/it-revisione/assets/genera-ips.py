@@ -623,6 +623,9 @@ def main(argv=None):
                     help="JSON con i dati del tuo caso, le stesse chiavi del blocco DATI (schema in SKILL.md); "
                          "senza, l'IPS d'esempio")
     args = ap.parse_args(argv)
+    if args.output == "-":
+        print("ERRORE: output -: il documento Word non va su stdout, serve il nome di un file", file=sys.stderr)
+        raise SystemExit(1)
     dati = None
     if args.dati:
         dati = carica_dati(args.dati)

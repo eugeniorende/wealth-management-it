@@ -32,7 +32,8 @@ ONESTÀ METODOLOGICA
 - Il cruscotto disegna i numeri degli script, non ne calcola di nuovi: ogni valore della pagina
   è un campo di un JSON di origine, e la testata elenca i file da cui viene.
 - Un JSON non riconosciuto, incompleto o doppio ferma lo script: meglio nessun grafico che un
-  grafico sbagliato.
+  grafico sbagliato. Lo ferma anche un JSON con `serie_storica`, cioè ottenuto con una serie storica
+  propria: è una prova di robustezza, non un numero del piano.
 - Le singole posizioni dell'estratto (ISIN, descrizioni, quantità) non entrano nella pagina:
   dalla fiscalità passano gli aggregati per broker e le righe dello zainetto.
 Questo strumento è educativo e non costituisce consulenza finanziaria o fiscale.
@@ -1414,6 +1415,11 @@ def leggi_sorgenti(percorsi):
         if tipo.startswith("ignorato:"):
             ignorati.append((nome, tipo.split(":", 1)[1]))
             continue
+        if "serie_storica" in dati:      # la scrivono Monte Carlo e ponte con una serie propria, e chi li legge con --from
+            raise ErroreDati(f"«{nome}» è stato ottenuto con una serie storica propria (chiave serie_storica): quei risultati sono "
+                             "prove di robustezza e non vanno nel cruscotto, dove sembrerebbero quelli del piano. Rilancia il "
+                             "Monte Carlo o il ponte con la serie di default, cioè senza --set FILE_STORICO, rigenera anche i "
+                             "JSON che leggono quel file con --from (netto e ponte della pensione), e passa quelli")
         if tipo in sorgenti:
             raise ErroreDati(f"«{sorgenti[tipo][0]}» e «{nome}» sono dello stesso tipo ({tipo}): passane uno solo, "
                              "il cruscotto non sceglie al posto tuo")
@@ -1479,6 +1485,9 @@ def main(argv=None):
     if not args.solo_dati and not args.output:
         args.output = "cruscotto-anonimo.html" if args.anonimo else "cruscotto.html"
     try:
+        for opzione, valore in (("-o", args.output), ("--json", args.json)):
+            if valore == "-":
+                raise ErroreDati(f"{opzione} -: questo script non scrive su stdout, serve il nome di un file")
         data = datetime.date.today().isoformat()
         if args.data:
             try:

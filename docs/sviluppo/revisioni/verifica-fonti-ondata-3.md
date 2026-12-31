@@ -110,7 +110,17 @@ Sui ranghi 45-55 la quota permanente delle medie di 10 anni supera 1: `sigma_per
 | Varianza degli shock permanenti | Jappelli e Pistaferri, CSEF WP 229 (2009), fig. 19, p. 43: https://www.csef.it/WP/wp229.pdf | tra circa 0,01 e 0,04 (1991-2004); reddito disponibile delle famiglie al netto dei redditi da attività finanziarie | letto dal grafico, quindi approssimato |
 | Volatilità corrispondente | radice della varianza | tra circa 0,10 e 0,20 | calcolo |
 
-**Non riletto.** Che le durate Eurostat della disoccupazione siano durate in corso: le pagine di metodo aperte il 30/12/2026 (glossario e metadati dell'indagine sulle forze di lavoro) non hanno dato il testo cercato. Nella reference è detto come contesto, fuori dal marcatore; nessun numero ne dipende. `durata_anni` non ha una fonte e resta un giudizio.
+`durata_anni` non ha una fonte e resta un giudizio.
+
+**Riletture del 31/12/2026** (issue #81).
+
+| Dato | Fonte e indirizzo | Valore | Natura |
+|---|---|---|---|
+| Durata della disoccupazione, definizione | Eurostat, metadati «LFS main indicators» (`lfsi_esms`, aggiornati l'11/12/2026), sezione 3 (descrizione e concetti): https://ec.europa.eu/eurostat/cache/metadata/en/lfsi_esms.htm | «The duration of unemployment is defined as the duration of a search for a job or as the length of the period since the last job was held (if this period is shorter than the duration of a search for a job)»; i disoccupati sono chi non è occupato nella settimana di riferimento, ha cercato nelle ultime quattro settimane ed è disponibile | letto |
+| Sono durate in corso | la definizione misura il tempo trascorso di chi è ancora disoccupato nella settimana di riferimento, non un episodio finito | in corso | si ricava dalla definizione |
+| Varianza degli shock permanenti, numeri in tabella | Jappelli e Pistaferri, CSEF WP 229, ricerca nel testo intero (50 pagine) e lettura delle pp. 16-19: https://www.csef.it/WP/wp229.pdf | non ci sono: le due tabelle riguardano tassi di risposta e panel; a p. 17 il testo dice solo che la varianza permanente cresce nel 1993 e poi è piatta. Resta la lettura dalla fig. 19 | letto |
+
+La definizione sta nella pagina degli indicatori principali; quella delle serie annuali dettagliate (`lfsa_esms`, da cui viene `lfsa_ugad`) non definisce la durata. L'indagine è la stessa. Nessun numero del plugin ne dipende.
 
 ## Tasso reale privo di rischio (`R_F`)
 

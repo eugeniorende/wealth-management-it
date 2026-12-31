@@ -59,7 +59,7 @@ Ogni skill ha anche una versione propria (`metadata.version` nel frontmatter di 
   - `montecarlo-obiettivi.py`, `decumulo-obiettivi.py`, `montecarlo-pensione.py` e `ponte-pensione.py` dichiarano la serie letta con `--set FILE_STORICO=…`: una riga nel report, un avviso sotto i 50 anni, la chiave `serie_storica` nel JSON (il decumulo non ha `--json`). Con una serie propria il decumulo non stampa la lente «USA vs globale». Il Monte Carlo degli obiettivi in modello normale avvisa che la serie non è usata.
   - Un `FILE_STORICO` che non esiste o non è una serie valida dà un errore chiaro invece di un traceback; nel Monte Carlo degli obiettivi un file che manca riporta ancora al modello normale.
   - Decumulo: con una serie più corta dell'orizzonte la sezione 2 si fermava con un errore; ora ripete degli anni e lo dice.
-  - Una serie propria si legge anche con il BOM (il «CSV UTF-8» di Excel, se il separatore è la virgola); anni ripetuti, fuori ordine o con buchi sono un errore che nomina il primo anno sbagliato.
+  - Una serie propria si legge anche con il BOM (il «CSV UTF-8» di Excel); anni ripetuti, fuori ordine o con buchi sono un errore che nomina il primo anno sbagliato.
   - `importa-rendimenti.py` rifiuta un `--json` che punta al file da importare, al file di `--out` o alla serie del plugin, prima di scrivere.
   - Monte Carlo pensione con `RICENTRA_MEDIA=False` e una serie propria senza la colonna inflazione: il report dichiara l'inflazione costante del 2% che usa.
   - Reference: `mercati-e-correlazione.md`, sezione «Una serie non USA» (quale file, comandi, limiti, errori da evitare), con i rimandi dalle altre; `capitale-umano.md`, fonti, formule e limiti dei profili. Registro delle letture in `docs/sviluppo/revisioni/verifica-fonti-ondata-3.md`.
@@ -92,6 +92,15 @@ Ogni skill ha anche una versione propria (`metadata.version` nel frontmatter di 
   | nucleo | 72 | 27,6% → 27,5% | 49,3% → 49,7% |
 
   Lo scarto massimo su tutti gli anni è di 0,76 punti sull'esempio singolo e di 0,66 sul nucleo, in tutti e due i casi sul P10. Chi vuole i valori di prima li scrive in `persona.override`. Nel confronto tra due revisioni del cruscotto una parte della differenza può venire da qui.
+
+- **Seguiti dell'ondata 3, prima parte** (issue #81). Con la serie di default e con una serie importata, report e JSON dei quattro script non cambiano.
+  - Cruscotto: un JSON ottenuto con una serie storica propria (chiave `serie_storica`) è rifiutato, con il nome del file: è una prova di robustezza, non un numero del piano. Prima entrava come gli altri. La chiave segue i numeri lungo `--from`: `netto-pensione.py` e `ponte-pensione.py` che leggono rendita o montante da un Monte Carlo così la riportano nel JSON e lo dicono nel report.
+  - Una copia della serie del plugin, o il suo percorso assoluto, si riconosce dai dati e vale come il default: il decumulo stampa la lente «USA vs globale» e i JSON non hanno `serie_storica`. Prima contava come serie propria.
+  - Una serie propria risalvata da un Excel italiano (punto e virgola, virgola decimale) si legge. Separatori o decimali mescolati nello stesso file sono un errore, e così una riga con più colonne del previsto, se nessun numero del file ha il punto e quindi la virgola può essere un decimale. L'errore su una riga non valida ne dà il numero e il testo com'è nel file.
+  - `FILE_STORICO` con un valore che non è testo (`--set FILE_STORICO=3`): errore in italiano nei quattro script; nel Monte Carlo degli obiettivi con `MODELLO=bootstrap` era un traceback.
+  - `importa-rendimenti.py` controlla `--out` e `--json` prima di scrivere: con una cartella che non esiste non lascia più la serie scritta a metà lavoro. `--json -` stampa su stdout il solo JSON; prima creava un file di nome «-». `--out -` è rifiutato.
+  - `--json -` negli script che non prevedono il JSON su stdout (Monte Carlo, glidepath, allocatore, netto, ponte, proiezione INPS, riscatto, importatore previdenziale, e fuori da quelle due skill `genera-cruscotto.py` e `ribilanciamento-multibroker.py`) è un errore che chiede il nome di un file; prima creava un file di nome «-». Lo stesso per `-o -` del cruscotto, `--out -` di `importa-composizione-etf.py` e `genera-ips.py -`. L'errore arriva prima di scrivere qualsiasi altro file.
+  - Fonti: che le durate Eurostat della disoccupazione siano in corso è letto nei metadati Eurostat; nessun numero cambia.
 
 ## v0.14.0 (01/12/2026)
 
@@ -502,6 +511,7 @@ Le note di ogni iterazione, fino alla 0.10.0 tenute in fondo a ciascun `SKILL.md
 #### v0.29 (plugin 0.16.0)
 - Profili del capitale umano ricalibrati (`p_u` di `privato_stabile` 0,02; `sigma_h` 0,05 per `pubblico`, 0,10 per `privato_stabile`, 0,15 per `privato_ciclico`), con fonte e natura per ogni parametro; in `capitale-umano.md` le fonti, le formule e «Dove leggere il tasso privo di rischio».
 - `importa-rendimenti.py`, la serie azionaria non USA dalla libreria di French; `montecarlo-obiettivi.py` e `decumulo-obiettivi.py` dichiarano la serie letta; `mercati-e-correlazione.md` con la sezione «Una serie non USA».
+- Una copia della serie del plugin vale come il default; una serie propria si legge anche con punto e virgola e virgola decimale; `importa-rendimenti.py --json -`; `importa-composizione-etf.py --out -` è un errore (issue #81).
 
 #### v0.28 (plugin 0.16.0)
 - `fabbisogno-protezione.py` e `capitale-umano.py`: file d'esempio riconosciuti anche per percorso; redditi fino all'età finale quando la pensione è oltre, anche nel capitale umano della lente; avvisi su capienza, partner a carico e quota di spese più precisi; ipotesi nel report; `capitale-umano.py --json -`.
@@ -632,6 +642,7 @@ Da estendere in iterazioni successive:
 
 #### v0.17 (plugin 0.16.0)
 - `montecarlo-pensione.py` e `ponte-pensione.py` dichiarano la serie storica letta con `FILE_STORICO` (riga nel report, avviso sotto i 50 anni, `serie_storica` nel JSON) e danno un errore chiaro se il file non è valido; rimando a «Una serie non USA» nella reference `montecarlo-pensione.md`.
+- Una copia della serie del plugin vale come il default; una serie propria si legge anche con punto e virgola e virgola decimale (issue #81).
 
 #### v0.16 (plugin 0.16.0)
 - Reference `superstiti-e-invalidita.md`: pensione ai superstiti, pensione di inabilità, assegno ordinario, Gestione Separata, fondo pensione e TFR in caso di morte.
@@ -727,6 +738,9 @@ Roadmap:
 
 ### it-rebalance
 
+#### v0.9 (plugin 0.16.0)
+- `ribilanciamento-multibroker.py --json -` è un errore, prima di scrivere gli ordini: il JSON del piano va in un file (issue #81).
+
 #### v0.8 (plugin 0.12.0)
 - `--json FILE`: il piano in JSON (drift per classe con le due bande, allocazione risultante, imposta, zainetto residuo, ordini dei CSV), letto dal cruscotto grafico di `it-revisione`. Lo stdout e i CSV non cambiano.
 
@@ -760,6 +774,10 @@ Roadmap:
 - ✅ Modulazione della banda per la volatilità della classe: fatta in v0.5 (fattore clampato sulla 5/25, con la tensione teorica documentata onestamente), oltre l'allargamento cost-aware
 
 ### it-revisione
+
+#### v0.14 (plugin 0.16.0)
+- `genera-cruscotto.py` rifiuta i JSON ottenuti con una serie storica propria (`serie_storica`): sono prove di robustezza. Vale anche per netto e ponte della pensione che li hanno letti con `--from`; il messaggio è spiegato nel passo «Cruscotto grafico».
+- `genera-cruscotto.py` con `--json -` o `-o -` e `genera-ips.py -`: errore che chiede il nome di un file, senza scrivere altro (issue #81).
 
 #### v0.13 (plugin 0.16.0)
 - `cruscotto.html`: nella sezione «Protezione», a picco zero senza la misura dei bisogni, la frase non nomina la misura del reddito perso.

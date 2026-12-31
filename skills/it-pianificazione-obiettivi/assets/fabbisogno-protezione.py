@@ -1366,7 +1366,7 @@ def costruisci_json(n, dati_esempio, serie, forme, controllo, coperture, tabelle
 
 def main():
     args = cli(__doc__.strip().splitlines()[0].split("— ", 1)[1] + "\n\nipotesi:\n  " + "\n  ".join(_IPOTESI),
-               spazio=globals(), json=True,
+               spazio=globals(), json="stdout",
                argomenti=[(("--from",), {"dest": "da", "action": "append", "default": [], "metavar": "FILE",
                                          "help": "JSON di capitale-umano.py o di importa-previdenza.py (ripetibile)"}),
                           (("--dati",), {"metavar": "FILE",

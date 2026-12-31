@@ -144,7 +144,7 @@ Nessuna fonte aperta copre tutti e sei i profili: dove una fonte c'è il valore 
 
 Il modello chiede quanto dura in media, dall'inizio alla fine, la disoccupazione di chi perde un lavoro. Nessuna fonte pubblica letta lo dà, quindi 0,5 anni è un giudizio. Due dati di contesto, e perché non bastano:
 
-- le durate della disoccupazione di Eurostat sono durate **in corso** al momento dell'intervista: contano di più gli episodi lunghi e non dicono quando finiranno (nota di metodo non riletta sulla fonte, fuori dal marcatore qui sotto);
+- le durate della disoccupazione di Eurostat sono durate **in corso**: per chi è disoccupato nella settimana di riferimento dell'indagine, il tempo da quando cerca lavoro o, se è più breve, da quando non ha più l'ultimo lavoro (Eurostat, metadati degli indicatori principali dell'indagine sulle forze di lavoro: https://ec.europa.eu/eurostat/cache/metadata/en/lfsi_esms.htm). Ne segue che contano di più gli episodi lunghi, e che non dicono quando finiranno;
 - le giornate di NASpI per beneficiario sono 128 nel 2025 (INPS, XXV Rapporto annuale, tabella sulla NASpI a p. 130: https://www.inps.it/content/dam/inps-site/pdf/dati-analisi-bilanci/rapporti-annuali/xxv-rapporto-annuale/Rapporto_annuale_XXV_2026.pdf): sono giornate pagate **nell'anno**, troncate dal calendario e dalla durata massima di legge.
 
 ### `sigma_h`: la volatilità del reddito
@@ -174,7 +174,7 @@ C'è poi un'incertezza di segno ignoto: il divisore 2,563 presume una distribuzi
 
 Per questo il profilo prende il valore più basso della riga, arrotondato per difetto a passi di 0,05. Un confronto indipendente: Jappelli e Pistaferri (CSEF WP 229, 2009, fig. 19) stimano sulle famiglie italiane dell'indagine della Banca d'Italia una varianza degli shock permanenti tra circa 0,01 e 0,04 (letta dal grafico), cioè una volatilità tra 0,10 e 0,20; è il reddito disponibile della famiglia, non la retribuzione di una persona.
 
-*(Verificato: 2026-12, ISTAT Prospetto 5A, GRID Italia, INPS XXV Rapporto annuale e CSEF WP 229; i calcoli sono nostri.)*
+*(Verificato: 2026-12, ISTAT Prospetto 5A, GRID Italia, INPS XXV Rapporto annuale, metadati Eurostat e CSEF WP 229; i calcoli sono nostri.)*
 
 ## La NASpI nel modello
 
