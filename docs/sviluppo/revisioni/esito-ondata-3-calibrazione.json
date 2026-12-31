@@ -308,7 +308,7 @@
  "seguito": {
   "issue": 81,
   "data": "2026-12-31",
-  "stato": "PR #80 unita a develop il 31/12/2026 (merge commit 817aefb); i seguiti sono sul branch claude/dazzling-fermi-p2llx1, pull request non aperta",
+  "stato": "PR #80 unita a develop il 31/12/2026 (merge commit 817aefb); i seguiti sono sul branch claude/dazzling-fermi-p2llx1, pull request #82 su develop",
   "chiusi": [
    "genera-cruscotto.py rifiuta un JSON con serie_storica (M5 della revisione finale); netto-pensione.py e ponte-pensione.py la riportano quando leggono con --from un Monte Carlo fatto con una serie propria",
    "copia o percorso assoluto della serie del plugin: riconosciuta dai dati, vale come il default; lo decide solo e_serie_default() nel motore",
