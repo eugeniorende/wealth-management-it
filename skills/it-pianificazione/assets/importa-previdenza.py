@@ -145,6 +145,13 @@ VARIAZIONE_PREZZI = {
 MASSIMALE_1996 = 132_000_000 / 1936.27
 
 
+def quota_alta():
+    """Estremo alto della forchetta sulla quota che resta: QUOTA_PERMANENTE_ALTA, mai sotto QUOTA_PERMANENTE.
+    Chi alza la sola QUOTA_PERMANENTE oltre l'estremo alto ottiene un'indicazione sola, non un errore: la quota
+    scelta è il valore pronto, e l'estremo alto non può starle sotto."""
+    return max(QUOTA_PERMANENTE, QUOTA_PERMANENTE_ALTA)
+
+
 def livello_prezzi():
     """Livello dei prezzi per anno: prodotto cumulato delle variazioni dal 1996 (1996 = 1 + var 1996)."""
     livello, fattore = {}, 1.0
@@ -236,7 +243,7 @@ def stima_volatilita(reali):
                 sim[a] = math.exp(y)
         stime.append(volatilita_osservata(sim)[0] * math.sqrt(QUOTA_PERMANENTE))
     q = statistics.quantiles(stime, n=10, method="inclusive")
-    return {"osservata": osservata, "indicata": indicata, "indicata_alta": osservata * math.sqrt(QUOTA_PERMANENTE_ALTA),
+    return {"osservata": osservata, "indicata": indicata, "indicata_alta": osservata * math.sqrt(quota_alta()),
             "p10": q[0], "p90": q[8], "coppie": coppie}
 
 # Stima euristica della quota azionaria di un comparto dal suo nome (keyword → % azioni).
@@ -452,9 +459,8 @@ def main():
             or not 0 < QUOTA_PERMANENTE <= 1:
         errore(f"QUOTA_PERMANENTE = {QUOTA_PERMANENTE!r}: serve una quota tra 0 e 1, per esempio 0.2")
     if isinstance(QUOTA_PERMANENTE_ALTA, bool) or not isinstance(QUOTA_PERMANENTE_ALTA, (int, float)) \
-            or not QUOTA_PERMANENTE <= QUOTA_PERMANENTE_ALTA <= 1:
-        errore(f"QUOTA_PERMANENTE_ALTA = {QUOTA_PERMANENTE_ALTA!r}: serve una quota tra QUOTA_PERMANENTE "
-               f"({QUOTA_PERMANENTE!r}) e 1, per esempio {max(QUOTA_PERMANENTE, 0.4)!r}")
+            or not 0 < QUOTA_PERMANENTE_ALTA <= 1:
+        errore(f"QUOTA_PERMANENTE_ALTA = {QUOTA_PERMANENTE_ALTA!r}: serve una quota tra 0 e 1, per esempio 0.4")
     if isinstance(MIN_COPPIE, bool) or not isinstance(MIN_COPPIE, int) or MIN_COPPIE < 2:
         errore(f"MIN_COPPIE = {MIN_COPPIE!r}: serve un intero non minore di 2, per esempio 8")
     if isinstance(N_SIM_STIMA, bool) or not isinstance(N_SIM_STIMA, int) or N_SIM_STIMA < 100:
@@ -528,7 +534,8 @@ def main():
                       if any(parola in r["tipo"].lower() for parola in TIPI_DISOCCUPAZIONE)}
     reali, scarti = anni_validi(retrib, sett, anno_corrente, bool(prima), disoccupazione)
     stima = stima_volatilita(reali)
-    forchetta = QUOTA_PERMANENTE_ALTA > QUOTA_PERMANENTE     # con le due quote uguali c'è un'indicazione sola
+    alta = quota_alta()
+    forchetta = alta > QUOTA_PERMANENTE     # se l'estremo alto non supera la quota c'è un'indicazione sola
     esclusi = [f"{len(scarti[k])} {uno if len(scarti[k]) == 1 else molti}" for k, uno, molti in (
         ("parziali", "parziale", "parziali"), ("disoccupazione", "con disoccupazione", "con disoccupazione"),
         ("ante_1996", "prima del 1996", "prima del 1996"),
@@ -546,7 +553,7 @@ def main():
         print(f"  Indicazione per sigma_h:      {pct(stima['indicata'])}   tra {pct(stima['p10'])} e "
               f"{pct(stima['p90'])} (P10-P90 della stima)")
         if forchetta:
-            etichetta = f"Se resta il {pct(QUOTA_PERMANENTE_ALTA, 0)}, non il {pct(QUOTA_PERMANENTE, 0)}:"
+            etichetta = f"Se resta il {pct(alta, 0)}, non il {pct(QUOTA_PERMANENTE, 0)}:"
             print(f"  {etichetta:<30}{pct(stima['indicata_alta'])}")
         anno_ampia, diff_ampia = variazione_piu_ampia(reali)
         if abs(diff_ampia) > math.log(1 + SOGLIA_VARIAZIONE_ANOMALA):
@@ -566,6 +573,9 @@ def main():
         else:
             print("  ⚠ L'indicazione è la parte delle variazioni che resta: si assume che sia il "
                   f"{pct(QUOTA_PERMANENTE, 0)} della loro\n    varianza, perché da un estratto non si misura.")
+            if QUOTA_PERMANENTE_ALTA < QUOTA_PERMANENTE:
+                print(f"    QUOTA_PERMANENTE_ALTA ({pct(QUOTA_PERMANENTE_ALTA, 0)}) è sotto QUOTA_PERMANENTE: "
+                      "l'estremo alto è la quota stessa.")
         print("    Il 20% della loro varianza è la media misurata su famiglie americane (Carroll e Samwick 1997);\n"
               "    il 40% è quanto danno al più i dati INPS su tutti i dipendenti privati italiani, una stima per\n"
               "    eccesso. Il valore vero sta plausibilmente in mezzo. L'intervallo non conta questa ipotesi.")
@@ -626,7 +636,7 @@ def main():
     if stima["indicata"] is not None:
         print("per capitale-umano.py (indicazione, il default resta il profilo):")
         print("  override.sigma_h = " + format(stima["indicata"], ".3f") +   # valori da incollare, col punto
-              ("   # fino a " + format(stima["indicata_alta"], ".3f") + f" se resta il {pct(QUOTA_PERMANENTE_ALTA, 0)}"
+              ("   # fino a " + format(stima["indicata_alta"], ".3f") + f" se resta il {pct(alta, 0)}"
                if forchetta else ""))
     if fp_montante is not None:
         print("per montecarlo-pensione.py:")
@@ -643,7 +653,7 @@ def main():
             dati[f"sigma_h_{k}"] = None if stima[k] is None else round(stima[k], 4)
         dati["sigma_h_coppie"] = stima["coppie"]
         dati["quota_permanente"] = QUOTA_PERMANENTE
-        dati["quota_permanente_alta"] = QUOTA_PERMANENTE_ALTA
+        dati["quota_permanente_alta"] = quota_alta()
         if "nascita" in anag:
             dati["eta_attuale"] = eta_stampata((oggi - anag["nascita"]).days / 365.25, anonimo)
         if fp_montante is not None:

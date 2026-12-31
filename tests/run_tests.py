@@ -1048,7 +1048,7 @@ def t_o2_report():
         assert rc == 0 and riga in out and riga.startswith("  ⚠ variazione più ampia: +") and "da 17 variazioni" in out, out[-1200:]
         assert out.index("Indicazione per sigma_h") < out.index("variazione più ampia") < out.index("Le due indicazioni contano")
         assert {"montante_attuale", "ral_attuale", "anzianita_contributiva"} <= set(d)     # le chiavi di oggi restano
-        rc, out2 = run_script(P, X, "--set", "ANNO_CORRENTE=2026", "--set", "QUOTA_PERMANENTE=0.45", "--set", "QUOTA_PERMANENTE_ALTA=0.45")
+        rc, out2 = run_script(P, X, "--set", "ANNO_CORRENTE=2026", "--set", "QUOTA_PERMANENTE=0.45")
         assert rc == 0, out2[-600:]
         assert f"Variazioni annue osservate:   {pct_it(s['osservata'])}" in out2 and "il 45% della loro" in out2
         assert f"override.sigma_h = {s['osservata'] * math.sqrt(0.45):.3f}" in out2
@@ -1186,14 +1186,24 @@ def t_o3_quota_uguali():
         assert d["sigma_h_indicata_alta"] == d["sigma_h_indicata"], d
 
 
-@test("O3 quota permanente: una quota alta senza senso, o sotto quella bassa, è un ERRORE prima di stampare dati")
+@test("O3 quota permanente: una quota alta senza senso è un ERRORE prima di stampare dati; sotto quella bassa vale la bassa")
 def t_o3_quota_errori():
     P, X = asset("it-pianificazione", "importa-previdenza.py"), os.path.join(FIXTURES, "estratto-inps-volatilita.xml")
-    for args in (("QUOTA_PERMANENTE_ALTA=0.1",), ("QUOTA_PERMANENTE_ALTA=1.5",), ("QUOTA_PERMANENTE_ALTA=True",),
-                 ("QUOTA_PERMANENTE_ALTA=[0.4]",), ("QUOTA_PERMANENTE=0.45",)):
+    for args in (("QUOTA_PERMANENTE_ALTA=0",), ("QUOTA_PERMANENTE_ALTA=1.5",), ("QUOTA_PERMANENTE_ALTA=True",),
+                 ("QUOTA_PERMANENTE_ALTA=[0.4]",)):
         rc, so, se = run_script_split(P, X, *[x for a in args for x in ("--set", a)])
         assert rc == 1 and "PILASTRO" not in so and "ERRORE: QUOTA_PERMANENTE_ALTA" in se and "Traceback" not in se, (args, rc, se)
-        assert "serve una quota tra QUOTA_PERMANENTE (" in se, se
+        assert "serve una quota tra 0 e 1, per esempio 0.4" in se, se
+    # le due quote non si contraddicono mai: l'estremo alto non scende sotto la quota, e allora il valore è uno solo
+    for args, quota, avviso in ((("QUOTA_PERMANENTE=0.45",), 0.45, "QUOTA_PERMANENTE_ALTA (40%) è sotto QUOTA_PERMANENTE"),
+                                (("QUOTA_PERMANENTE_ALTA=0.1",), 0.2, "QUOTA_PERMANENTE_ALTA (10%) è sotto QUOTA_PERMANENTE")):
+        sezione, pronti, d = _volatilita(*[x for a in args for x in ("--set", a)])
+        assert "Se resta il" not in sezione and "Le due indicazioni" not in sezione and avviso in sezione, sezione
+        assert "fino a" not in pronti, pronti
+        assert (d["quota_permanente"], d["quota_permanente_alta"]) == (quota, quota), d
+        assert d["sigma_h_indicata_alta"] == d["sigma_h_indicata"] == round(0.04864 * quota ** 0.5, 4), d
+    # con le quote in ordine nessun avviso
+    assert "è sotto QUOTA_PERMANENTE" not in _volatilita()[0]
     # un testo lo ferma già --set, con il suo messaggio
     rc, so, se = run_script_split(P, X, "--set", "QUOTA_PERMANENTE_ALTA=molta")
     assert rc == 1 and "PILASTRO" not in so and "ERRORE: --set QUOTA_PERMANENTE_ALTA=molta" in se, (rc, se)
