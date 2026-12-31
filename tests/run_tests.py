@@ -1204,6 +1204,16 @@ def t_o3_quota_errori():
         assert d["sigma_h_indicata_alta"] == d["sigma_h_indicata"] == round(0.04864 * quota ** 0.5, 4), d
     # con le quote in ordine nessun avviso
     assert "è sotto QUOTA_PERMANENTE" not in _volatilita()[0]
+    # la nota attribuisce 20% e 40% alle fonti solo quando sono le quote usate; con --set dice quali sono usate
+    predefinita = _volatilita()[0]
+    assert "Il 20% della loro varianza è la media misurata" in predefinita and "una scelta di chi" not in predefinita, predefinita
+    for args, usate in ((("QUOTA_PERMANENTE=0.3",), "Le quote usate, 30% e 40%, sono una scelta di chi ha lanciato lo script (--set)."),
+                        (("QUOTA_PERMANENTE_ALTA=0.5",), "Le quote usate, 20% e 50%, sono una scelta di chi"),
+                        (("QUOTA_PERMANENTE=0.45",), "La quota usata, 45%, è una scelta di chi")):
+        sezione = _volatilita(*[x for a in args for x in ("--set", a)])[0]
+        assert usate in sezione and "Il 20% della loro varianza" not in sezione and "Il valore vero sta" not in sezione, sezione
+        assert "il 20%, la media misurata su famiglie americane (Carroll e Samwick 1997), e il 40%," in sezione, sezione
+        assert "L'intervallo non conta questa ipotesi." in sezione, sezione
     # un testo lo ferma già --set, con il suo messaggio
     rc, so, se = run_script_split(P, X, "--set", "QUOTA_PERMANENTE_ALTA=molta")
     assert rc == 1 and "PILASTRO" not in so and "ERRORE: --set QUOTA_PERMANENTE_ALTA=molta" in se, (rc, se)
@@ -12782,16 +12792,23 @@ def tabella_test():
     from collections import Counter
     sorgente = open(os.path.abspath(__file__), encoding="utf-8").read()
     albero = ast.parse(sorgente)
+    linee = sorgente.splitlines()
+
+    def segmento(nodo):
+        # le righe intere del nodo: ast.get_source_segment rispezza tutto il file a ogni chiamata, e su
+        # migliaia di nodi costava decine di secondi (oltre il minuto sulla CI Windows)
+        return "\n".join(linee[nodo.lineno - 1:nodo.end_lineno])
+
     funzioni, costanti = {}, {}   # nome → (nome del test o None, sorgente); costante → sorgente
     for nodo in albero.body:
         if isinstance(nodo, ast.FunctionDef):
             nome = next((d.args[0].value for d in nodo.decorator_list
                          if isinstance(d, ast.Call) and getattr(d.func, "id", "") == "test" and d.args), None)
-            funzioni[nodo.name] = (nome, ast.get_source_segment(sorgente, nodo) or "")
+            funzioni[nodo.name] = (nome, segmento(nodo))
         elif isinstance(nodo, ast.Assign):
             for t in nodo.targets:
                 if isinstance(t, ast.Name):
-                    costanti[t.id] = ast.get_source_segment(sorgente, nodo) or ""
+                    costanti[t.id] = segmento(nodo)
     strumenti = []
     for skill in sorted(os.listdir(SKILLS)):
         cartella = os.path.join(SKILLS, skill, "assets")
@@ -12800,17 +12817,18 @@ def tabella_test():
                 if f.endswith((".py", ".xlsx", ".csv")) and (f != "motore_bootstrap.py" or skill == "it-pianificazione"):
                     strumenti.append((f"{skill}/assets/{f}", f))
 
-    def nomina(src, simboli):
-        return any(re.search(rf"\b{re.escape(x)}\b", src) for x in simboli)
+    # per ogni funzione, una volta sola: gli identificatori che nomina e le funzioni che chiama
+    # (cercarli con una regex per ogni strumento e ogni simbolo costava decine di secondi)
+    parole = {fn: set(re.findall(r"\w+", src)) for fn, (_, src) in funzioni.items()}
+    chiamate = {fn: set(re.findall(r"\b(\w+)\(", src)) for fn, (_, src) in funzioni.items()}
 
     righe = ["| Strumento | Test che lo esercitano |", "|---|---|"]
     for rel, base in strumenti:
         simboli = {c for c, src in costanti.items() if base in src}
-        toccano = {fn for fn, (nome, src) in funzioni.items() if base in src or nomina(src, simboli)}
+        toccano = {fn for fn, (nome, src) in funzioni.items() if base in src or parole[fn] & simboli}
         for _ in range(3):   # chiusura: chi chiama un helper che tocca il file tocca il file
             helper = {fn for fn in toccano if funzioni[fn][0] is None}
-            toccano |= {fn for fn, (nome, src) in funzioni.items() if nomina(src, {h + "(" for h in helper}) or
-                        any(re.search(rf"\b{h}\(", src) for h in helper)}
+            toccano |= {fn for fn in funzioni if chiamate[fn] & helper}
         nomi = Counter(funzioni[fn][0].split(":")[0] for fn in toccano if funzioni[fn][0])
         totale = sum(nomi.values())
         voci = [f"{n} ×{k}" if k > 1 else n for n, k in sorted(nomi.items())]

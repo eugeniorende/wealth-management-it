@@ -144,6 +144,8 @@ VARIAZIONE_PREZZI = {
 # Controllato il 30/11/2026 sui valori delle circolari INPS 1997-2026: scarto massimo 0,0013%.
 MASSIMALE_1996 = 132_000_000 / 1936.27
 
+QUOTE_DI_RIFERIMENTO = (0.20, 0.40)   # i valori delle due fonti: la nota del report le cita solo con questi
+
 
 def quota_alta():
     """Estremo alto della forchetta sulla quota che resta: QUOTA_PERMANENTE_ALTA, mai sotto QUOTA_PERMANENTE.
@@ -576,9 +578,17 @@ def main():
             if QUOTA_PERMANENTE_ALTA < QUOTA_PERMANENTE:
                 print(f"    QUOTA_PERMANENTE_ALTA ({pct(QUOTA_PERMANENTE_ALTA, 0)}) è sotto QUOTA_PERMANENTE: "
                       "l'estremo alto è la quota stessa.")
-        print("    Il 20% della loro varianza è la media misurata su famiglie americane (Carroll e Samwick 1997);\n"
-              "    il 40% è quanto danno al più i dati INPS su tutti i dipendenti privati italiani, una stima per\n"
-              "    eccesso. Il valore vero sta plausibilmente in mezzo. L'intervallo non conta questa ipotesi.")
+        if (QUOTA_PERMANENTE, alta) == QUOTE_DI_RIFERIMENTO:
+            print("    Il 20% della loro varianza è la media misurata su famiglie americane (Carroll e Samwick 1997);\n"
+                  "    il 40% è quanto danno al più i dati INPS su tutti i dipendenti privati italiani, una stima per\n"
+                  "    eccesso. Il valore vero sta plausibilmente in mezzo. L'intervallo non conta questa ipotesi.")
+        else:   # quote cambiate con --set: la nota non attribuisce alle fonti numeri che non sono i loro
+            usate = (f"Le quote usate, {pct(QUOTA_PERMANENTE, 0)} e {pct(alta, 0)}, sono" if forchetta
+                     else f"La quota usata, {pct(QUOTA_PERMANENTE, 0)}, è")
+            print(f"    {usate} una scelta di chi ha lanciato lo script (--set). I riferimenti\n"
+                  "    sono due: il 20%, la media misurata su famiglie americane (Carroll e Samwick 1997), e il 40%,\n"
+                  "    quanto danno al più i dati INPS su tutti i dipendenti privati italiani, una stima per eccesso.\n"
+                  "    L'intervallo non conta questa ipotesi.")
         print("  ⚠ La lente del capitale umano usa il valore del profilo. Per usare questa, scrivila in\n"
               "    persona.override.sigma_h. Muove solo la fascia della proiezione.")
 
