@@ -1472,6 +1472,8 @@ def main():
         coperture[chiave] = codice_valuta(valuta)
 
     # tutto letto e validato prima di scrivere: un errore lascia composizione.csv com'era
+    if args.out == "-":
+        errore("--out -: la composizione va in un CSV, serve il nome di un file; su stdout va solo il JSON, con --json -")
     verifica_destinazione(args.out, "--out")
     if args.json and args.json != "-":
         verifica_destinazione(args.json, "--json")

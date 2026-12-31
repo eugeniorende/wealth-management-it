@@ -1485,6 +1485,9 @@ def main(argv=None):
     if not args.solo_dati and not args.output:
         args.output = "cruscotto-anonimo.html" if args.anonimo else "cruscotto.html"
     try:
+        for opzione, valore in (("-o", args.output), ("--json", args.json)):
+            if valore == "-":
+                raise ErroreDati(f"{opzione} -: questo script non scrive su stdout, serve il nome di un file")
         data = datetime.date.today().isoformat()
         if args.data:
             try:

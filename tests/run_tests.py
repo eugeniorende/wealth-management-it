@@ -6954,6 +6954,34 @@ def t_o3_seguiti_json_trattino():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+@test("O3 seguiti: anche fuori dal motore «-» non è il nome di un file da scrivere, e chi lo rifiuta non scrive altro")
+def t_o3_seguiti_trattino_fuori_dal_motore():
+    G, IPS = asset("it-revisione", "genera-cruscotto.py"), asset("it-revisione", "genera-ips.py")
+    RIB, COMP = asset("it-rebalance", "ribilanciamento-multibroker.py"), asset("it-pianificazione-obiettivi", "importa-composizione-etf.py")
+    alloc = _json_esempio()["alloc.json"]
+    casi = (("--json -", G, ("--from", alloc, "--json", "-")),
+            ("--json -", G, ("--from", alloc, "--json=-", "-o", "p.html", "--archivia")),
+            ("--json -", G, ("--from", alloc, "--json", "-", "--solo-dati")),
+            ("-o -", G, ("--from", alloc, "-o", "-", "--json", "b.json", "--archivia")),
+            ("--json -", RIB, ("--json", "-")),
+            ("--json -", RIB, ("--json", "-", "--out", "ordini")),
+            ("--out -", COMP, ("--file", os.path.join(FIXTURES, "composizione-ishares-it.csv"), "--strumento", "SWDA",
+                               "--out", "-", "--json", "c.json")),
+            ("output -", IPS, ("-",)))
+    tmp = tempfile.mkdtemp()
+    try:
+        for opzione, script, args in casi:
+            rc, so, se = run_script_split(script, *args, cwd=tmp)
+            assert rc == 1 and se.startswith(f"ERRORE: {opzione}: ") and "nome di un file" in se and not so, (script, args, rc, so[:200], se[-300:])
+            assert os.listdir(tmp) == [], (script, args, os.listdir(tmp))
+        # l'importatore del broker, senza motore, il JSON su stdout lo prevede
+        rc, so, se = run_script_split(asset("it-tax-optimization", "importa-estratto-broker.py"),
+                                      os.path.join(FIXTURES, "estratto-broker-test.csv"), "--json", "-", cwd=tmp)
+        assert rc == 0 and json.loads(so)["posizioni"] and os.listdir(tmp) == [], (rc, se[-300:])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 # ── O4 protezione ──────────────────────────────────────────────────────────
 FP = asset("it-pianificazione-obiettivi", "fabbisogno-protezione.py")
 

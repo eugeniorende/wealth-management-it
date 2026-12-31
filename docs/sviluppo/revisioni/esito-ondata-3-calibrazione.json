@@ -317,7 +317,7 @@
    "serie_propria: messaggio in italiano per un valore di FILE_STORICO che non è una stringa",
    "inflazione_usata() di decumulo e ponte: una sola definizione nel motore, inflazione_serie()",
    "importa-rendimenti.py: destinazioni controllate prima di scrivere, --json - su stdout, --out - rifiutato",
-   "--json - rifiutato dal motore negli script che non prevedono il JSON su stdout: nessuno crea più un file «-»",
+   "--json - rifiutato negli script che non prevedono il JSON su stdout, dal motore e, dove non c'è, da genera-cruscotto.py e ribilanciamento-multibroker.py; rifiutati anche -o - del cruscotto, --out - di importa-composizione-etf.py e genera-ips.py -: nessuno script crea più un file «-»",
    "durate Eurostat della disoccupazione in corso: letto nei metadati lfsi_esms",
    "Windows: test-windows verde sul commit 58b3892 della PR #80"
   ],
@@ -328,6 +328,6 @@
    "metodo per sigma_h di privato_stabile: decisione del proprietario",
    "«plugin 0.16.0» nella storia delle skill da ricontrollare al rilascio"
   ],
-  "suite": "289 test"
+  "suite": "290 test"
  }
 }

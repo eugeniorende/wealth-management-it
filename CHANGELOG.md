@@ -99,7 +99,7 @@ Ogni skill ha anche una versione propria (`metadata.version` nel frontmatter di 
   - Una serie propria risalvata da un Excel italiano (punto e virgola, virgola decimale) si legge. Separatori o decimali mescolati nello stesso file sono un errore, e così una riga con più colonne del previsto, se nessun numero del file ha il punto e quindi la virgola può essere un decimale. L'errore su una riga non valida ne dà il numero e il testo com'è nel file.
   - `FILE_STORICO` con un valore che non è testo (`--set FILE_STORICO=3`): errore in italiano nei quattro script; nel Monte Carlo degli obiettivi con `MODELLO=bootstrap` era un traceback.
   - `importa-rendimenti.py` controlla `--out` e `--json` prima di scrivere: con una cartella che non esiste non lascia più la serie scritta a metà lavoro. `--json -` stampa su stdout il solo JSON; prima creava un file di nome «-». `--out -` è rifiutato.
-  - `--json -` negli script che non prevedono il JSON su stdout (Monte Carlo, glidepath, allocatore, netto, ponte, proiezione INPS, riscatto, importatore previdenziale) è un errore che chiede il nome di un file; prima creava un file di nome «-».
+  - `--json -` negli script che non prevedono il JSON su stdout (Monte Carlo, glidepath, allocatore, netto, ponte, proiezione INPS, riscatto, importatore previdenziale, e fuori da quelle due skill `genera-cruscotto.py` e `ribilanciamento-multibroker.py`) è un errore che chiede il nome di un file; prima creava un file di nome «-». Lo stesso per `-o -` del cruscotto, `--out -` di `importa-composizione-etf.py` e `genera-ips.py -`. L'errore arriva prima di scrivere qualsiasi altro file.
   - Fonti: che le durate Eurostat della disoccupazione siano in corso è letto nei metadati Eurostat; nessun numero cambia.
 
 ## v0.14.0 (01/12/2026)
@@ -511,7 +511,7 @@ Le note di ogni iterazione, fino alla 0.10.0 tenute in fondo a ciascun `SKILL.md
 #### v0.29 (plugin 0.16.0)
 - Profili del capitale umano ricalibrati (`p_u` di `privato_stabile` 0,02; `sigma_h` 0,05 per `pubblico`, 0,10 per `privato_stabile`, 0,15 per `privato_ciclico`), con fonte e natura per ogni parametro; in `capitale-umano.md` le fonti, le formule e «Dove leggere il tasso privo di rischio».
 - `importa-rendimenti.py`, la serie azionaria non USA dalla libreria di French; `montecarlo-obiettivi.py` e `decumulo-obiettivi.py` dichiarano la serie letta; `mercati-e-correlazione.md` con la sezione «Una serie non USA».
-- Una copia della serie del plugin vale come il default; una serie propria si legge anche con punto e virgola e virgola decimale; `importa-rendimenti.py --json -` (issue #81).
+- Una copia della serie del plugin vale come il default; una serie propria si legge anche con punto e virgola e virgola decimale; `importa-rendimenti.py --json -`; `importa-composizione-etf.py --out -` è un errore (issue #81).
 
 #### v0.28 (plugin 0.16.0)
 - `fabbisogno-protezione.py` e `capitale-umano.py`: file d'esempio riconosciuti anche per percorso; redditi fino all'età finale quando la pensione è oltre, anche nel capitale umano della lente; avvisi su capienza, partner a carico e quota di spese più precisi; ipotesi nel report; `capitale-umano.py --json -`.
@@ -738,6 +738,9 @@ Roadmap:
 
 ### it-rebalance
 
+#### v0.9 (plugin 0.16.0)
+- `ribilanciamento-multibroker.py --json -` è un errore, prima di scrivere gli ordini: il JSON del piano va in un file (issue #81).
+
 #### v0.8 (plugin 0.12.0)
 - `--json FILE`: il piano in JSON (drift per classe con le due bande, allocazione risultante, imposta, zainetto residuo, ordini dei CSV), letto dal cruscotto grafico di `it-revisione`. Lo stdout e i CSV non cambiano.
 
@@ -774,6 +777,7 @@ Roadmap:
 
 #### v0.14 (plugin 0.16.0)
 - `genera-cruscotto.py` rifiuta i JSON ottenuti con una serie storica propria (`serie_storica`): sono prove di robustezza. Vale anche per netto e ponte della pensione che li hanno letti con `--from`; il messaggio è spiegato nel passo «Cruscotto grafico».
+- `genera-cruscotto.py` con `--json -` o `-o -` e `genera-ips.py -`: errore che chiede il nome di un file, senza scrivere altro (issue #81).
 
 #### v0.13 (plugin 0.16.0)
 - `cruscotto.html`: nella sezione «Protezione», a picco zero senza la misura dei bisogni, la frase non nomina la misura del reddito perso.
