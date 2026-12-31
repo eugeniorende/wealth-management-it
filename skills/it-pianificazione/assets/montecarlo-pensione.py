@@ -17,7 +17,7 @@ Conseguenza pratica e onesta: la dispersione del tasso di sostituzione viene qua
 pilastro complementare; il pubblico la àncora. Lo script lo mostra esplicitamente.
 
 Il motore è lo stesso block bootstrap di montecarlo-obiettivi.py: ricampiona blocchi di anni
-consecutivi dalla serie storica USA (S&P 500 e T-Bond 1928-2025, Damodaran), che è NOMINALE in
+consecutivi dalla serie storica (di default USA: S&P 500 e T-Bond 1928-2025, Damodaran), che è NOMINALE in
 dollari. Di default ne usa solo la FORMA (code grasse, correlazioni e mean reversion storiche): la
 media viene ricentrata sul rendimento atteso reale del comparto, che fissa il LIVELLO. Con
 RICENTRA_MEDIA = False la serie si deflaziona anno per anno con l'inflazione USA (colonna del CSV),
@@ -33,7 +33,7 @@ Dipendenze: numpy. Uso: python montecarlo-pensione.py [--set NOME=VALORE ...] [-
 import numpy as np
 
 from motore_bootstrap import (blocchi_bootstrap, carica_inflazione, carica_storico, cli, deflaziona, numero, pct,
-                              pctl, scrivi_json)
+                              pctl, righe_serie_propria, scrivi_json, serie_propria)
 
 # ─────────────── INPS — pilastro pubblico (ÀNCORA deterministica) ───────────────
 PENSIONE_INPS_ANNUA = 21000.0      # pensione pubblica annua LORDA al pensionamento, dal foglio Excel
@@ -100,6 +100,7 @@ def main():
     json_out = args.json
     if SEED is not None:
         np.random.seed(SEED)
+    propria = serie_propria(FILE_STORICO)         # None con la serie di default
     az, ob = carica_storico(FILE_STORICO)
 
     pot = simula_fp(az, ob)                       # montante FP simulato
@@ -116,7 +117,14 @@ def main():
     print(f"{'='*70}")
     print(f"Comparto fondo pensione: {numero(FP_PESO_AZIONARIO*100)}% azionario, "
           + (f"rendimento reale atteso {numero(FP_RENDIMENTO_ATTESO_REALE*100, 1)}% (media storica ricentrata)"
-             if RICENTRA_MEDIA else "rendimenti reali storici USA (serie deflazionata, media non ricentrata)"))
+             if RICENTRA_MEDIA else f"rendimenti reali {'di ' + propria['file'] if propria else 'storici USA'} "
+                                    "(serie deflazionata, media non ricentrata)"))
+    if propria:
+        for riga in righe_serie_propria(propria):
+            print(riga)
+        if not RICENTRA_MEDIA and carica_inflazione(FILE_STORICO) is None:
+            print(f"Termini reali: inflazione costante {numero(INFLAZIONE_RIPIEGO*100, 1)}% "
+                  f"(la serie non ha la colonna inflazione).")
 
     print(f"\n— PILASTRO COMPLEMENTARE (fondo pensione) — la parte a rischio di mercato —")
     print(f"   Montante al pensionamento:   P10 € {numero(pctl(pot,10)):>10}   "
@@ -163,6 +171,7 @@ def main():
             "tasso_sostituzione_lordo": {"p10": round(pctl(tasso, 10), 4), "mediana": round(pctl(tasso, 50), 4), "p90": round(pctl(tasso, 90), 4)},
             "prob_target": round(p_target, 4),
             "target": TASSO_SOSTITUZIONE_TARGET,
+            **({"serie_storica": propria} if propria else {}),
         })
 
 

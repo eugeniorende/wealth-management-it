@@ -14,6 +14,8 @@ Contenuto:
     obbligazionario); un percorso relativo si risolve rispetto a questa cartella, non alla cwd
   - carica_inflazione(path_csv) / deflaziona(rendimenti, inflazione): inflazione USA
     storica (CPI-U dicembre su dicembre) e rendimenti reali anno per anno
+  - serie_propria(path_csv) / righe_serie_propria(info): nome, anni e periodo di una serie diversa da
+    quella di default, e le righe del report che la dichiarano (None e nessuna riga sul default)
   - indici_bootstrap(n_hist, n_sim, anni, blocco): campionamento a blocchi circolari
   - blocchi_bootstrap(port, n_sim, anni, blocco): rendimenti di portafoglio campionati
   - pctl(a, p): percentile come float
@@ -51,6 +53,7 @@ Le funzioni del glide path non usano numeri casuali: non toccano l'invariante so
 
 import argparse
 import ast
+import math
 import os
 import sys
 
@@ -201,11 +204,12 @@ def _righe_storico(path_csv):
     Un percorso relativo si risolve rispetto alla cartella del motore, dove stanno anche gli
     script e rendimenti-storici.csv: così gli script funzionano lanciati dalla cartella di
     lavoro dell'utente. Per una serie propria, passare un percorso assoluto.
+    utf-8-sig: il «CSV UTF-8» di Excel comincia con un BOM.
     """
     if not os.path.isabs(path_csv):
         path_csv = os.path.join(os.path.dirname(os.path.abspath(__file__)), path_csv)
     righe = []
-    with open(path_csv, encoding="utf-8") as f:
+    with open(path_csv, encoding="utf-8-sig") as f:
         for riga in f:
             riga = riga.strip()
             if not riga or riga.startswith("#") or riga.lower().startswith("anno"):
@@ -232,6 +236,60 @@ def carica_inflazione(path_csv):
     if not righe or any(len(p) < 4 or not p[3].strip() for p in righe):
         return None
     return np.array([float(p[3]) / 100.0 for p in righe])
+
+
+SERIE_DEFAULT = "rendimenti-storici.csv"   # la serie del plugin, il default di FILE_STORICO nei quattro script
+SOGLIA_SERIE_CORTA = 50                    # sotto questi anni il report avvisa che la serie è corta
+
+
+def serie_propria(path_csv):
+    """Che serie si sta leggendo, quando FILE_STORICO non è quella di default (sul default: None).
+
+    Ritorna {"file": nome senza cartella, "anni", "primo", "ultimo"}: il nome senza cartella perché finisce
+    nel report e nel JSON, che si condividono. Controlla ogni riga prima delle simulazioni: file che non si
+    legge, senza righe o con valori che non sono numeri → ERRORE (rc 1) invece di un traceback a metà report.
+    Gli anni devono essere consecutivi e in ordine: un anno ripetuto, mancante o fuori posto falserebbe i blocchi.
+    """
+    if path_csv == SERIE_DEFAULT:
+        return None
+    try:
+        righe = _righe_storico(path_csv)
+    except (OSError, TypeError, ValueError) as e:   # inesistente, cartella, non testo, --set FILE_STORICO=3
+        raise SystemExit(f"ERRORE: la serie storica {path_csv} non si legge ({getattr(e, 'strerror', None) or e}). "
+                         f"FILE_STORICO vuole il percorso assoluto di un CSV anno,azionario,obbligazionario[,inflazione]")
+    if not righe:
+        raise SystemExit(f"ERRORE: la serie storica {path_csv} non ha righe di dati "
+                         f"(anno,azionario,obbligazionario[,inflazione])")
+    anni = []
+    for celle in righe:
+        try:
+            anni.append(int(celle[0]))
+            valori = [float(celle[1]), float(celle[2])] + [float(c) for c in celle[3:4] if c.strip()]
+            valida = all(math.isfinite(v) for v in valori)
+        except (IndexError, ValueError):
+            valida = False
+        if not valida:
+            raise SystemExit(f"ERRORE: riga non valida nella serie storica {path_csv}: {','.join(celle)!r} "
+                             f"(attesi anno,azionario,obbligazionario[,inflazione], in numeri)")
+    for prima, anno in zip(anni, anni[1:]):
+        if anno != prima + 1:
+            raise SystemExit(f"ERRORE: anni non consecutivi nella serie storica {path_csv}: dopo il {prima} viene il "
+                             f"{anno}, atteso il {prima + 1} (una riga per anno, in ordine e senza buchi)")
+    return {"file": os.path.basename(path_csv), "anni": len(anni), "primo": min(anni), "ultimo": max(anni)}
+
+
+def righe_serie_propria(info):
+    """Le righe del report per una serie propria: la dichiarazione e, sotto SOGLIA_SERIE_CORTA anni, un avviso.
+    Dei decenni con le code peggiori della serie di default l'avviso nomina quelli che il periodo non tocca."""
+    righe = [f"Serie storica: {info['file']} ({info['anni']} anni, {info['primo']}-{info['ultimo']}), serie propria"]
+    if info["anni"] < SOGLIA_SERIE_CORTA:
+        avviso = f"⚠️  Solo {info['anni']} anni: pochi blocchi indipendenti per il bootstrap."
+        mancano = [f"gli anni '{d % 100}" for d in (1930, 1970) if info["ultimo"] < d or info["primo"] > d + 9]
+        if mancano:
+            avviso += (f" Il periodo non contiene {' né '.join(mancano)}: code di norma meno severe di quelle "
+                       f"della serie di default.")
+        righe.append(avviso)
+    return righe
 
 
 def deflaziona(rendimenti, inflazione):

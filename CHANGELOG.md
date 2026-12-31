@@ -52,6 +52,47 @@ Ogni skill ha anche una versione propria (`metadata.version` nel frontmatter di 
 
 - **Fonti dell'ondata 4 rilette** (issue #77): nessun numero cambia. Per chi legge le reference: per le polizze di non autosufficienza il decreto 22/12/2000, letto in Gazzetta, aggiunge le funzioni fisiologiche agli atti della vita quotidiana e chiede una durata (di regola l'intera vita), citata anche nell'avviso dello script; le pensioni ai superstiti e di inabilità sono pensioni, non redditi «assimilati a pensione»; senza eredi né designati la posizione resta al fondo pensione collettivo, o va a finalità sociali nelle forme individuali, e il convivente si può designare (si ricava dalla norma); nelle polizze collettive detrae l'assicurato che paga il premio. Verbale in `docs/sviluppo/revisioni/verifica-fonti-ondata-4.md`.
 
+- **Ondata 3, prima parte: calibrazione della lente e rendimenti non USA** (issue #71, che resta aperta per NASpI e parametri 2027; spec `docs/sviluppo/specs/2026-12-30-ondata-3-calibrazione-design.md`, piano `docs/sviluppo/piani/2026-12-30-ondata-3-calibrazione.md`).
+  - Profili del capitale umano ricalibrati: `p_u` di `privato_stabile` dalle transizioni a 12 mesi di ISTAT, `sigma_h` dei dipendenti privati dai percentili delle variazioni dei redditi di GRID Italia (dati INPS). Il CSV dice per ogni parametro la fonte e la natura («calcolo su dati», «giudizio», «letteratura») e porta il marcatore `Verificato: 2026-12`; il test di freshness legge ora anche i `.csv`. `durata_anni` resta 0,5 ed è giudizio: nessuna fonte pubblica dà il dato.
+  - `R_F` resta 1%, con la misura e le fonti BCE nel commento e nella reference («Dove leggere il tasso privo di rischio»): oggi 1,32%, media dal 2004 circa 0,1%.
+  - Nuovo `importa-rendimenti.py`: dal file «3 Factors» della Kenneth French Data Library, scaricato dall'utente, a una serie nel formato di `rendimenti-storici.csv` (azionario non USA in dollari, obbligazioni e inflazione USA). Nessuna rete, nessun dato della libreria nel repository.
+  - `montecarlo-obiettivi.py`, `decumulo-obiettivi.py`, `montecarlo-pensione.py` e `ponte-pensione.py` dichiarano la serie letta con `--set FILE_STORICO=…`: una riga nel report, un avviso sotto i 50 anni, la chiave `serie_storica` nel JSON (il decumulo non ha `--json`). Con una serie propria il decumulo non stampa la lente «USA vs globale». Il Monte Carlo degli obiettivi in modello normale avvisa che la serie non è usata.
+  - Un `FILE_STORICO` che non esiste o non è una serie valida dà un errore chiaro invece di un traceback; nel Monte Carlo degli obiettivi un file che manca riporta ancora al modello normale.
+  - Decumulo: con una serie più corta dell'orizzonte la sezione 2 si fermava con un errore; ora ripete degli anni e lo dice.
+  - Una serie propria si legge anche con il BOM (il «CSV UTF-8» di Excel, se il separatore è la virgola); anni ripetuti, fuori ordine o con buchi sono un errore che nomina il primo anno sbagliato.
+  - `importa-rendimenti.py` rifiuta un `--json` che punta al file da importare, al file di `--out` o alla serie del plugin, prima di scrivere.
+  - Monte Carlo pensione con `RICENTRA_MEDIA=False` e una serie propria senza la colonna inflazione: il report dichiara l'inflazione costante del 2% che usa.
+  - Reference: `mercati-e-correlazione.md`, sezione «Una serie non USA» (quale file, comandi, limiti, errori da evitare), con i rimandi dalle altre; `capitale-umano.md`, fonti, formule e limiti dei profili. Registro delle letture in `docs/sviluppo/revisioni/verifica-fonti-ondata-3.md`.
+
+  **Output cambiati** (lente del capitale umano; con la serie storica di default i quattro script danno report e JSON identici a prima):
+
+  | Profilo | `p_u` prima → dopo | `sigma_h` prima → dopo |
+  |---|---|---|
+  | `pubblico` | 0,005 (invariato) | 0,02 → **0,05** |
+  | `privato_stabile` | 0,03 → **0,02** | 0,05 → **0,10** |
+  | `privato_ciclico` | 0,05 (invariato) | 0,10 → **0,15** |
+  | `finanza` | 0,04 (invariato) | 0,15 (invariato) |
+  | `autonomo` | 0 (invariato) | 0,20 (invariato) |
+  | `imprenditore` | 0 (invariato) | 0,25 (invariato) |
+
+  - `p_u` di `privato_stabile`, senza override: il capitale umano sale di circa lo 0,2% (40-60 anni, 30.000 euro netti: da 443.646 a 444.539 euro) e con lui bilancio, esposizione e fabbisogno di protezione.
+  - `sigma_h`, senza override: si muovono solo i percentili dell'esposizione nella proiezione e nel cruscotto. Sui due esempi bilancio, esposizione e sensibilità sono identici; i percentili dell'esposizione totale passano a:
+
+  | Esempio | Età | P10 prima → dopo | P90 prima → dopo |
+  |---|---|---|---|
+  | singolo | 50 | 28,1% → 27,7% | 36,6% → 36,5% |
+  | singolo | 60 | 29,1% → 28,6% | 43,5% → 43,4% |
+  | singolo | 65 | 29,5% → 29,0% | 48,2% → 48,3% |
+  | singolo | 67 | 29,6% → 29,1% | 50,1% → 50,4% |
+  | singolo | 72 | 33,2% → 32,8% | 53,9% → 54,1% |
+  | nucleo | 40 | 16,7% → 16,2% | 20,8% → 21,3% |
+  | nucleo | 50 | 18,8% → 18,2% | 27,4% → 27,8% |
+  | nucleo | 60 | 22,0% → 21,7% | 36,5% → 36,6% |
+  | nucleo | 65 | 23,8% → 23,5% | 42,5% → 42,7% |
+  | nucleo | 72 | 27,6% → 27,5% | 49,3% → 49,7% |
+
+  Lo scarto massimo su tutti gli anni è di 0,76 punti sull'esempio singolo e di 0,66 sul nucleo, in tutti e due i casi sul P10. Chi vuole i valori di prima li scrive in `persona.override`. Nel confronto tra due revisioni del cruscotto una parte della differenza può venire da qui.
+
 ## v0.14.0 (01/12/2026)
 
 L'ondata 2 del programma di completamento, voci 2.1 e 2.2; la 0.14.0 esce con la sola ondata 2 (decisione del proprietario, 30/11/2026: l'ondata 3 va nella 0.15.0) (spec `docs/sviluppo/specs/2026-11-30-ondata-2-capitale-umano-design.md`, piano `docs/sviluppo/piani/2026-11-30-ondata-2-volatilita.md`).
@@ -458,6 +499,10 @@ Le note di ogni iterazione, fino alla 0.10.0 tenute in fondo a ciascun `SKILL.md
 
 ### it-pianificazione-obiettivi
 
+#### v0.29 (plugin 0.16.0)
+- Profili del capitale umano ricalibrati (`p_u` di `privato_stabile` 0,02; `sigma_h` 0,05 per `pubblico`, 0,10 per `privato_stabile`, 0,15 per `privato_ciclico`), con fonte e natura per ogni parametro; in `capitale-umano.md` le fonti, le formule e «Dove leggere il tasso privo di rischio».
+- `importa-rendimenti.py`, la serie azionaria non USA dalla libreria di French; `montecarlo-obiettivi.py` e `decumulo-obiettivi.py` dichiarano la serie letta; `mercati-e-correlazione.md` con la sezione «Una serie non USA».
+
 #### v0.28 (plugin 0.16.0)
 - `fabbisogno-protezione.py` e `capitale-umano.py`: file d'esempio riconosciuti anche per percorso; redditi fino all'età finale quando la pensione è oltre, anche nel capitale umano della lente; avvisi su capienza, partner a carico e quota di spese più precisi; ipotesi nel report; `capitale-umano.py --json -`.
 - Step 9 alleggerito: schema di `a_carico` e `bisogni`, convenzioni e lettura delle misure nella reference `fabbisogno-protezione.md`, con i nuovi limiti dichiarati. La description nomina di nuovo l'università.
@@ -584,6 +629,9 @@ Da estendere in iterazioni successive:
 - Lista aggiornata delle principali azioni italiane > €500M cap (per auto-rilevare quando la Tobin tax si applica)
 
 ### it-pianificazione
+
+#### v0.17 (plugin 0.16.0)
+- `montecarlo-pensione.py` e `ponte-pensione.py` dichiarano la serie storica letta con `FILE_STORICO` (riga nel report, avviso sotto i 50 anni, `serie_storica` nel JSON) e danno un errore chiaro se il file non è valido; rimando a «Una serie non USA» nella reference `montecarlo-pensione.md`.
 
 #### v0.16 (plugin 0.16.0)
 - Reference `superstiti-e-invalidita.md`: pensione ai superstiti, pensione di inabilità, assegno ordinario, Gestione Separata, fondo pensione e TFR in caso di morte.

@@ -1,14 +1,19 @@
-# Profili del capitale umano per capitale-umano.py (25/10/2026). Metodo, fonti e limiti: references/capitale-umano.md.
+# Profili del capitale umano per capitale-umano.py (25/10/2026; p_u e sigma_h ricalibrati il 30/12/2026).
+# Metodo, fonti con gli indirizzi, formule e limiti: references/capitale-umano.md.
 # quota_azionaria_hc: parte «azionaria» del capitale umano (Milevsky; Huggett e Kaplan 2016: di solito sotto il 35%).
 # nu: premio di illiquidità e rischio specifico sopra il tasso reale privo di rischio. rho, sigma_h: correlazione con la borsa
 # e volatilità del reddito (servono solo a sensibilità e proiezione). p_u: probabilità annua di perdere il lavoro;
 # durata_anni: durata media della disoccupazione; sostituzione_naspi: quota del reddito coperta dalla NASpI.
-# natura: «letteratura» = valore ancorato a un paper; «giudizio» = calibrazione da verificare; «da verificare» = fonte primaria da leggere.
-# Precari e contratti a termine: privato_ciclico con p_u più alto (override nel JSON della persona).
+# natura: «letteratura» = valore ancorato a un paper; «calcolo su dati» = calcolo nostro su dati dell'ente indicato (tavola e anni);
+# «giudizio» = scelta nostra, con il dato a cui si appoggia quando c'è; «da verificare» = fonte primaria da leggere.
+# Regola di p_u: punto medio tra «verso disoccupato» e «verso non occupato» (ISTAT, Prospetto 5A, media di due bienni), arrotondato al punto.
+# Regola di sigma_h: s = (P90 - P10) / 2,563 a 1 e a 5 anni (GRID); radice di (s5² - s1²) / 4, estremo basso, per difetto a passi di 0,05.
+# Verificato: 2026-12 (ISTAT, Prospetto 5A, ottobre 2026; GRID Italia, serie 1985-2016: solo le voci «calcolo su dati»).
+# Precari e contratti a termine: privato_ciclico con p_u 0,09 (override nel JSON della persona).
 profilo;quota_azionaria_hc;nu;rho;sigma_h;p_u;durata_anni;sostituzione_naspi;settore_default;fonte;natura
-pubblico;0,05;0,01;0,0;0,02;0,005;0,5;0,0;;"Ibbotson, Milevsky, Chen e Zhu 2007 (il professore di ruolo); Merton 1971 §7";"s:letteratura; nu:giudizio; rho:letteratura; sigma_h:giudizio; p_u:giudizio; naspi:da verificare"
-privato_stabile;0,15;0,02;0,1;0,05;0,03;0,5;0,6;;"Davis e Willen 2000/2013 (rho da -0,2 a 0,1); Ibbotson et al. 2007 caso 3 (rho 0,2, sigma 5%)";"s:giudizio; nu:giudizio; rho:letteratura; sigma_h:letteratura; p_u:giudizio; naspi:da verificare"
-privato_ciclico;0,30;0,03;0,3;0,10;0,05;0,5;0,6;;"Huggett e Kaplan 2016 (componente azionaria fino al 35%); Catherine 2022 (rischio controciclico)";"s:letteratura; nu:giudizio; rho:giudizio; sigma_h:giudizio; p_u:giudizio; naspi:da verificare"
-finanza;0,50;0,03;0,5;0,15;0,04;0,5;0,6;Financials;"Ibbotson et al. 2007 scenario 1 (rho 0,5) e l'esempio del broker";"s:giudizio; nu:giudizio; rho:letteratura; sigma_h:giudizio; p_u:giudizio; naspi:da verificare"
-autonomo;0,30;0,04;0,2;0,20;0,0;0,0;0,0;;"Heaton e Lucas 2000 (rischio del reddito d'impresa); nessuna NASpI";"s:giudizio; nu:giudizio; rho:giudizio; sigma_h:giudizio; p_u:non applicabile"
-imprenditore;0,60;0,05;0,4;0,25;0,0;0,0;0,0;;"Heaton e Lucas 2000 (rischio imprenditoriale)";"s:giudizio; nu:giudizio; rho:giudizio; sigma_h:giudizio; p_u:non applicabile"
+pubblico;0,05;0,01;0,0;0,05;0,005;0,5;0,0;;"Ibbotson, Milevsky, Chen e Zhu 2007 (il professore di ruolo); Merton 1971 §7; ISTAT, Prospetto 5A (p_u)";"s:letteratura; nu:giudizio; rho:letteratura; sigma_h:giudizio, metà di privato_stabile (GRID non copre i pubblici); p_u:giudizio, estremo basso della riga ISTAT «tempo indeterminato»; durata:giudizio; naspi:da verificare"
+privato_stabile;0,15;0,02;0,1;0,10;0,02;0,5;0,6;;"Davis e Willen 2000/2013 (rho da -0,2 a 0,1); ISTAT, componente longitudinale FdL 2023-2025, Prospetto 5A (p_u); GRID Italia, dati INPS (sigma_h); Jappelli e Pistaferri 2009 (sigma_h, confronto)";"s:giudizio; nu:giudizio; rho:letteratura; sigma_h:calcolo su dati GRID Italia (Statistics by skill, resid_d1yr e resid_d5yr, ranghi 45-55, 2011: 0,111); p_u:calcolo su dati ISTAT (Prospetto 5A, tempo indeterminato, 2023-2025); durata:giudizio; naspi:da verificare"
+privato_ciclico;0,30;0,03;0,3;0,15;0,05;0,5;0,6;;"Huggett e Kaplan 2016 (componente azionaria fino al 35%); Catherine 2022 (rischio controciclico); GRID Italia, dati INPS (sigma_h); ISTAT, Prospetto 5A (p_u)";"s:letteratura; nu:giudizio; rho:giudizio; sigma_h:calcolo su dati GRID Italia (Time Series Statistics, resid_d1yr 2015 e resid_d5yr 2011, tutti i dipendenti privati: 0,165); p_u:giudizio, tra «tempo indeterminato» (0,02) e «a termine» (0,09) di ISTAT; durata:giudizio; naspi:da verificare"
+finanza;0,50;0,03;0,5;0,15;0,04;0,5;0,6;Financials;"Ibbotson et al. 2007 scenario 1 (rho 0,5) e l'esempio del broker; ISTAT, Prospetto 5A (p_u)";"s:giudizio; nu:giudizio; rho:letteratura; sigma_h:giudizio, come privato_ciclico; p_u:giudizio, tra «tempo indeterminato» (0,02) e «a termine» (0,09) di ISTAT; durata:giudizio; naspi:da verificare"
+autonomo;0,30;0,04;0,2;0,20;0,0;0,0;0,0;;"Heaton e Lucas 2000 (rischio del reddito d'impresa); nessuna NASpI";"s:giudizio; nu:giudizio; rho:giudizio; sigma_h:giudizio, sopra tutti i dipendenti (GRID non copre gli autonomi); p_u:non applicabile; durata:non applicabile"
+imprenditore;0,60;0,05;0,4;0,25;0,0;0,0;0,0;;"Heaton e Lucas 2000 (rischio imprenditoriale)";"s:giudizio; nu:giudizio; rho:giudizio; sigma_h:giudizio, sopra autonomo; p_u:non applicabile; durata:non applicabile"

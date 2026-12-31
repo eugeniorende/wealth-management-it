@@ -1,0 +1,308 @@
+{
+ "branch": "claude/dazzling-fermi-p2llx1",
+ "data": "2026-12-30",
+ "tema": "ondata 3, prima parte: calibrazione della lente del capitale umano (R_F, p_u, sigma_h) e rendimenti azionari non USA",
+ "spec": "docs/sviluppo/specs/2026-12-30-ondata-3-calibrazione-design.md",
+ "piani": [
+  "docs/sviluppo/piani/2026-12-30-ondata-3-calibrazione.md"
+ ],
+ "esecuzione": "cinque task, un esecutore e un revisore con contesto fresco per ciascuno; la revisione finale dell'intero branch va in «revisione_finale»",
+ "revisione_finale": {
+  "data": "30/12/2026",
+  "intervallo": "5fa14e4..095f29a",
+  "verdetto": "Pronto dopo le correzioni",
+  "gravi": 0,
+  "numeri_sbagliati": 0,
+  "importanti": [
+   "I1, sigma_h: la quota permanente implicita sui ranghi 45-55, i dati di privato_stabile, non era dichiarata: 0,80 nel 2011 e 1,14 sulle medie di 10 anni, e sopra 1 il modello della formula non regge. La terza ragione della «stima per eccesso» (code pesanti) non vale in generale: è un'incertezza di segno ignoto, e le ragioni diventano due. Corretti reference, registro delle fonti e spec §6.3, §6.4 e §14; nessun valore del CSV cambia"
+  ],
+  "minori_corretti": [
+   "M1, serie propria con BOM: ora si legge (utf-8-sig nelle due copie del motore), con un test",
+   "M2, serie propria con anni ripetuti, fuori ordine o con buchi: errore, rc 1, che nomina il primo anno sbagliato, con un test",
+   "M3, --json dell'importatore uguale al file da importare, a --out o alla serie del plugin: rifiutato prima di scrivere, con un test",
+   "M4, messaggio sulle colonne: aggiunto «oppure non è un file «3 Factors»», con un test",
+   "M5, il cruscotto non legge serie_storica: la reference dice di non passargli i JSON ottenuti con una serie propria; possibile seguito in HANDOFF, script invariato",
+   "M6, il file «3 Factors» degli USA è accettato: la reference dice di usare la serie di default",
+   "Monte Carlo pensione, RICENTRA_MEDIA=False e serie propria senza inflazione: il report dichiara l'inflazione costante di ripiego, con un test",
+   "mutante 24 descritto a parole; README, dove finisce il percorso della serie; rimandi al §14 nella spec §6.1 e nell'Appendice A"
+  ],
+  "resta_aperto": [
+   "FILE_STORICO=3 con MODELLO=bootstrap in montecarlo-obiettivi.py: TypeError, preesistente e con un ingresso irrealistico",
+   "serie_propria: con un valore di FILE_STORICO che non è una stringa il testo dell'eccezione dentro l'ERRORE è in inglese",
+   "piccola duplicazione di inflazione_usata() tra decumulo-obiettivi.py e ponte-pensione.py",
+   "Windows verificato solo leggendo il codice: lo dirà la CI della pull request"
+  ],
+  "riesame_delle_correzioni": "sul commit 210d68f: accettate tutte le voci (I1, M1-M6, la riga di montecarlo-pensione, i tre minori del Task 5, la compilazione di questa sezione); nessuna rottura nuova; quote 0,80 e 1,14 ricalcolate dal registro; uscite sulla serie di default di nuovo identiche byte per byte",
+  "suite": "sul commit delle correzioni 210d68f: 280 test su 280 con browser e LibreOffice obbligatori, freshness compresa; claude plugin validate . --strict superato (dall'implementatore delle correzioni)"
+ },
+ "non_verificati": [
+  "che le durate Eurostat della disoccupazione siano durate in corso: non trovato sulle pagine di metodo aperte; è contesto e nessun numero ne dipende",
+  "le correzioni per Windows dell'importatore (virgolette, percorsi): provate solo su Linux, le conferma la CI",
+  "varianza degli shock permanenti in Jappelli e Pistaferri: letta da un grafico, quindi approssimata"
+ ],
+ "rimandati": [
+  "NASpI (voce 3.3) e parametri 2027 (voce 3.6): seconda parte dell'ondata, da febbraio 2027, issue #71",
+  "copia o percorso assoluto della serie del plugin: vale come serie propria e il decumulo salta la lente «USA vs globale»; la reference dice di lasciare il default",
+  "«plugin 0.16.0» nella storia delle skill da ricontrollare al rilascio"
+ ],
+ "suite": "280 test su 280, con browser e LibreOffice obbligatori, nessuno saltato; claude plugin validate . --strict superato",
+ "mutanti_nota": "24 mutanti su una copia di lavoro, uno alla volta, ognuno con «python3 -B tests/run_tests.py --only O3» (19 test, prima delle correzioni della revisione finale): tutti uccisi, nessun test aggiunto per chiuderne uno. L'elenco dei test caduti riguarda il solo gruppo O3. I mutanti del motore toccano tutte e due le copie, tranne il 24.",
+ "mutanti": [
+  {
+   "nome": "1 punto medio di p_u: 0,02 -> 0,03 in privato_stabile",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/profili-capitale-umano.csv"
+   ],
+   "modifica": "`privato_stabile;0,15;0,02;0,1;0,10;0,02;` -> `privato_stabile;0,15;0,02;0,1;0,10;0,03;`",
+   "test_che_fallisce": [
+    "O3 profili: valori chiusi di p_u e sigma_h, fonte e natura per ogni parametro",
+    "O3 lente: privato_stabile senza override, frazione lavorata 0,996; l'override vince sul profilo"
+   ]
+  },
+  {
+   "nome": "2 sigma_h di privato_stabile: 0,10 -> 0,05",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/profili-capitale-umano.csv"
+   ],
+   "modifica": "`privato_stabile;0,15;0,02;0,1;0,10;` -> `privato_stabile;0,15;0,02;0,1;0,05;`",
+   "test_che_fallisce": [
+    "O3 profili: valori chiusi di p_u e sigma_h, fonte e natura per ogni parametro",
+    "O3 lente: privato_stabile senza override, frazione lavorata 0,996; l'override vince sul profilo"
+   ]
+  },
+  {
+   "nome": "3 sigma_h di privato_ciclico: 0,15 -> 0,10",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/profili-capitale-umano.csv"
+   ],
+   "modifica": "`privato_ciclico;0,30;0,03;0,3;0,15;` -> `privato_ciclico;0,30;0,03;0,3;0,10;`",
+   "test_che_fallisce": [
+    "O3 profili: valori chiusi di p_u e sigma_h, fonte e natura per ogni parametro",
+    "O3 lente: i due esempi tengono bilancio ed esposizione, i percentili della fascia sono quelli dei profili nuovi"
+   ]
+  },
+  {
+   "nome": "4 sigma_h di pubblico: 0,05 -> 0,02",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/profili-capitale-umano.csv"
+   ],
+   "modifica": "`pubblico;0,05;0,01;0,0;0,05;` -> `pubblico;0,05;0,01;0,0;0,02;`",
+   "test_che_fallisce": [
+    "O3 profili: valori chiusi di p_u e sigma_h, fonte e natura per ogni parametro",
+    "O3 lente: i due esempi tengono bilancio ed esposizione, i percentili della fascia sono quelli dei profili nuovi"
+   ]
+  },
+  {
+   "nome": "5 natura: sigma_h di pubblico spacciata per calcolo su dati",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/profili-capitale-umano.csv"
+   ],
+   "modifica": "`sigma_h:giudizio, metà di privato_stabile` -> `sigma_h:calcolo su dati GRID, metà di privato_stabile`",
+   "test_che_fallisce": [
+    "O3 profili: valori chiusi di p_u e sigma_h, fonte e natura per ogni parametro"
+   ]
+  },
+  {
+   "nome": "6 marcatore tolto dal CSV dei profili",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/profili-capitale-umano.csv"
+   ],
+   "modifica": "`# Verificato: 2026-12` -> `# Letto: 2026-12`",
+   "test_che_fallisce": [
+    "O3 profili: il CSV ha il marcatore ed è tra i file obbligati"
+   ]
+  },
+  {
+   "nome": "7 R_F: 0.01 -> 0.013",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/capitale-umano.py"
+   ],
+   "modifica": "`R_F = 0.01` -> `R_F = 0.013`",
+   "test_che_fallisce": [
+    "O3 lente: privato_stabile senza override, frazione lavorata 0,996; l'override vince sul profilo",
+    "O3 lente: i due esempi tengono bilancio ed esposizione, i percentili della fascia sono quelli dei profili nuovi",
+    "O3 R_F: default 1%, misura e marcatore nello script e nella reference"
+   ]
+  },
+  {
+   "nome": "8 Mkt-RF + RF -> Mkt-RF",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/importa-rendimenti.py"
+   ],
+   "modifica": "`for colonna in (1, 4):` -> `for colonna in (1,):`",
+   "test_che_fallisce": [
+    "O3 importatore: azionario = Mkt-RF + RF, obbligazioni e inflazione USA allineate per anno",
+    "O3 importatore: errori con rc 1",
+    "O3 importatore: -99.99 in testa o in coda alla serie toglie solo quell'anno"
+   ]
+  },
+  {
+   "nome": "9 allineamento per anno sfalsato di uno",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/importa-rendimenti.py"
+   ],
+   "modifica": "`[(a, az, *plugin[a]) for a, az in serie]` -> `[(a, az, *plugin[a - 1]) for a, az in serie]`",
+   "test_che_fallisce": [
+    "O3 importatore: azionario = Mkt-RF + RF, obbligazioni e inflazione USA allineate per anno"
+   ]
+  },
+  {
+   "nome": "10 -99.99 in mezzo alla serie accettato (l'anno esce)",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/importa-rendimenti.py"
+   ],
+   "modifica": "`serie = [(a, az) for a, az in anni if a in plugin]` -> `serie = [(a, az) for a, az in anni if a in plugin and az is not None]`",
+   "test_che_fallisce": [
+    "O3 importatore: errori con rc 1",
+    "O3 importatore: -99.99 in testa o in coda alla serie toglie solo quell'anno"
+   ]
+  },
+  {
+   "nome": "11 anni non consecutivi accettati",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/importa-rendimenti.py"
+   ],
+   "modifica": "`if i and anno != serie[i - 1][0] + 1:` -> `if False:`",
+   "test_che_fallisce": [
+    "O3 importatore: errori con rc 1"
+   ]
+  },
+  {
+   "nome": "12 ANNI_MINIMI: 20 -> 10",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/importa-rendimenti.py"
+   ],
+   "modifica": "`ANNI_MINIMI = 20` -> `ANNI_MINIMI = 10`",
+   "test_che_fallisce": [
+    "O3 importatore: errori con rc 1"
+   ]
+  },
+  {
+   "nome": "13 --out sulla serie del plugin accettato",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/importa-rendimenti.py"
+   ],
+   "modifica": "`if any(stesso_file(out, s) for s in _SERIE_PLUGIN):` -> `if False:`",
+   "test_che_fallisce": [
+    "O3 importatore: errori con rc 1"
+   ]
+  },
+  {
+   "nome": "14 --out sul file da importare accettato",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/importa-rendimenti.py"
+   ],
+   "modifica": "`if stesso_file(out, args.file):` -> `if False:`",
+   "test_che_fallisce": [
+    "O3 importatore: sezione annuale spezzata, virgola decimale e --out sul file da importare sono errori"
+   ]
+  },
+  {
+   "nome": "15 soglia della serie corta: 50 -> 20",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/motore_bootstrap.py",
+    "skills/it-pianificazione/assets/motore_bootstrap.py"
+   ],
+   "modifica": "`SOGLIA_SERIE_CORTA = 50` -> `SOGLIA_SERIE_CORTA = 20`",
+   "test_che_fallisce": [
+    "O3 serie: motore, serie_propria e righe (due copie identiche)",
+    "O3 serie: i quattro script con la serie importata la dichiarano"
+   ]
+  },
+  {
+   "nome": "16 soglia della serie corta: < -> <=",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/motore_bootstrap.py",
+    "skills/it-pianificazione/assets/motore_bootstrap.py"
+   ],
+   "modifica": "`info[\"anni\"] < SOGLIA_SERIE_CORTA` -> `info[\"anni\"] <= SOGLIA_SERIE_CORTA`",
+   "test_che_fallisce": [
+    "O3 serie: motore, serie_propria e righe (due copie identiche)"
+   ]
+  },
+  {
+   "nome": "17 serie_propria: dizionario anche sulla serie di default",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/motore_bootstrap.py",
+    "skills/it-pianificazione/assets/motore_bootstrap.py"
+   ],
+   "modifica": "`if path_csv == SERIE_DEFAULT:\n        return None` -> (tolto)",
+   "test_che_fallisce": [
+    "O3 serie: motore, serie_propria e righe (due copie identiche)",
+    "O3 serie: con la serie di default report e JSON identici a prima"
+   ]
+  },
+  {
+   "nome": "18 avviso: decenni nominati anche quando ci sono",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/motore_bootstrap.py",
+    "skills/it-pianificazione/assets/motore_bootstrap.py"
+   ],
+   "modifica": "`if info[\"ultimo\"] < d or info[\"primo\"] > d + 9]` -> `]`",
+   "test_che_fallisce": [
+    "O3 serie: motore, serie_propria e righe (due copie identiche)"
+   ]
+  },
+  {
+   "nome": "19 decumulo: sezione 4 stampata anche con una serie propria",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/decumulo-obiettivi.py"
+   ],
+   "modifica": "`if propria:\n        print(f\"\\n4) Sezione` -> `if False:\n        print(f\"\\n4) Sezione`",
+   "test_che_fallisce": [
+    "O3 serie: i quattro script con la serie importata la dichiarano"
+   ]
+  },
+  {
+   "nome": "20 decumulo: campione della sezione 2 senza ripetizioni",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/decumulo-obiettivi.py"
+   ],
+   "modifica": "`replace=ORIZZONTE_ANNI > len(returns)` -> `replace=False`",
+   "test_che_fallisce": [
+    "O3 serie: i quattro script con la serie importata la dichiarano",
+    "O3 serie: orizzonte più lungo della serie"
+   ]
+  },
+  {
+   "nome": "21 Monte Carlo obiettivi, modello normale: avviso tolto",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/montecarlo-obiettivi.py"
+   ],
+   "modifica": "`elif FILE_STORICO != _SERIE_DEFAULT:` -> `elif False:`",
+   "test_che_fallisce": [
+    "O3 serie: Monte Carlo degli obiettivi in modello normale avvisa e non dichiara la serie"
+   ]
+  },
+  {
+   "nome": "22 ponte: serie_storica tolta dal JSON",
+   "file": [
+    "skills/it-pianificazione/assets/ponte-pensione.py"
+   ],
+   "modifica": "`**({\"serie_storica\": propria} if propria else {}),` -> (tolto)",
+   "test_che_fallisce": [
+    "O3 serie: i quattro script con la serie importata la dichiarano"
+   ]
+  },
+  {
+   "nome": "23 Monte Carlo pensione: serie_storica tolta dal JSON",
+   "file": [
+    "skills/it-pianificazione/assets/montecarlo-pensione.py"
+   ],
+   "modifica": "`**({\"serie_storica\": propria} if propria else {}),` -> (tolto)",
+   "test_che_fallisce": [
+    "O3 serie: i quattro script con la serie importata la dichiarano"
+   ]
+  },
+  {
+   "nome": "24 una sola copia del motore cambiata",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/motore_bootstrap.py"
+   ],
+   "modifica": "uno spazio in più dopo `50` in `SOGLIA_SERIE_CORTA = 50`, nella sola copia di it-pianificazione-obiettivi",
+   "test_che_fallisce": [
+    "O3 serie: motore, serie_propria e righe (due copie identiche)"
+   ]
+  }
+ ]
+}
