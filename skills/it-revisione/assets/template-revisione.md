@@ -62,6 +62,7 @@ Glide path: [qualche obiettivo richiede de-risking quest'anno? quale, di quanto]
 - Settore del lavoro nel portafoglio azionario: [—]% contro [—]% del mercato mondiale [sovrappeso sì/no]
 - Età in cui il patrimonio finanziario supera il capitale umano: [—] (oppure «già superato» o «non prima della pensione»)
 - Nota: è una lente per leggere il rischio complessivo, non un target; non cambia l'allocazione
+- Aggiustamento dei target (solo per chi lo usa): rifatto con i JSON dell'anno, [—] punti (riga «Portafoglio») sul target del calendario, che resta [—]%; tetto [scattato sì/no], scoperti € [—], con la quota del lavoro a ±10 punti, punti prima del tetto da [—] a [—]
 
 ### Protezione *(da `it-pianificazione-obiettivi`, Step 9; facoltativo)*
 

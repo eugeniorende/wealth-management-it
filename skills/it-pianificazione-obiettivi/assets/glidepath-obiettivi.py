@@ -34,6 +34,8 @@ sono esempi; la proiezione del capitale usa il rendimento atteso anno per anno (
 modella la volatilità). Vedi glide-path.md per i limiti e l'interpretazione.
 """
 
+import contextlib
+import io
 import sys
 import os
 
@@ -48,15 +50,32 @@ CURVATURA = 1.0          # forma della rampa: 1.0 = lineare; <1 tiene la quota a
                          #   più alta all'inizio della finestra e scende ripida vicino alla scadenza
                          #   (più crescita, de-risking tardivo); >1 de-riska prima e più dolce dopo
 
+# Il pianificatore d'esempio del plugin: si legge senza argomenti, e da qui si riconoscono i dati d'esempio
+MODELLO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pianificatore-obiettivi.xlsx")
+
 # Posizioni note nel foglio (coerenti con build_obiettivi.py)
+
+
+def dal_modello(d):
+    """Vero se i dati letti sono quelli del modello del plugin. Senza il modello, o se non si legge, non si riconosce nulla
+    e non è un errore: lo script funziona anche copiato altrove, con il pianificatore di chi lo lancia."""
+    if not os.path.exists(MODELLO):
+        return False
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):      # l'ERRORE sul modello non riguarda chi lancia
+            return d == leggi_pianificatore(MODELLO, avvisa=lambda *a: None)      # gli avvisi non si ripetono
+    except SystemExit:
+        return False
 
 
 def leggi_excel(path):
     """Parametri, profili (rendimento, % azionario) e obiettivi dal lettore unico del motore: qui entrano
-    anche gli obiettivi senza target («il più possibile», marcati (max))."""
+    anche gli obiettivi senza target («il più possibile», marcati (max)). In coda, se i dati sono quelli
+    del modello del plugin, anche copiato altrove."""
     d = leggi_pianificatore(path)
+    esempio = dal_modello(d)      # qui, prima che main() aggiunga chiavi agli obiettivi
     profili = {n: (p["rendimento"], p["azionario"]) for n, p in d["profili"].items()}
-    return d["inflazione"], d["finestra"], d["finestra_nel_foglio"], profili, d["obiettivi"]
+    return d["inflazione"], d["finestra"], d["finestra_nel_foglio"], profili, d["obiettivi"], esempio
 
 
 def rendimento_a_quota(quota, profili):
@@ -83,8 +102,8 @@ def main():
     args = cli("Calendario di de-risking anno per anno (glide path) per ogni obiettivo del pianificatore e per "
                "l'aggregato di portafoglio.", globals(), json=True, argomenti=(
                    (("excel",), {"nargs": "?", "help": "pianificatore-obiettivi.xlsx compilato (default: il modello del plugin)"}),))
-    path = args.excel or os.path.join(os.path.dirname(os.path.abspath(__file__)), "pianificatore-obiettivi.xlsx")
-    inflazione, finestra_foglio, nel_foglio, profili, obiettivi = leggi_excel(path)
+    path = args.excel or MODELLO
+    inflazione, finestra_foglio, nel_foglio, profili, obiettivi, dati_esempio = leggi_excel(path)
     if not obiettivi:
         errore("nessun obiettivo nel foglio: compila il pianificatore prima.")
     finestra = finestra_foglio if FINESTRA_DERISK is None else int(FINESTRA_DERISK)
@@ -201,6 +220,7 @@ def main():
 
     if args.json:
         scrivi_json(args.json, {
+            "dati_esempio": dati_esempio,
             "finestra": finestra, "atterraggio": ATTERRAGGIO_AZ, "curvatura": CURVATURA,
             "inflazione": inflazione, "scarti_dal_foglio": scarti,
             "anni": list(range(orizzonte_max + 1)),
@@ -209,7 +229,8 @@ def main():
                            "permanente": g["permanente"], "target_oggi": g["target_oggi"],
                            "gia": g["gia"], "versamento_mensile": round(g["pmt"], 2),
                            "quota_azionaria": calendario[g["nome"]],
-                           "capitale_proiettato": [round(c, 2) for c in g["cap"]]} for g in obiettivi],
+                           "capitale_proiettato": [round(c, 2) for c in g["cap"]],
+                           "priorita": g["priorita"]} for g in obiettivi],
         })
 
 

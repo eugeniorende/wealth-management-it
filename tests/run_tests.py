@@ -12,6 +12,7 @@ regressione di un bug reale), non l'output cosmetico. La suite protegge i
 refactor: se passa, la meccanica di calcolo non è cambiata.
 """
 
+import atexit
 import contextlib
 import copy
 import csv
@@ -374,6 +375,7 @@ SCRIPT_CLI = [
     ("it-pianificazione", "ponte-pensione.py"),
     ("it-pianificazione", "importa-previdenza.py"),
     ("it-pianificazione", "riscatto-laurea.py"),
+    ("it-pianificazione-obiettivi", "aggiustamento-target.py"),
     ("it-pianificazione-obiettivi", "allocatore-capitale.py"),
     ("it-pianificazione-obiettivi", "asset-location-optimizer.py"),
     ("it-pianificazione-obiettivi", "capitale-umano.py"),
@@ -399,6 +401,8 @@ ARGOMENTI_DEFAULT = {
     "importa-rendimenti.py": (os.path.join(FIXTURES, "french-3-factors-sintetico.csv"),),
     "look-through-portafoglio.py": ("--composizione", os.path.join(FIXTURES, "composizione-look-through.csv"),
                                     "--posizioni", asset("it-pianificazione-obiettivi", "esempio-capitale-umano.json")),
+    "aggiustamento-target.py": ("--from", os.path.join(FIXTURES, "aggiustamento-glide.json"),
+                                "--from", os.path.join(FIXTURES, "aggiustamento-capitale-umano.json")),
 }
 _OUTPUT_CP1252 = {}
 
@@ -421,7 +425,7 @@ def _tutti_gli_script_cp1252():
 @test("T9 interfaccia: ogni script ha --help (rc 0) e respinge un argomento ignoto con rc 2")
 def t_cli_help():
     tutti = [asset(s, n) for s, n in SCRIPT_CLI]
-    assert len(tutti) == 19 and all(os.path.exists(p) for p in tutti), tutti
+    assert len(tutti) == 20 and all(os.path.exists(p) for p in tutti), tutti
     sorgenti = {os.path.basename(p): open(p, encoding="utf-8").read() for p in tutti}
     for path in tutti:
         nome = os.path.basename(path)
@@ -2081,6 +2085,1281 @@ def t_lettore_pianificatore():
     rc, out = run_script(script["montecarlo-obiettivi.py"], xlsx)
     assert rc == 0 and "«Monca» scartato" in out, out[-400:]
     shutil.rmtree(os.path.dirname(xlsx), ignore_errors=True)
+
+
+@test("O4 aggiustamento: il JSON del glide path porta priorità e dati d'esempio, e nient'altro di nuovo")
+def t_o4_at_glide_json():
+    gp = asset("it-pianificazione-obiettivi", "glidepath-obiettivi.py")
+    avviso = "Stai leggendo il pianificatore d'esempio"
+
+    def esegui(*excel):
+        with tempfile.TemporaryDirectory() as tmp:
+            dst = os.path.join(tmp, "g.json")
+            rc, out = run_script(gp, *excel, "--json", dst)
+            assert rc == 0, out[-400:]
+            with open(dst, encoding="utf-8") as f:
+                return json.load(f), out
+
+    def su_copia(modifica):
+        xlsx = _pianificatore_modificato(modifica)
+        try:
+            d, out = esegui(xlsx)
+        finally:
+            shutil.rmtree(os.path.dirname(xlsx), ignore_errors=True)
+        assert avviso not in out, "una copia fuori dal plugin non va segnalata"
+        return d
+
+    d, out = esegui()
+    assert d.get("dati_esempio") is True, f"default del plugin: dati_esempio {d.get('dati_esempio')!r}"
+    assert out.count(avviso) == 1, f"avviso sul modello atteso una volta sola, non {out.count(avviso)}"
+    assert [g.get("priorita") for g in d["obiettivi"]] == ["essenziale", "importante", "desiderabile"], d["obiettivi"]
+    assert set(d) == {"finestra", "atterraggio", "curvatura", "inflazione", "scarti_dal_foglio", "anni",
+                      "portafoglio", "obiettivi", "dati_esempio"}, sorted(d)
+    for g in d["obiettivi"]:
+        assert set(g) == {"nome", "profilo", "orizzonte", "permanente", "target_oggi", "gia", "versamento_mensile",
+                          "quota_azionaria", "capitale_proiettato", "priorita"}, sorted(g)
+    # conta il contenuto, non il percorso: la copia identica resta d'esempio, un euro in più no
+    assert su_copia(lambda wb: None)["dati_esempio"] is True
+    assert su_copia(lambda wb: wb["Obiettivi"].__setitem__("F6", 5001))["dati_esempio"] is False
+    assert su_copia(lambda wb: wb["Parametri"].__setitem__("B5", 1201))["dati_esempio"] is False      # il risparmio mensile
+    casa = su_copia(lambda wb: wb["Obiettivi"].__setitem__("G6", None))["obiettivi"][1]
+    assert casa["nome"] == "Anticipo casa" and casa["priorita"] == "", casa
+
+
+@test("O4 aggiustamento: senza il modello del plugin accanto il glide path funziona, e i dati non sono d'esempio")
+def t_o4_at_glide_senza_modello():
+    xlsx = _pianificatore_modificato(lambda wb: wb["Obiettivi"].__setitem__("F6", 6000))
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            for nome in ("glidepath-obiettivi.py", "motore_bootstrap.py"):
+                shutil.copy(asset("it-pianificazione-obiettivi", nome), tmp)
+            for rotto in (False, True):
+                if rotto:
+                    with open(os.path.join(tmp, "pianificatore-obiettivi.xlsx"), "w", encoding="utf-8") as f:
+                        f.write("non è un foglio")
+                rc, so, se = run_script_split(os.path.join(tmp, "glidepath-obiettivi.py"), xlsx, "--json", "g.json", cwd=tmp)
+                assert rc == 0 and "ERRORE" not in so + se, (rotto, rc, se[-400:])
+                with open(os.path.join(tmp, "g.json"), encoding="utf-8") as f:
+                    assert json.load(f)["dati_esempio"] is False, rotto
+            # il modello compilato dentro il plugin è d'esempio, e così la sua copia, finché non si rimette l'originale
+            modello = os.path.join(tmp, "pianificatore-obiettivi.xlsx")
+            for sorgente, esempio in ((xlsx, True), (asset("it-pianificazione-obiettivi", "pianificatore-obiettivi.xlsx"), False)):
+                shutil.copy(sorgente, modello)
+                rc, _, se = run_script_split(os.path.join(tmp, "glidepath-obiettivi.py"), xlsx, "--json", "g.json", cwd=tmp)
+                assert rc == 0, se[-400:]
+                with open(os.path.join(tmp, "g.json"), encoding="utf-8") as f:
+                    assert json.load(f)["dati_esempio"] is esempio, sorgente
+            # il pianificatore di chi lancia, se manca, resta un errore
+            rc, _, se = run_script_split(os.path.join(tmp, "glidepath-obiettivi.py"), "manca.xlsx", cwd=tmp)
+            assert rc == 1 and se.startswith("ERRORE: file non trovato"), (rc, se)
+    finally:
+        shutil.rmtree(os.path.dirname(xlsx), ignore_errors=True)
+
+
+AT = asset("it-pianificazione-obiettivi", "aggiustamento-target.py")
+PIANO_AT = [("Fondo di emergenza", 15000, 1, "Preservazione", 15000, "essenziale", "permanente"),
+            ("Auto", 20000, 4, "Conservativo", 10000, "importante", "terminante"),
+            ("Integrazione della pensione", 300000, 12, "Crescita", 200000, "desiderabile", "terminante"),
+            ("Aiuto ai figli", 60000, 10, "Moderato", 50000, "importante", "terminante")]
+# caso → (piano, persona): "AB" è PIANO_AT con la persona di 58 anni degli esempi A e B (profilo, età, quota del reddito in
+# azioni del datore); "CDE" il modello con altri già accantonato; "F" gli esempi del plugin senza modifiche
+CASI_AT = {"A": ("AB", ("privato_ciclico", 58, 0)), "finanza": ("AB", ("finanza", 58, 0)),
+           "B58": ("AB", ("pubblico", 58, 0)), "B62": ("AB", ("pubblico", 62, 0)),
+           "stabile": ("AB", ("privato_stabile", 58, 0)), "stabile30": ("AB", ("privato_stabile", 30, 0)),
+           "stabile64": ("AB", ("privato_stabile", 64, 0)), "datore": ("AB", ("privato_stabile", 58, 0.1)),
+           "C": ("CDE", "sviluppatore"), "D": ("CDE", "nucleo"), "E": ("CDE", "sviluppatore"), "F": ("F", "esempio")}
+_INGRESSI_AT = {}
+
+
+def _persona_at(profilo, eta, datore, **persona):
+    """I dati di capitale-umano.py della persona degli esempi A e B; `persona` cambia altri suoi campi."""
+    d = _cu_esempio()
+    del d["persona"]["settore"]
+    d["persona"].update(profilo=profilo, eta=eta, override={}, quota_reddito_azioni_datore=datore, **persona)
+    for p, valore in zip(d["posizioni"], (150000, 100000)):
+        p["valore"] = valore
+    d["liquidita"] = 25000
+    return d
+
+
+def _lente_at(dati):
+    """Il JSON di capitale-umano.py su questi dati, come dizionario."""
+    with tempfile.TemporaryDirectory() as tmp:
+        rc, so, se = _cu("--dati", _scrivi_json(os.path.join(tmp, "persona.json"), dati), "--json", "-", cwd=tmp)
+    assert rc == 0, se[-400:]
+    return json.loads(so)
+
+
+def _cartella_at():
+    """Una cartella temporanea che dura quanto la suite ed è tolta all'uscita, anche se un test fallisce."""
+    cartella = tempfile.mkdtemp(prefix="aggiustamento-")
+    atexit.register(shutil.rmtree, cartella, ignore_errors=True)
+    return cartella
+
+
+def _ingressi_at(caso):
+    """I percorsi dei due JSON della catena vera (glide path, capitale umano) di un esempio dell'aggiustamento, ciascuno
+    scritto una volta sola per esecuzione della suite. I file sono condivisi: chi li modifica lavora su una copia."""
+    piano, persona = CASI_AT[caso]
+    if piano not in _INGRESSI_AT:
+        cartella = _cartella_at()
+        if piano == "AB":
+            xlsx = _excel_test(PIANO_AT)
+        elif piano == "CDE":
+            def gia(wb):
+                for cella, valore in (("F5", 12000), ("F6", 10000), ("F7", 68000)):
+                    wb["Obiettivi"][cella] = valore
+            xlsx = _pianificatore_modificato(gia)
+        else:
+            xlsx = _pianificatore_modificato(lambda wb: None)
+        rc, out = run_script(asset("it-pianificazione-obiettivi", "glidepath-obiettivi.py"), xlsx, "--json", "glide.json", cwd=cartella)
+        shutil.rmtree(os.path.dirname(xlsx), ignore_errors=True)
+        assert rc == 0, out[-400:]
+        _INGRESSI_AT[piano] = os.path.join(cartella, "glide.json")
+    if persona not in _INGRESSI_AT:
+        cartella = _cartella_at()
+        if persona == "nucleo":
+            d = dict(_cu_nucleo(), risparmio_annuo=13000)
+        else:
+            d = _cu_esempio() if isinstance(persona, str) else _persona_at(*persona)
+            if persona == "sviluppatore":
+                d["risparmio_annuo"] = 10000
+        rc, so, se = _cu("--dati", _scrivi_json(os.path.join(cartella, "persona.json"), d), "--json", "cu.json", cwd=cartella)
+        assert rc == 0, se[-400:]
+        _INGRESSI_AT[persona] = os.path.join(cartella, "cu.json")
+    return _INGRESSI_AT[piano], _INGRESSI_AT[persona]
+
+
+def _at(caso, *args):
+    """Lancia aggiustamento-target.py su un esempio: (JSON, stdout); pretende rc 0."""
+    glide, cu = _ingressi_at(caso)
+    with tempfile.TemporaryDirectory() as tmp:
+        rc, so, se = run_script_split(AT, "--from", glide, "--from", cu, *args, "--json", "at.json", cwd=tmp)
+        assert rc == 0, (caso, args, rc, se[-400:])
+        with open(os.path.join(tmp, "at.json"), encoding="utf-8") as f:
+            return json.load(f), so
+
+
+def _at_errore(args, *attesi):
+    """Lancia aggiustamento-target.py e pretende un errore sui dati pulito, con `attesi` nel messaggio; ritorna stderr."""
+    with tempfile.TemporaryDirectory() as tmp:
+        rc, so, se = run_script_split(AT, *args, cwd=tmp)
+    assert rc == 1 and se.startswith("ERRORE:") and "Traceback" not in se, (args, rc, so[-200:], se[-400:])
+    # con --set il motore ha già stampato l'elenco degli override: del report non c'è niente
+    assert not [r for r in so.splitlines() if not r.startswith("[override]")], (args, so[-300:])
+    for atteso in attesi:
+        assert atteso in se, f"{args}: manca «{atteso}» in «{se[-400:]}»"
+    return se
+
+
+@test("O4 aggiustamento: scarto dal lavoro neutro sulla catena vera, per persona e per nucleo")
+def t_o4_at_scarto():
+    attesi = {  # caso: (scarto, verso, [(profilo, HC, s, scarto della persona)])
+        "A": (40524.41, "meno_azioni", [("privato_ciclico", 270162.75, 0.30, 40524.41)]),
+        "finanza": (94747.99, "meno_azioni", [("finanza", None, 0.50, 94747.99)]),
+        "B58": (-29920.58, "piu_azioni", [("pubblico", 299205.78, 0.05, -29920.58)]),
+        "B62": (-16949.49, "piu_azioni", [("pubblico", 169494.93, 0.05, -16949.49)]),
+        "stabile": (0, "nessuno", [("privato_stabile", None, 0.15, 0)]),
+        "stabile30": (0, "nessuno", [("privato_stabile", None, 0.15, 0)]),
+        "stabile64": (0, "nessuno", [("privato_stabile", None, 0.15, 0)]),
+        "datore": (24208.40, "meno_azioni", [("privato_stabile", None, 0.235, 24208.40)]),
+        "C": (105755.40, "meno_azioni", [("privato_ciclico", 705036.01, 0.30, 105755.40)]),
+        "D": (40155.27, "meno_azioni", [("privato_ciclico", 705036.01, 0.30, 105755.40), ("pubblico", 656001.27, 0.05, -65600.13)]),
+        "F": (105755.40, "meno_azioni", [("privato_ciclico", 705036.01, 0.30, 105755.40)])}
+    vicino = lambda a, b: abs(a - b) < 0.0101
+    for caso, (scarto, verso, persone) in attesi.items():
+        d, out = _at(caso)
+        assert set(d) >= {"dati_esempio", "anno_piano", "neutro", "scarto", "validita", "disclaimer"}, sorted(d)
+        assert d["neutro"] == {"profilo": "privato_stabile", "quota": 0.15} and d["anno_piano"] == 0, (caso, d)
+        assert d["dati_esempio"] is (caso == "F"), caso
+        s = d["scarto"]
+        assert set(s) == {"euro", "verso", "persone"} and s["verso"] == verso and vicino(s["euro"], scarto), (caso, s)
+        assert [p["persona"] for p in s["persone"]] == list(range(1, len(persone) + 1)), (caso, s)
+        for p, (profilo, HC, quota, suo) in zip(s["persone"], persone):
+            assert set(p) == {"persona", "profilo", "HC", "s", "scarto"}, p
+            assert p["profilo"] == profilo and p["s"] == quota and vicino(p["scarto"], suo), (caso, p)
+            assert p["HC"] > 0 and (HC is None or vicino(p["HC"], HC)), (caso, p)
+        # disclaimer in testa e in fondo, validità e scarto nel report
+        assert out.count(d["disclaimer"]) == 2 and d["validita"] in out, out
+        importo = ("-" if scarto < 0 else "") + "€" + f"{abs(round(scarto)):,}".replace(",", ".")
+        assert f"  Totale: {importo} (" in out and "-€0" not in out, (caso, importo, out)
+    # l'ordine dei due file non conta; con --json - stdout è il solo JSON, anche con un --set
+    glide, cu = _ingressi_at("A")
+    dritto, _ = _at("A")
+    with tempfile.TemporaryDirectory() as tmp:
+        rc, so, se = run_script_split(AT, "--from", cu, "--from", glide, "--set", "ANNO_PIANO=0", "--json", "-", cwd=tmp)
+        assert rc == 0 and json.loads(so) == dritto and os.listdir(tmp) == [], (rc, so[:200], se[-300:])
+        assert se.startswith("[override] ANNO_PIANO=0"), se      # l'elenco dei --set non sporca il JSON
+
+
+@test("O4 aggiustamento: scarto sotto un euro, capitale umano nullo e scarti opposti valgono zero")
+def t_o4_at_tolleranza():
+    m = _modulo_obiettivi("aggiustamento-target.py")
+    assert [m.verso(x) for x in (1.0, 0.99, 0, -0.99, -1.0)] == ["meno_azioni", "nessuno", "nessuno", "nessuno", "piu_azioni"]
+    glide, cu = _ingressi_at("D")
+    with open(cu, encoding="utf-8") as f:
+        d = json.load(f)
+    for HC, scarti in (((0, 0), [0, 0]), ((10000, 15004), [1500, -1500.4])):   # pensionati; due scarti opposti
+        for p, valore in zip(d["persone"], HC):
+            p["HC"] = valore
+        with tempfile.TemporaryDirectory() as tmp:
+            rc, so, se = run_script_split(AT, "--from", glide, "--from", _scrivi_json(os.path.join(tmp, "cu.json"), d),
+                                          "--json", "at.json", cwd=tmp)
+            assert rc == 0, se[-300:]
+            with open(os.path.join(tmp, "at.json"), encoding="utf-8") as f:
+                testo = f.read()
+        s = json.loads(testo)["scarto"]
+        assert s["euro"] == 0 and s["verso"] == "nessuno" and [p["scarto"] for p in s["persone"]] == scarti, s
+        assert "-0.0" not in testo and "-€0" not in so, (testo, so)
+
+
+@test("O4 aggiustamento: la quota del neutro viene dal CSV dei profili")
+def t_o4_at_neutro_dal_csv():
+    glide, cu = _ingressi_at("A")
+    with tempfile.TemporaryDirectory() as tmp:
+        for nome in ("aggiustamento-target.py", "capitale-umano.py", "motore_bootstrap.py", "profili-capitale-umano.csv"):
+            shutil.copy(asset("it-pianificazione-obiettivi", nome), tmp)
+        profili = os.path.join(tmp, "profili-capitale-umano.csv")
+        with open(profili, encoding="utf-8") as f:
+            testo = f.read()
+        assert testo.count("\nprivato_stabile;0,15;") == 1
+        with open(profili, "w", encoding="utf-8") as f:
+            f.write(testo.replace("\nprivato_stabile;0,15;", "\nprivato_stabile;0,05;"))
+        rc, so, se = run_script_split(os.path.join(tmp, "aggiustamento-target.py"), "--from", glide, "--from", cu, "--json", "-", cwd=tmp)
+        assert rc == 0, se[-300:]
+        d = json.loads(so)
+        assert d["neutro"] == {"profilo": "privato_stabile", "quota": 0.05} and abs(d["scarto"]["euro"] - 67540.69) < 0.0101, d
+
+
+@test("O4 aggiustamento: ingressi mancanti, doppi, vecchi o illeggibili sono errori con il rimedio")
+def t_o4_at_ingressi():
+    glide, cu = _ingressi_at("A")
+    da = lambda *percorsi: [a for p in percorsi for a in ("--from", p)]
+    with open(glide, encoding="utf-8") as f:
+        testo_glide = f.read()
+    with open(cu, encoding="utf-8") as f:
+        testo_cu = f.read()
+    _at_errore([], "glidepath-obiettivi.py", "capitale-umano.py", "--json")
+    _at_errore(da(glide), "capitale-umano.py", "--json")
+    _at_errore(da(cu), "glidepath-obiettivi.py", "--json")
+    with tempfile.TemporaryDirectory() as tmp:
+        def scrivi(nome, testo, encoding="utf-8"):
+            path = os.path.join(tmp, nome)
+            with open(path, "w", encoding=encoding) as f:
+                f.write(testo)
+            return path
+
+        def variante(nome, testo, modifica):
+            d = json.loads(testo)
+            modifica(d)
+            return scrivi(nome, json.dumps(d))
+        g2, c2 = scrivi("glide-2.json", testo_glide), scrivi("cu-2.json", testo_cu)
+        _at_errore(da(glide, g2), glide, g2)
+        _at_errore(da(glide, cu, g2), glide, g2)
+        _at_errore(da(cu, c2), cu, c2)
+        _at_errore(da(glide, cu, c2), cu, c2)
+        protezione = scrivi("protezione.json", _testo_obiettivi("assets/esempio-protezione.json"))
+        _at_errore(da(glide, protezione), "protezione.json")
+        for nome, testo in (("lista.json", "[1, 2]"), ("numero.json", "3"), ("nullo.json", "null")):
+            _at_errore(da(glide, scrivi(nome, testo)), nome)
+        # il glide path di una versione precedente, o con campi che non si possono leggere
+        rigenera = ("rigenera", "glidepath-obiettivi.py --json")
+        for i, modifica in enumerate((lambda d: d["obiettivi"][2].pop("priorita"), lambda d: d.pop("dati_esempio"),
+                                      lambda d: d.update(dati_esempio="no"), lambda d: d.update(anni=[]),
+                                      lambda d: d.update(obiettivi=[]), lambda d: d.update(obiettivi=[1]),
+                                      lambda d: d["obiettivi"][1].update(gia=None),
+                                      lambda d: [g.update(gia=1.7e308) for g in d["obiettivi"]], lambda d: d["obiettivi"][1].update(quota_azionaria=[0.1]),
+                                      lambda d: d["portafoglio"].pop(), lambda d: d.pop("atterraggio"))):
+            nome = f"glide-vecchio-{i}.json"
+            _at_errore(da(variante(nome, testo_glide, modifica), cu), nome, *rigenera)
+        rigenera = ("rigenera", "capitale-umano.py --json")
+        for i, modifica in enumerate((lambda d: d.pop("persone"), lambda d: d.update(persone=[]), lambda d: d.update(persone=["x"]),
+                                      lambda d: d.pop("dati_esempio"), lambda d: d.update(bilancio={}),
+                                      lambda d: d["persone"][0].update(HC="molto"), lambda d: d["persone"][0].update(HC=float("nan")),
+                                      lambda d: d["persone"][0].update(HC=10 ** 400),
+                                      lambda d: d.update(persone=[dict(d["persone"][0], HC=1.7e308)] * 2),
+                                      lambda d: d["persone"][0].pop("s"), lambda d: d["persone"][0].update(profilo_usato=None))):
+            nome = f"cu-vecchio-{i}.json"
+            _at_errore(da(glide, variante(nome, testo_cu, modifica)), nome, *rigenera)
+        # file che non si leggono
+        _at_errore(da(glide, os.path.join(tmp, "manca.json")), "manca.json")
+        _at_errore(da(glide, tmp), tmp)
+        for nome, testo, encoding in (("vuoto.json", "", "utf-8"), ("troncato.json", testo_cu[:len(testo_cu) // 2], "utf-8"),
+                                      ("utf16.json", testo_cu, "utf-16"), ("annidato.json", "[" * 200000, "utf-8")):
+            _at_errore(da(glide, scrivi(nome, testo, encoding)), nome)
+        # con il BOM si legge
+        rc, so, se = run_script_split(AT, *da(scrivi("bom.json", testo_glide, "utf-8-sig"), cu), "--json", "-", cwd=tmp)
+        assert rc == 0 and json.loads(so) == _at("A")[0], (rc, se[-300:])
+
+
+@test("O4 aggiustamento: quote e importi impossibili, un Excel a --from e --json su un ingresso sono errori")
+def t_o4_at_ingressi_impossibili():
+    glide, cu = _ingressi_at("A")
+    with open(cu, encoding="utf-8") as f:
+        testo_cu = f.read()
+    with open(glide, encoding="utf-8") as f:
+        testo_glide = f.read()
+    with tempfile.TemporaryDirectory() as tmp:
+        def prova(testo, modifica, *attesi):
+            d = json.loads(testo)
+            modifica(d)
+            path = _scrivi_json(os.path.join(tmp, "prova.json"), d)
+            return _at_errore(["--from", path, "--from", cu if testo is testo_glide else glide], "prova.json", *attesi)
+        # la quota azionaria del lavoro sta tra 0 e 1, il capitale umano non è negativo
+        for s in (3.0, 1.01, -0.01):
+            prova(testo_cu, lambda d: d["persone"][0].update(s=s), "«persone[0].s»", "tra 0 e 1", "rigenera", "capitale-umano.py --json")
+        prova(testo_cu, lambda d: d["persone"][0].update(HC=-1), "«persone[0].HC»", "zero o più", "rigenera", "capitale-umano.py --json")
+        for s in (0, 1):
+            d = json.loads(testo_cu)
+            d["persone"][0]["s"] = s
+            assert _at_su(json.loads(testo_glide), d)[0]["scarto"]["persone"][0]["s"] == s
+        # un importo fuori scala: quale campo, e che è troppo grande
+        for testo, modifica, campo in (
+                (testo_glide, lambda d: d["obiettivi"][1].update(gia=2e15), "«obiettivi[1].gia»"),
+                (testo_glide, lambda d: d["obiettivi"][2].update(target_oggi=2e15), "«obiettivi[2].target_oggi»"),
+                (testo_cu, lambda d: d["bilancio"].update(F_portafoglio=2e15), "«bilancio.F_portafoglio»"),
+                (testo_cu, lambda d: d["persone"][0].update(HC=2e15), "«persone[0].HC»")):
+            se = prova(testo, modifica, campo, "troppo grande", "correggi", "rigenera")
+            assert "manca" not in se, se
+        for valore in (None, "molto", float("nan")):
+            assert "troppo grande" not in prova(testo_cu, lambda d: d["persone"][0].update(HC=valore), "«persone[0].HC»")
+        # il pianificatore al posto del suo JSON
+        xlsx = shutil.copy(asset("it-pianificazione-obiettivi", "pianificatore-obiettivi.xlsx"), tmp)
+        se = _at_errore(["--from", xlsx, "--from", cu], "foglio di calcolo", "glidepath-obiettivi.py", "--json FILE", "prima")
+        assert "riscrivilo" not in se, se
+        # --json non sovrascrive un ingresso, comunque sia scritto il percorso
+        g2, c2 = shutil.copy(glide, os.path.join(tmp, "g.json")), shutil.copy(cu, os.path.join(tmp, "c.json"))
+        for esito in (g2, c2, os.path.join(tmp, ".", "c.json")):
+            _at_errore(["--from", g2, "--from", c2, "--json", esito], "--json", "sovrascri", "un altro nome")
+        rc, so, se = run_script_split(AT, "--from", g2, "--from", c2, "--json", "g.json", cwd=tmp)
+        assert rc == 1 and se.startswith("ERRORE:") and so == "", (rc, so[-200:], se)
+        for path, testo in ((g2, testo_glide), (c2, testo_cu)):
+            with open(path, encoding="utf-8") as f:
+                assert f.read() == testo, path
+    rc, so, _ = run_script_split(AT, "--help")
+    assert rc == 0 and "\nQuale quota azionaria" in so, so[:400]
+
+
+@test("O4 aggiustamento: un solo ingresso d'esempio è un errore, due si dichiarano")
+def t_o4_at_esempio():
+    (glide_a, cu_a), (glide_f, cu_f) = _ingressi_at("A"), _ingressi_at("F")
+    se = _at_errore(["--from", glide_f, "--from", cu_a], glide_f, "esempio")
+    assert cu_a not in se and "cu.json" not in se, se
+    se = _at_errore(["--from", glide_a, "--from", cu_f], cu_f, "esempio")
+    assert glide_a not in se and "glide.json" not in se, se
+    # compilato dentro il plugin, il modello è confrontato con se stesso: il messaggio dice come uscirne
+    se = _at_errore(["--from", glide_f, "--from", cu_a], "dentro la cartella del plugin", "copialo nella cartella di lavoro",
+                    "ripristina il modello", "rilancia")
+    assert "dentro la cartella del plugin" not in _at_errore(["--from", glide_a, "--from", cu_f]), se
+    d, out = _at("F")
+    assert d["dati_esempio"] is True and "dati d'esempio" in out, out
+    assert "dati d'esempio" not in _at("A")[1]
+
+
+@test("O4 aggiustamento: valori di --set controllati, un gate non si apre per un refuso")
+def t_o4_at_set():
+    glide, cu = _ingressi_at("A")
+    for nome, valori in (("ANNO_PIANO", ("-1", "1.5", "True", "13", "abc", "None")),
+                         ("TETTO_RIDUZIONE", ("1.5", "-0.1", "abc", "True", "None")),
+                         ("AGGIUSTA_IN_AUMENTO", ("si", "1", "0", "None")),
+                         ("_TETTO_AUMENTO", ("0.2",)), ("_ORIZZONTE_MINIMO", ("1",)), ("_PROFILO_NEUTRO", ("pubblico",)),
+                         ("_TOLLERANZA", ("0",)), ("_DISCLAIMER", ("x",)), ("_VALIDITA", ("x",))):
+        for valore in valori:
+            _at_errore(["--from", glide, "--from", cu, "--set", f"{nome}={valore}"], nome)
+    # un nome dello script che non è una costante: lo stesso rifiuto di un refuso, prima di applicare qualunque --set
+    for nome in ("quota_neutro", "json", "errore", "main", "print", "TETTO"):
+        for prima in ((), ("--set", "ANNO_PIANO=1")):
+            args = ["--from", glide, "--from", cu, *prima, "--set", f"{nome}=0"]
+            _at_errore(args, f"--set: costante sconosciuta o malformata '{nome}=0'")
+    _at_errore(["--from", glide, "--from", cu, "--set", "TETTO_RIDUZIONE=1" + "0" * 400], "TETTO_RIDUZIONE")
+    _at_errore(["--from", glide, "--from", cu, "--set", "ANNO_PIANO=1" + "0" * 400], "ANNO_PIANO")
+    for espressione in ("ANNO_PIANO=12", "TETTO_RIDUZIONE=0", "TETTO_RIDUZIONE=1", "AGGIUSTA_IN_AUMENTO=False"):
+        d, _ = _at("A", "--set", espressione)
+        assert d["anno_piano"] == (12 if espressione == "ANNO_PIANO=12" else 0), (espressione, d["anno_piano"])
+    m = _modulo_obiettivi("aggiustamento-target.py")
+    assert (m.ANNO_PIANO, m.TETTO_RIDUZIONE, m.AGGIUSTA_IN_AUMENTO) == (0, 0.20, False)
+    assert (m._TETTO_AUMENTO, m._ORIZZONTE_MINIMO, m._PROFILO_NEUTRO, m._TOLLERANZA) == (0.10, 10, "privato_stabile", 1.0)
+    motore = carica_modulo(asset("it-pianificazione-obiettivi", "motore_bootstrap.py"))
+    assert motore.costanti_sovrascrivibili(vars(m)) == ["ANNO_PIANO", "TETTO_RIDUZIONE", "AGGIUSTA_IN_AUMENTO"]
+
+
+@test("O4 aggiustamento: le fixture dei due ingressi sono quelle della catena")
+def t_o4_at_fixture():
+    def leggi(path):
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    glide, cu = (leggi(p) for p in _ingressi_at("A"))
+    assert leggi(os.path.join(FIXTURES, "aggiustamento-glide.json")) == glide
+    ridotta = leggi(os.path.join(FIXTURES, "aggiustamento-capitale-umano.json"))
+    assert set(ridotta) == {"bilancio", "dati_esempio", "persone", "proiezione"} and ridotta["proiezione"] == [], ridotta
+    assert set(ridotta["bilancio"]) == {"F_portafoglio"}, ridotta
+    assert abs(ridotta["bilancio"]["F_portafoglio"] - cu["bilancio"]["F_portafoglio"]) <= 0.01
+    assert ridotta["dati_esempio"] is cu["dati_esempio"] is False and len(ridotta["persone"]) == len(cu["persone"]) == 1
+    for r, p in zip(ridotta["persone"], cu["persone"]):
+        assert set(r) == {"persona", "HC", "s", "profilo_usato"} and r["persona"] == p["persona"], r
+        assert abs(r["HC"] - p["HC"]) <= 0.01 and abs(r["s"] - p["s"]) <= 0.01, (r, p["HC"], p["s"])
+        assert r["profilo_usato"] == {"nome": p["profilo_usato"]["nome"]}, r
+
+
+# riga della tabella degli esempi: (caso, parametri, glide path con ATTERRAGGIO_AZ=0.2) → valori chiusi
+_RIGHE_AT = [
+    # caso, --set, atterraggio 0.2, punti prima, punti, capitale, mossi, scoperti, limiti, quote aggiustate, (originale, aggiustata)
+    ("A", (), False, 0.1559, 0.1559, 260000, 39965.78, 558.63, ["atterraggio"],
+     {"Auto": 0, "Integrazione della pensione": 0.4941, "Aiuto ai figli": 0.2441}, (0.5491, 0.4038)),
+    ("A", ("TETTO_RIDUZIONE=0",), False, 0.1559, 0, 260000, 0, 40524.41, ["tetto"],
+     {"Auto": 0.10, "Integrazione della pensione": 0.65, "Aiuto ai figli": 0.40}, (0.5491, 0.5491)),
+    ("A", (), True, 0.1621, 0.1621, 250000, 40524.41, 0, [],
+     {"Integrazione della pensione": 0.4879, "Aiuto ai figli": 0.2379}, (0.5491, 0.4017)),
+    ("finanza", ("TETTO_RIDUZIONE=0.3",), True, 0.3790, 0.30, 250000, 70000, 24747.99, ["tetto", "atterraggio"],
+     {"Integrazione della pensione": 0.35, "Aiuto ai figli": 0.20}, (0.5491, 0.2945)),
+    ("B58", ("AGGIUSTA_IN_AUMENTO=True",), False, 0.1496, 0.10, 200000, 20000, 9920.58, ["tetto"],
+     {"Integrazione della pensione": 0.75}, (0.5491, 0.6218)),
+    ("B62", ("AGGIUSTA_IN_AUMENTO=True",), False, 0.0847, 0.0847, 200000, 16949.49, 0, [],
+     {"Integrazione della pensione": 0.7347}, (0.5491, 0.6107)),
+    ("datore", (), False, 0.0931, 0.0931, 260000, 24208.40, 0, [],
+     {"Auto": 0.0069, "Integrazione della pensione": 0.5569, "Aiuto ai figli": 0.3069}, (0.5491, 0.4611)),
+    ("C", (), False, 1.3558, 0.20, 78000, 15600, 90155.40, ["tetto"],
+     {"Anticipo casa": 0.20, "LUNGO": 0.45}, (0.5356, 0.3622)),
+    ("D", (), False, 0.5148, 0.20, 78000, 15600, 24555.27, ["tetto"],
+     {"Anticipo casa": 0.20, "LUNGO": 0.45}, (0.5356, 0.3622)),
+    ("E", ("ANNO_PIANO=15",), False, 1.5552, 0.20, 68000, 13600, 92155.40, ["tetto"],
+     {"LUNGO": 0.2643}, (0.3947, 0.2247)),
+    ("F", (), False, 21.1511, 0.20, 5000, 1000, 104755.40, ["tetto"], {"Anticipo casa": 0.20}, (0.40, 0.20))]
+
+
+def _glide_at(obiettivi, *args, finestra=None):
+    """Il JSON del glide path su un pianificatore con gli obiettivi dati (e la finestra nel foglio), come dizionario."""
+    from openpyxl import load_workbook
+    xlsx = _excel_test(obiettivi)
+    cartella = os.path.dirname(xlsx)
+    try:
+        if finestra is not None:
+            wb = load_workbook(xlsx)
+            wb["Parametri"]["B7"] = finestra
+            wb.save(xlsx)
+        rc, out = run_script(asset("it-pianificazione-obiettivi", "glidepath-obiettivi.py"), xlsx, *args, "--json", "g.json", cwd=cartella)
+        assert rc == 0, out[-400:]
+        with open(os.path.join(cartella, "g.json"), encoding="utf-8") as f:
+            return json.load(f)
+    finally:
+        shutil.rmtree(cartella, ignore_errors=True)
+
+
+def _at_su(glide, caso, *args):
+    """Come _at, ma con un glide path dato come dizionario e la lente di `caso` (o una data anch'essa come dizionario)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        cu = _ingressi_at(caso)[1] if isinstance(caso, str) else _scrivi_json(os.path.join(tmp, "cu.json"), caso)
+        rc, so, se = run_script_split(AT, "--from", _scrivi_json(os.path.join(tmp, "glide.json"), glide), "--from", cu, *args, "--json", "at.json", cwd=tmp)
+        assert rc == 0, (caso, args, rc, se[-400:])
+        with open(os.path.join(tmp, "at.json"), encoding="utf-8") as f:
+            return json.load(f), so
+
+
+def _leggi_glide_at(caso):
+    with open(_ingressi_at(caso)[0], encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _righe_at():
+    """Per ogni riga della tabella degli esempi: (riga, glide path usato, JSON, stdout)."""
+    atterra = _glide_at(PIANO_AT, "--set", "ATTERRAGGIO_AZ=0.2")
+    for riga in _RIGHE_AT:
+        glide = atterra if riga[2] else _leggi_glide_at(riga[0])
+        d, out = _at_su(glide, riga[0], *[a for s in riga[1] for a in ("--set", s)])
+        yield riga, glide, d, out
+
+
+@test("O4 aggiustamento: gli esempi della spec sulla catena vera")
+def t_o4_at_esempi():
+    quota = lambda a, b: abs(a - b) <= 0.0001 + 1e-9
+    importo = lambda a, b: abs(a - b) <= 0.01 + 1e-6
+    for riga, glide, d, out in _righe_at():
+        caso, parametri, _, prima, punti, capitale, mossi, scoperti, limiti, quote, (originale, aggiustata) = riga
+        dove, a = (caso, parametri, riga[2]), d["aggiustamento"]
+        assert d["gate"]["aperto"] is True and a is not None, (dove, d["gate"])
+        assert set(a) == {"punti_prima_del_tetto", "punti", "tetto", "limiti_scattati", "capitale_ammesso", "euro_mossi",
+                          "euro_scoperti", "voci", "quota_complessiva"}, sorted(a)
+        assert quota(a["punti_prima_del_tetto"], prima) and quota(a["punti"], punti), (dove, a)
+        assert a["capitale_ammesso"] == capitale and a["limiti_scattati"] == limiti, (dove, a)
+        assert importo(a["euro_mossi"], mossi) and importo(a["euro_scoperti"], scoperti), (dove, a)
+        tetto = 0.10 if caso.startswith("B") else {"TETTO_RIDUZIONE=0": 0, "TETTO_RIDUZIONE=0.3": 0.3}.get("".join(parametri), 0.20)
+        assert a["tetto"] == tetto, (dove, a["tetto"])
+        # «LUNGO» è l'ultimo obiettivo del modello, qualunque nome abbia
+        attese = {(glide["obiettivi"][-1]["nome"] if n == "LUNGO" else n): q for n, q in quote.items()}
+        assert [v["nome"] for v in a["voci"]] == [g["nome"] for g in glide["obiettivi"]], (dove, a["voci"])
+        assert {v["nome"] for v in a["voci"] if v["ammesso"]} == set(attese), (dove, a["voci"])
+        for v, g in zip(a["voci"], glide["obiettivi"]):
+            assert set(v) == {"nome", "ammesso", "motivo_esclusione", "capitale", "quota_originale", "quota_aggiustata",
+                              "differenza", "euro"}, sorted(v)
+            assert v["capitale"] == g["gia"] and v["ammesso"] is (v["motivo_esclusione"] is None), (dove, v)
+            if v["ammesso"]:
+                assert quota(v["quota_aggiustata"], attese[v["nome"]]), (dove, v)
+                assert quota(v["differenza"], v["quota_aggiustata"] - v["quota_originale"]), (dove, v)
+                # differenza con il segno, euro in valore assoluto
+                assert v["euro"] >= 0 and abs(v["euro"] - v["capitale"] * abs(v["differenza"])) <= v["capitale"] * 0.0001, (dove, v)
+            elif v["quota_originale"] is None:
+                assert v["quota_aggiustata"] is None and v["differenza"] is None and v["euro"] == 0, (dove, v)
+            else:
+                assert v["quota_aggiustata"] == v["quota_originale"] and v["differenza"] == 0 and v["euro"] == 0, (dove, v)
+            # a terminale i due target affiancati, e per gli esclusi il motivo
+            sua = next(r for r in out.splitlines() if r.strip().startswith(v["nome"][:30]))
+            if v["ammesso"]:
+                assert _pct_at(v["quota_originale"]) in sua and _pct_at(v["quota_aggiustata"]) in sua, (dove, sua)
+            else:
+                assert v["motivo_esclusione"] in sua, (dove, sua)
+        q = a["quota_complessiva"]
+        assert set(q) == {"originale", "aggiustata", "calendario", "differenza"}, sorted(q)
+        assert quota(q["originale"], originale) and quota(q["aggiustata"], aggiustata), (dove, q)
+        assert q["calendario"] == glide["portafoglio"][d["anno_piano"]], (dove, q)
+        assert quota(q["differenza"], aggiustata - originale), (dove, q)
+        assert "target del piano" in out and "con l'aggiustamento" in out and "-€0" not in out, (dove, out)
+        assert ("a decidere i punti è il tetto, non lo scarto" in out) is ("tetto" in limiti), (dove, out)
+        assert f"{round(scoperti):,}".replace(",", ".") in out, (dove, out)
+    # i particolari dei singoli esempi
+    d, out = _at("E", "--set", "ANNO_PIANO=15")
+    assert d["aggiustamento"]["quota_complessiva"]["calendario"] == 0.4288, d["aggiustamento"]["quota_complessiva"]
+    assert d["aggiustamento"]["quota_complessiva"]["differenza"] == -0.17 and "42,9%" in out and "-17,0 punti" in out, out
+    assert abs(d["aggiustamento"]["voci"][-1]["quota_originale"] - 0.4643) < 1e-9, d["aggiustamento"]["voci"]
+
+
+def _pct_at(frazione):
+    return f"{frazione * 100:.1f}".replace(".", ",") + "%"
+
+
+@test("O4 aggiustamento: un obiettivo che parte sotto l'atterraggio non sale fino al pavimento")
+def t_o4_at_sotto_atterraggio():
+    d, _ = _at_su(_glide_at(PIANO_AT, "--set", "ATTERRAGGIO_AZ=0.2"), "A")
+    auto = d["aggiustamento"]["voci"][1]
+    m = _modulo_obiettivi("aggiustamento-target.py")
+    assert auto["nome"] == "Auto" and auto["quota_originale"] == auto["quota_aggiustata"] == 0.10, auto
+    assert auto["ammesso"] is False and auto["motivo_esclusione"] == m._MOTIVI_ESCLUSIONE["atterraggio"], auto
+
+
+@test("O4 aggiustamento: ammissione nei due versi, una riga per condizione")
+def t_o4_at_ammissione():
+    m = _modulo_obiettivi("aggiustamento-target.py")
+    motivi = m._MOTIVI_ESCLUSIONE
+    assert len(set(motivi.values())) == len(motivi) and all(motivi.values()), motivi
+
+    def prova(riduzione, aumento, anno=0, finestra=7, atterraggio=0, quota=0.65, **modifiche):
+        g = {"nome": "X", "priorita": "desiderabile", "orizzonte": 12, "gia": 1000, "target_oggi": 5000,
+             "permanente": False, "quota_azionaria": [quota] * 21, **modifiche}
+        for verso, atteso in (("meno_azioni", riduzione), ("piu_azioni", aumento)):
+            ottenuto = m.motivo_esclusione(g, anno, verso, finestra, atterraggio)
+            assert ottenuto == (None if atteso is None else motivi[atteso]), (modifiche, anno, finestra, quota, verso, ottenuto)
+    prova(None, None)
+    prova("permanente", "permanente", permanente=True)
+    prova("essenziale", "essenziale", priorita="essenziale")
+    for priorita in ("importante", "", "boh"):
+        prova(None, "priorita", priorita=priorita)
+    prova(None, None, priorita="discrezionale")
+    prova(None, None, priorita="Discrezionale")
+    prova(None, "orizzonte", orizzonte=9)
+    prova(None, None, orizzonte=10)
+    prova(None, "orizzonte", orizzonte=11, finestra=12)
+    prova(None, "orizzonte", orizzonte=12, finestra=12)
+    prova(None, "orizzonte", orizzonte=15, anno=6)
+    prova("scade", "scade", anno=12)
+    prova("concluso", "concluso", quota=None)
+    prova("atterraggio", "atterraggio", quota=0.2, atterraggio=0.2)
+    prova("atterraggio", "atterraggio", quota=0.1, atterraggio=0.2)
+    prova(None, "massimo", quota=1.0)
+    prova("capitale", "capitale", gia=0)
+    prova(None, "coperto", gia=5000)
+    prova(None, None, target_oggi=None)
+    # più motivi insieme: vale il primo nell'ordine
+    prova("permanente", "permanente", permanente=True, priorita="essenziale", gia=0)
+    prova("scade", "scade", anno=12, priorita="essenziale", quota=0)
+    prova("essenziale", "essenziale", priorita="essenziale", quota=0, gia=0)
+    prova("capitale", "priorita", priorita="importante", orizzonte=5, gia=0)
+
+
+@test("O4 aggiustamento: foglio con target vuoto, priorità «Discrezionale» o vuota")
+def t_o4_at_foglio_libero():
+    nomi = ("Libero", "Senza priorità")
+    glide = _glide_at([("Libero", None, 12, "Crescita", 50000, "Discrezionale", "terminante"),
+                       ("Senza priorità", 90000, 15, "Crescita", 50000, None, "terminante")])
+    ammessi = lambda d: [v["nome"] for v in d["aggiustamento"]["voci"] if v["ammesso"]]
+    assert ammessi(_at_su(glide, "A")[0]) == list(nomi)
+    assert ammessi(_at_su(glide, "B58", "--set", "AGGIUSTA_IN_AUMENTO=True")[0]) == ["Libero"]
+
+
+@test("O4 aggiustamento: finestra di 12 anni nel foglio, un obiettivo a 11 resta fuori dall'aumento")
+def t_o4_at_finestra():
+    m = _modulo_obiettivi("aggiustamento-target.py")
+    piano = [("Integrazione della pensione", 300000, 11, "Crescita", 200000, "desiderabile", "terminante")]
+    glide = _glide_at(piano, finestra=12)
+    assert glide["finestra"] == 12, glide["finestra"]
+    d, out = _at_su(glide, "B58", "--set", "AGGIUSTA_IN_AUMENTO=True")
+    assert d["aggiustamento"] is None and d["gate"]["aperto"] is True, d
+    assert m._MOTIVI_ESCLUSIONE["orizzonte"] in out and "Integrazione della pensione" in out, out
+    d, _ = _at_su(_glide_at(piano), "B58", "--set", "AGGIUSTA_IN_AUMENTO=True")
+    assert d["aggiustamento"]["voci"][0]["quota_aggiustata"] == 0.75, d["aggiustamento"]
+
+
+@test("O4 aggiustamento: verso più azioni il gate è chiuso senza interruttore")
+def t_o4_at_gate():
+    m = _modulo_obiettivi("aggiustamento-target.py")
+    motivi = m._MOTIVI_GATE
+    assert len(motivi) == len(set(motivi.values())) == 5, motivi
+    for argomenti, aperto, motivo in ((("meno_azioni", False, 1000), True, "meno_azioni"), (("meno_azioni", True, 1000), True, "meno_azioni"),
+                                      (("piu_azioni", True, 1000), True, "aumento_richiesto"),
+                                      (("piu_azioni", False, 1000), False, "aumento_non_richiesto"),
+                                      (("nessuno", False, 1000), True, "nessuno_scarto"), (("nessuno", True, 1000), True, "nessuno_scarto"),
+                                      (("nessuno", False, 0), True, "nessun_reddito")):
+        assert m.gate(*argomenti) == {"aperto": aperto, "motivo": motivi[motivo]}, (argomenti, m.gate(*argomenti))
+    d, out = _at("B58")
+    assert d["gate"] == {"aperto": False, "motivo": motivi["aumento_non_richiesto"]} and d["aggiustamento"] is None, d
+    assert "€29.921" in out and "AGGIUSTA_IN_AUMENTO=True" in out and motivi["aumento_non_richiesto"] in out, out
+    assert "75,0%" not in out and "con l'aggiustamento" not in out.lower(), out
+    # dopo il verso nessuna percentuale e nessun numero di punti, tolta la nota sulla quota del lavoro che si ferma a zero
+    dopo = " ".join(out.split("\nVERSO\n")[1].split())
+    nota = "Persona 1, -10 punti: la quota azionaria del lavoro è 5,0% e si ferma a 0%, quindi si sposta solo di 5,0 punti."
+    assert dopo.count(nota) == 1, dopo
+    dopo = dopo.replace(nota, "")
+    assert "%" not in dopo and set(re.findall(r"([-+]?\d[\d.,]*) punti", dopo)) == {"10", "+10", "-10"}, dopo
+    # verso meno azioni l'interruttore non cambia niente, e il report lo dice
+    spento, out_spento = _at("A")
+    acceso, out_acceso = _at("A", "--set", "AGGIUSTA_IN_AUMENTO=True")
+    assert acceso == spento and spento["gate"] == {"aperto": True, "motivo": motivi["meno_azioni"]}, acceso["gate"]
+    assert "non ha effetto" in out_acceso and "non ha effetto" not in out_spento, out_acceso
+    # scarto zero: gate aperto, nessun aggiustamento, nessun elenco di esclusi
+    d, out = _at("stabile")
+    assert d["gate"] == {"aperto": True, "motivo": motivi["nessuno_scarto"]} and d["aggiustamento"] is None, d
+    assert motivi["nessuno_scarto"] in out and "Fondo di emergenza" not in out, out
+
+
+def _glide_sintetico_at(*obiettivi):
+    """Glide path minimo per le funzioni: ogni obiettivo è (quota, già accantonato), desiderabile a 20 anni."""
+    return {"finestra": 7, "atterraggio": 0.0, "portafoglio": [0.5] * 21,
+            "obiettivi": [{"nome": f"O{i}", "priorita": "desiderabile", "orizzonte": 20, "gia": gia, "target_oggi": None,
+                           "permanente": False, "quota_azionaria": [q] * 21} for i, (q, gia) in enumerate(obiettivi)]}
+
+
+@test("O4 aggiustamento: limiti dei due versi sulle funzioni")
+def t_o4_at_limiti():
+    m = _modulo_obiettivi("aggiustamento-target.py")
+    a = m.aggiusta(_glide_sintetico_at((0.95, 200000)), -29920.58, 0, 0.20)
+    assert a["voci"][0]["quota_aggiustata"] == 1.0 and abs(a["euro_mossi"] - 10000) < 0.01, a
+    assert abs(a["euro_scoperti"] - 19920.58) < 0.01 and a["limiti_scattati"] == ["tetto", "massimo"], a
+    a = m.aggiusta(_glide_sintetico_at((0.90, 200000)), -29920.58, 0, 0.20)
+    assert a["limiti_scattati"] == ["tetto"] and abs(a["voci"][0]["quota_aggiustata"] - 1) < 1e-9, a
+    # il tetto dell'aumento non dipende da quello della riduzione
+    assert m.aggiusta(_glide_sintetico_at((0.5, 200000)), -29920.58, 0, 0.0)["tetto"] == 0.10
+    # punti pari al tetto, o quota che arriva giusta al pavimento: nessun limite scattato
+    a = m.aggiusta(_glide_sintetico_at((0.20, 100000)), 20000, 0, 0.20)
+    assert a["limiti_scattati"] == [] and a["euro_scoperti"] == 0 and a["voci"][0]["quota_aggiustata"] == 0, a
+    # anche lo scoperto ha la tolleranza di 1 euro
+    for scarto, scoperti in ((20000.5, 0), (20001, 1)):
+        a = m.aggiusta(_glide_sintetico_at((0.5, 100000)), scarto, 0, 0.20)
+        assert a["euro_scoperti"] == scoperti, (scarto, a["euro_scoperti"])
+    # le frasi dei limiti sul singolo obiettivo
+    assert "Limite scattato: almeno un obiettivo è fermo alla quota di atterraggio (0,0%)." in _at("A")[1]
+    glide = _leggi_glide_at("B58")
+    glide["obiettivi"][2]["quota_azionaria"][0] = 0.95
+    assert "Limite scattato: almeno un obiettivo è fermo al 100% di azioni." in _at_su(glide, "B58", "--set", "AGGIUSTA_IN_AUMENTO=True")[1]
+    # senza scarto o senza capitale ammesso non c'è aggiustamento
+    assert m.aggiusta(_glide_sintetico_at((0.5, 1000)), 0.5, 0, 0.20) is None
+    assert m.aggiusta(_glide_sintetico_at((0.5, 0)), 5000, 0, 0.20) is None
+    # un già accantonato negativo, che il foglio lascia scrivere, non pesa: nessuna divisione per zero
+    a = m.aggiusta(_glide_sintetico_at((0.5, 100000), (0.9, -100000)), 10000, 0, 0.20)
+    assert abs(a["quota_complessiva"]["aggiustata"] - 0.4) < 1e-9 and a["voci"][1]["ammesso"] is False, a
+    # un obiettivo al pavimento non passa la sua parte agli altri
+    voci = {v["nome"]: v["differenza"] for v in _at("A")[0]["aggiustamento"]["voci"]}
+    assert voci["Integrazione della pensione"] == voci["Aiuto ai figli"] == -0.1559 and voci["Auto"] == -0.10, voci
+
+
+@test("O4 aggiustamento: anno del piano ai bordi del calendario")
+def t_o4_at_anno():
+    m = _modulo_obiettivi("aggiustamento-target.py")
+    motivi = m._MOTIVI_ESCLUSIONE
+    glide = _leggi_glide_at("A")
+    for anno, motivo, originale in ((4, "scade", 0.5351), (5, "concluso", 0.5445)):
+        d, out = _at("A", "--set", f"ANNO_PIANO={anno}")
+        a = d["aggiustamento"]
+        assert a["voci"][1]["nome"] == "Auto" and a["voci"][1]["motivo_esclusione"] == motivi[motivo], (anno, a["voci"][1])
+        assert a["voci"][1]["quota_originale"] == (0 if anno == 4 else None), (anno, a["voci"][1])
+        assert abs(a["quota_complessiva"]["originale"] - originale) <= 0.0001, (anno, a["quota_complessiva"])
+        assert a["quota_complessiva"]["calendario"] == glide["portafoglio"][anno], (anno, a["quota_complessiva"])
+        assert motivi[motivo] in out, out
+    d, out = _at("A", "--set", "ANNO_PIANO=12")
+    assert d["aggiustamento"] is None and d["gate"]["aperto"] is True, d
+    for g, motivo in zip(glide["obiettivi"], ("permanente", "concluso", "scade", "concluso")):
+        assert any(g["nome"] in r and motivi[motivo] in r for r in out.splitlines()), (g["nome"], out)
+    # C, anno dopo anno: la quota aggiustata non risale mai
+    glide, (scarto, precedenti) = _leggi_glide_at("C"), (_at("C")[0]["scarto"]["euro"], {})
+    assert glide["anni"][-1] == 20, glide["anni"]
+    for anno in range(21):
+        a = m.aggiusta(glide, scarto, anno, 0.20)
+        # senza aggiustamento (anno 20: tutto concluso, in scadenza o permanente) vale la quota del calendario
+        quote = ({v["nome"]: v["quota_aggiustata"] for v in a["voci"]} if a else
+                 {g["nome"]: g["quota_azionaria"][anno] for g in glide["obiettivi"]})
+        for nome, q in quote.items():
+            if q is not None:
+                assert q <= precedenti.get(nome, 1) + 1e-9, (anno, nome, precedenti[nome], q)
+                precedenti[nome] = q
+
+
+@test("O4 aggiustamento: invarianti")
+def t_o4_at_invarianti():
+    for riga, glide, d, _ in _righe_at():
+        a, anno = d["aggiustamento"], d["anno_piano"]
+        assert abs(a["euro_mossi"] + a["euro_scoperti"] - abs(d["scarto"]["euro"])) <= 1, (riga[:2], a)
+        # mai più euro mossi dello scarto, e il totale è la somma degli obiettivi
+        assert a["euro_mossi"] <= abs(d["scarto"]["euro"]) + 0.01, (riga[:2], a)
+        assert abs(a["euro_mossi"] - sum(v["euro"] for v in a["voci"])) <= 0.02, (riga[:2], a)
+        if anno == 0:
+            assert abs(a["quota_complessiva"]["originale"] - glide["portafoglio"][0]) <= 0.0001, (riga[:2], a["quota_complessiva"])
+        for v, g in zip(a["voci"], glide["obiettivi"]):
+            assert v["quota_originale"] == g["quota_azionaria"][anno], (riga[:2], v)
+    # lavoro via via più azionario, interruttore acceso: la quota aggiustata non sale mai
+    m = _modulo_obiettivi("aggiustamento-target.py")
+    glide = _leggi_glide_at("A")
+    with open(_ingressi_at("A")[1], encoding="utf-8") as f:
+        persone = json.load(f)["persone"]
+    precedenti = [1.0] * len(glide["obiettivi"])
+    viste = set()
+    for i in range(21):
+        scarto = m.scarto_totale(m.scarti_persone([dict(persone[0], s=i / 20)], 0.15))
+        a = m.aggiusta(glide, scarto, 0, 0.20)
+        quote = [v["quota_aggiustata"] for v in a["voci"]] if a else [g["quota_azionaria"][0] for g in glide["obiettivi"]]
+        assert all(q <= p + 1e-9 for q, p in zip(quote, precedenti)), (i / 20, precedenti, quote)
+        precedenti = quote
+        viste.add(m.verso(scarto))
+    assert viste == {"meno_azioni", "nessuno", "piu_azioni"}, viste
+
+
+@test("O4 aggiustamento: sensibilità a ±10 punti, una persona alla volta, con i punti prima del tetto")
+def t_o4_at_sensibilita():
+    acceso, chiuso = ("--set", "AGGIUSTA_IN_AUMENTO=True"), (None, None)
+    attese = [  # caso, parametri, [(persona, scarto, verso, prima del tetto, punti) per +10 e poi -10]
+        ("A", (), [(1, 67540.69, "meno_azioni", 0.2598, 0.20), (1, 13508.14, "meno_azioni", 0.0520, 0.0520)]),
+        ("C", (), [(1, 176259.00, "meno_azioni", 2.2597, 0.20), (1, 35251.80, "meno_azioni", 0.4519, 0.20)]),
+        ("B58", acceso, [(1, 0, "nessuno", 0, 0), (1, -44880.87, "piu_azioni", 0.2244, 0.10)]),
+        ("B58", (), [(1, 0, "nessuno", 0, 0), (1, -44880.87, "piu_azioni", *chiuso)]),
+        ("D", (), [(1, 110658.88, "meno_azioni", 1.4187, 0.20), (1, -30348.33, "piu_azioni", *chiuso),
+                   (2, 105755.40, "meno_azioni", 1.3558, 0.20), (2, 7355.21, "meno_azioni", 0.0943, 0.0943)]),
+        ("D", acceso, [(1, 110658.88, "meno_azioni", 1.4187, 0.20), (1, -30348.33, "piu_azioni", 0.4463, 0.10),
+                       (2, 105755.40, "meno_azioni", 1.3558, 0.20), (2, 7355.21, "meno_azioni", 0.0943, 0.0943)]),
+        ("stabile", acceso, [(1, 28480.47, "meno_azioni", 0.1095, 0.1095), (1, -28480.47, "piu_azioni", 0.1424, 0.10)])]
+    vicino = lambda a, b, entro: a is b is None or (None not in (a, b) and abs(a - b) <= entro + 1e-9)
+    for caso, parametri, righe in attese:
+        d, out = _at(caso, *parametri)
+        assert len(d["sensibilita"]) == len(righe), (caso, d["sensibilita"])
+        for i, (r, (persona, scarto, verso, prima, punti)) in enumerate(zip(d["sensibilita"], righe)):
+            assert set(r) == {"persona", "variante", "scarto", "verso", "punti_prima_del_tetto", "punti"}, sorted(r)
+            assert r["persona"] == persona and r["variante"] == ("+10 punti", "-10 punti")[i % 2] and r["verso"] == verso, (caso, r)
+            assert vicino(r["scarto"], scarto, 0.0101), (caso, parametri, r, scarto)
+            assert vicino(r["punti_prima_del_tetto"], prima, 0.0001) and vicino(r["punti"], punti, 0.0001), (caso, parametri, r)
+        assert "SENSIBILITÀ" in out and "-€0" not in out, (caso, out)
+    # a terminale: la variante che cambia verso e quella che porta lo scarto a zero sono frasi, non solo righe
+    frasi = lambda out: [r for r in out.splitlines() if r.startswith("  Con ")]
+    (cambia,), (zero,) = frasi(_at("D")[1]), frasi(_at("B58")[1])
+    assert "persona 1" in cambia and "-10 punti" in cambia and "cambia verso" in cambia, cambia
+    assert "persona 1" in zero and "+10 punti" in zero and "zero" in zero and "incertezza" in zero, zero
+    assert frasi(_at("A")[1]) == [], _at("A")[1]
+    # a verso chiuso la tabella non mostra i punti della variante, né quelli del caso base
+    tabella = _at("B58")[1].split("SENSIBILITÀ")[1].split("COME USARLO")[0]
+    assert "15,0" not in tabella and "22,4" not in tabella and tabella.count("verso chiuso") == 2, tabella
+    # interruttore acceso e nessun ammesso in aumento: null, non zero
+    piano = [("Integrazione della pensione", 300000, 11, "Crescita", 200000, "desiderabile", "terminante")]
+    d, out = _at_su(_glide_at(piano, finestra=12), "B58", *acceso)
+    assert [(r["punti_prima_del_tetto"], r["punti"]) for r in d["sensibilita"]] == [(0, 0), chiuso], d["sensibilita"]
+    assert "nessun ammesso" in out.split("SENSIBILITÀ")[1] and "verso chiuso" not in out, out
+    # la quota variata resta tra 0 e 1
+    m = _modulo_obiettivi("aggiustamento-target.py")
+    lente = {"persone": [{"persona": 1, "profilo_usato": {"nome": "x"}, "HC": 1000, "s": s} for s in (0.95, 0.04)]}
+    righe = m.sensibilita(_glide_sintetico_at((0.5, 100000)), lente, 0.15, 0, 0.20, False)
+    assert [round(r["scarto"], 6) for r in righe] == [740, 590, 790, 650], righe
+
+
+@test("O4 aggiustamento: avvisi su anno 0, somma dei già accantonato e priorità")
+def t_o4_at_avvisi():
+    m = _modulo_obiettivi("aggiustamento-target.py")
+
+    def prova(F=100000, anno=0, **modifiche):
+        g = {"nome": "Casa al mare", "priorita": "desiderabile", "orizzonte": 20, "gia": 100000, "target_oggi": None,
+             "permanente": False, "quota_azionaria": [0.5] * 21, **modifiche}
+        return m.avvisi({"finestra": 7, "atterraggio": 0.0, "obiettivi": [g]}, {"bilancio": {"F_portafoglio": F}}, anno)
+    assert prova() == []
+    # anno 0 e orizzonte sotto la finestra
+    (avviso,) = prova(orizzonte=6)
+    assert "Casa al mare" in avviso and "ANNO_PIANO" in avviso, avviso
+    for senza in (prova(orizzonte=6, anno=1), prova(orizzonte=7), prova(orizzonte=1, permanente=True)):
+        assert senza == [], senza
+    # somma dei già accantonato contro il portafoglio della lente
+    assert prova(gia=90000) == prova(gia=110000) == [], (prova(gia=90000), prova(gia=110000))
+    for gia in (89999, 110001):
+        (avviso,) = prova(gia=gia)
+        assert "fondo pensione" in avviso and "TFR" in avviso and "€100.000" in avviso, avviso
+        assert "€" + f"{gia:,}".replace(",", ".") in avviso, avviso
+    (avviso,) = prova(F=0)
+    assert "€0" in avviso, avviso
+    assert prova(F=0, gia=0) == []
+    # gli orizzonti originali: chi li accorcia e sposta anche l'anno del piano conta gli anni due volte
+    assert "orizzonti originali" in prova(orizzonte=6)[0], prova(orizzonte=6)
+    # priorità fuori dal vocabolario
+    for priorita in ("", "boh"):
+        (avviso,) = prova(priorita=priorita)
+        assert "Casa al mare" in avviso and "priorità" in avviso and "meno azioni" in avviso, avviso
+        assert prova(priorita=priorita, permanente=True) == []
+    for priorita in ("importante", "discrezionale", "Discrezionale", "essenziale"):
+        assert prova(priorita=priorita) == [], priorita
+    # sulla catena vera; permanenti e conclusi contano nella somma
+    d, out = _at("A")
+    assert len(d["avvisi"]) == 1 and "Auto" in d["avvisi"][0] and "ANNO_PIANO" in d["avvisi"][0], d["avvisi"]
+    assert "AVVISI" in out and "Fondo di emergenza" not in d["avvisi"][0], out
+    d, out = _at("A", "--set", "ANNO_PIANO=1")
+    assert d["avvisi"] == [] and "AVVISI" not in out, d["avvisi"]
+    assert _at("C", "--set", "ANNO_PIANO=15")[0]["avvisi"] == []
+    d, out = _at("F")
+    assert len(d["avvisi"]) == 2 and "ANNO_PIANO" in d["avvisi"][0], d["avvisi"]
+    assert "€5.000" in d["avvisi"][1] and "€90.000" in d["avvisi"][1], d["avvisi"]
+    piatto = " ".join(out.split())
+    assert all(a in piatto for a in d["avvisi"]), out
+    # anche a gate chiuso e a scarto zero
+    for caso in ("B58", "stabile"):
+        assert len(_at(caso)[0]["avvisi"]) == 1, caso
+
+
+@test("O4 aggiustamento: nuclei particolari, pensionati e scarti che si annullano")
+def t_o4_at_nuclei():
+    nessuno = "Nessun reddito da lavoro futuro"
+    d, out = _at_su(_leggi_glide_at("A"), _lente_at(_persona_at("privato_ciclico", 70, 0, eta_pensione=67, netto_annuo=0, tfr_annuo=0)))
+    assert d["scarto"]["euro"] == 0 and d["aggiustamento"] is None and d["sensibilita"] == [], d
+    assert nessuno in out and "SENSIBILITÀ" not in out and "-€0" not in out, out
+    # una persona già in pensione nel nucleo: conta l'altra
+    nucleo = dict(_cu_nucleo(), risparmio_annuo=13000)
+    nucleo["persone"][1].update(eta=70, eta_pensione=67, netto_annuo=0, tfr_annuo=0)
+    d, out = _at_su(_leggi_glide_at("D"), _lente_at(nucleo))
+    assert abs(d["scarto"]["euro"] - 105755.40) < 0.0101 and d["scarto"]["persone"][1]["scarto"] == 0, d["scarto"]
+    assert [r["persona"] for r in d["sensibilita"]] == [1, 1] and nessuno not in out, d["sensibilita"]
+    # la forma `persone` con una voce sola dà lo stesso risultato di `persona`
+    una = _cu_come_persone(dict(_cu_esempio(), risparmio_annuo=10000))
+    assert _at_su(_leggi_glide_at("C"), _lente_at(una))[0] == _at("C")[0]
+    # due scarti opposti che si annullano
+    with open(_ingressi_at("D")[1], encoding="utf-8") as f:
+        lente = json.load(f)
+    for p, s in zip(lente["persone"], (0.25, 0.05)):
+        p.update(HC=100000, s=s)
+    d, out = _at_su(_leggi_glide_at("D"), lente)
+    assert d["scarto"]["verso"] == "nessuno" and d["scarto"]["euro"] == 0 and d["aggiustamento"] is None, d
+    assert "restano le tue" in out and "SENSIBILITÀ" in out and nessuno not in out, out
+    # la quota della persona 2 scende da 0,05 a zero, non sotto
+    assert [r["scarto"] for r in d["sensibilita"]] == [10000, -10000, 10000, -5000], d["sensibilita"]
+    assert "-€0" not in out and "−€0" not in out, out
+
+
+@test("O4 aggiustamento: il report dice come usarlo, che cosa costa e i limiti")
+def t_o4_at_report():
+    d, out = _at("A")
+    posti = [out.index(x) for x in (d["disclaimer"], d["validita"], "%", "SCARTO DAL LAVORO NEUTRO", "VERSO\n", "AVVISI", "OBIETTIVI",
+                                    "Portafoglio ", "PUNTI E LIMITI", "SENSIBILITÀ", "COME USARLO")] + [out.rindex(d["disclaimer"])]
+    posti[2], posti[3] = posti[3], posti[2]      # la prima quota è nella sezione dello scarto
+    assert posti == sorted(posti) and len(set(posti)) == len(posti), posti
+    uso = " ".join(out.split("COME USARLO")[1].split())
+    for atteso in ("differenza in punti", "se si decide", "resti 100%", "Mai nelle quote dei profili del pianificatore", "OPZIONE",
+                   "Monte Carlo", "versamento", "probabilità", "evento fiscale", "prossima revisione", "rigenerando insieme i due JSON",
+                   "gli orizzonti del pianificatore restano quelli originali", "conterebbero due volte"):
+        assert atteso in uso, (atteso, uso)
+    # verso più azioni: il Monte Carlo prima, e il caso brutto
+    uso = " ".join(_at("B58", "--set", "AGGIUSTA_IN_AUMENTO=True")[1].split("COME USARLO")[1].split())
+    assert "guarda prima il Monte Carlo" in uso and "caso brutto" in uso, uso
+    # senza aggiustamento non c'è niente da ricopiare
+    for caso in ("B58", "stabile"):
+        uso = " ".join(_at(caso)[1].split("COME USARLO")[1].split())
+        assert "Nessuna differenza da applicare" in uso and "prossima revisione" in uso and "OPZIONE" not in uso, (caso, uso)
+    # un piano già in corso: la differenza sul target del calendario, non il valore «dopo»
+    out = _at("C", "--set", "ANNO_PIANO=15")[1]
+    (riga,) = [r for r in out.splitlines() if "Target del calendario" in r]
+    assert all(x in riga for x in ("42,9%", "17,0 punti", "25,9%")) and "22,5%" not in riga, riga
+    # 22,5% è nella riga del portafoglio e nella frase che dice di non ricopiarlo, e in nessun altro posto
+    assert [r.split()[0] for r in out.split("COME USARLO")[0].splitlines() if "22,5%" in r] == ["Portafoglio"], out
+    # quale differenza si ricopia: quella della riga «Portafoglio», non i punti di un obiettivo né una percentuale
+    in_corso = ("Dopo l'anno 0 le percentuali della riga «Portafoglio» (39,5% e 22,5%) sono pesate sul già accantonato: nessuna "
+                "delle due è il target del calendario, che è 42,9%.")
+    for caso, parametri, punti, frase in (("C", (), "-17,3", None), ("B58", ("--set", "AGGIUSTA_IN_AUMENTO=True"), "+7,3", None),
+                                          ("E", ("--set", "ANNO_PIANO=15"), "-17,0", in_corso)):
+        uso = " ".join(_at(caso, *parametri)[1].split("COME USARLO")[1].split())
+        for atteso in (f"Per tutto il portafoglio sono i punti della riga «Portafoglio» ({punti}), applicati al target del calendario",
+                       "i punti di un obiettivo valgono solo per il capitale di quell'obiettivo",
+                       "Le percentuali «con l'aggiustamento» non si ricopiano"):
+            assert atteso in uso, (caso, atteso, uso)
+        assert (frase in uso) if frase else "Dopo l'anno 0" not in uso, (caso, uso)
+    # il target del calendario con la differenza resta tra 0% e 100%
+    for caso, parametri, calendario, atteso in (("C", (), 0.05, "diventa 0,0%"),
+                                                ("B58", ("--set", "AGGIUSTA_IN_AUMENTO=True"), 0.99, "diventa 100,0%")):
+        glide = _leggi_glide_at(caso)
+        glide["portafoglio"][0] = calendario
+        assert atteso in _at_su(glide, caso, *parametri)[1], (caso, atteso)
+    # il tetto che decide
+    out = _at("C")[1]
+    assert "a decidere i punti è il tetto" in out and "€90.155" in out, out
+    tabella = out.split("SENSIBILITÀ")[1].split("COME USARLO")[0]
+    assert all(x in tabella for x in ("45,2", "135,6", "226,0")), tabella
+
+
+@test("O4 aggiustamento: con il già accantonato lontano dal portafoglio, il report dice per quale capitale valgono i punti")
+def t_o4_at_pianificatore_indietro():
+    piu = "su un portafoglio più grande spostano più euro di quelli indicati, e possono superare lo scarto"
+    meno = "su un portafoglio più piccolo spostano meno euro di quelli indicati"
+    rimedio = "Se il pianificatore non è aggiornato, prima si corregge il già accantonato e si rilancia"
+    xlsx = _pianificatore_modificato(lambda wb: wb["Obiettivi"].__setitem__("F6", 6000))
+    try:
+        rc, out = run_script(asset("it-pianificazione-obiettivi", "glidepath-obiettivi.py"), xlsx, "--json", "g.json",
+                             cwd=os.path.dirname(xlsx))
+        assert rc == 0, out[-400:]
+        with open(os.path.join(os.path.dirname(xlsx), "g.json"), encoding="utf-8") as f:
+            glide = json.load(f)
+    finally:
+        shutil.rmtree(os.path.dirname(xlsx), ignore_errors=True)
+    dati = _cu_esempio()
+    dati["persona"]["eta"] = 66
+    d, out = _at_su(glide, _lente_at(dati))
+    # lo scarto è di 5.017 euro: 20 punti sui 90.000 del portafoglio vero ne sposterebbero 18.000
+    assert round(d["scarto"]["euro"]) == 5017 and d["aggiustamento"]["euro_mossi"] == 1200, d
+    assert "Portafoglio 40,0% 20,0% -20,0 €1.200" in [" ".join(r.split()) for r in out.splitlines()], out
+
+    def controlla(d, out, scritto, vero, effetto=piu):
+        avviso = f"I punti valgono per il capitale scritto nel pianificatore: {effetto}. {rimedio}, da glidepath-obiettivi.py."
+        nell_uso = (f"Qui però i punti valgono per i {scritto} scritti nel pianificatore, non per i {vero} del portafoglio: {effetto}. "
+                    f"{rimedio}.")
+        uso = " ".join(out.split("COME USARLO")[1].split())
+        assert d["avvisi"][-1].endswith(avviso) and avviso in " ".join(out.split("COME USARLO")[0].split()), d["avvisi"]
+        assert nell_uso in uso.split(" 2. ")[0], uso
+    controlla(d, out, "€6.000", "€90.000")
+    # anche verso più azioni, dove a salire è il rischio
+    interruttore = ("--set", "AGGIUSTA_IN_AUMENTO=True")
+    with open(_ingressi_at("B58")[1], encoding="utf-8") as f:
+        lente = json.load(f)
+    lente["bilancio"]["F_portafoglio"] = 900000
+    controlla(*_at_su(_leggi_glide_at("B58"), lente, *interruttore), "€275.000", "€900.000")
+    # un pianificatore che contiene più soldi del portafoglio
+    lente["bilancio"]["F_portafoglio"] = 200000
+    controlla(*_at_su(_leggi_glide_at("B58"), lente, *interruttore), "€275.000", "€200.000", meno)
+    # con le due somme vicine non c'è nessuna delle due frasi
+    for caso, parametri in (("A", ()), ("C", ()), ("B58", interruttore)):
+        out = " ".join(_at(caso, *parametri)[1].split())
+        assert "capitale scritto nel pianificatore" not in out and "Qui però i punti" not in out, (caso, out)
+    ref = _testo_obiettivi("references/aggiustamento-target.md")
+    for sezione in ("Sensibilità e avvisi", "Che cosa fare del risultato"):
+        testo = ref.split(f"\n## {sezione}\n")[1].split("\n## ")[0]
+        assert "più euro di quelli indicati" in testo and "possono superare lo scarto" in testo, sezione
+
+
+@test("O4 aggiustamento: dopo l'anno 0 il report dice se una delle due quote è già il target del calendario")
+def t_o4_at_quote_e_calendario():
+    glide = _glide_at([("Integrazione della pensione", 300000, 12, "Crescita", 200000, "desiderabile", "terminante")])
+    inizio = "Dopo l'anno 0 le percentuali della riga «Portafoglio» (37,1% e 17,1%) sono pesate sul già accantonato: "
+    for calendario, seguito in (
+            (glide["portafoglio"][8], "la prima coincide con il target del calendario, la seconda non si ricopia lo stesso."),
+            (0.3706, "la prima coincide con il target del calendario, la seconda non si ricopia lo stesso."),      # uguali come stampate
+            (0.4, "nessuna delle due è il target del calendario, che è 40,0%."),
+            (0.1714, "la prima non è il target del calendario, che è 17,1%; la seconda ha la stessa cifra, ma è già aggiustata e non "
+                     "si ricopia.")):
+        glide["portafoglio"][8] = calendario
+        uso = " ".join(_at_su(glide, "A", "--set", "ANNO_PIANO=8")[1].split("COME USARLO")[1].split())
+        assert inizio + seguito in uso, (calendario, uso)
+        assert ("nessuna delle due" in uso) is (calendario == 0.4), (calendario, uso)
+
+
+@test("O4 aggiustamento: le righe stampate, per intero e nell'ordine")
+def t_o4_at_righe():
+    interruttore = ("--set", "AGGIUSTA_IN_AUMENTO=True")
+    permanente = "Fondo di emergenza 0,0% escluso, permanente: è una riserva, senza una scadenza"
+    priorita = "escluso, verso più azioni contano solo gli obiettivi desiderabili"
+    intestazione = "target del piano con l'aggiustamento punti da applicare euro mossi"
+    arrotondati = "Percentuali e punti sono arrotondati: una sottrazione a mano può differire di 0,1."
+    colonne = ("Le due colonne dei punti sono l'aggiustamento per obiettivo ammesso, non la quota del lavoro.",
+               "scarto verso punti prima del tetto punti dopo il tetto")
+    attese = {
+        ("A", ()): [
+            "persona 1, privato_ciclico: capitale umano €270.163, quota azionaria 30,0%, scarto €40.524",
+            "Totale: €40.524 (più azionario del neutro, verso meno azioni nel portafoglio)",
+            intestazione, permanente,
+            "Auto 10,0% 0,0% -10,0 €1.000",
+            "Integrazione della pensione 65,0% 49,4% -15,6 €31.173",
+            "Aiuto ai figli 40,0% 24,4% -15,6 €7.793",
+            "Portafoglio 54,9% 40,4% -14,5 €39.966",
+            "Target del calendario per l'anno 0: 54,9%; con la differenza di -14,5 punti diventa 40,4%.", arrotondati,
+            "€40.524 di scarto su €260.000 ammessi: 15,6 punti per obiettivo ammesso; dopo il tetto di 20,0: 15,6.",
+            "Scarto che resta scoperto: €559.", *colonne,
+            "caso base €40.524 meno azioni 15,6 15,6",
+            "persona 1, +10 punti €67.541 meno azioni 26,0 20,0",
+            "persona 1, -10 punti €13.508 meno azioni 5,2 5,2"],
+        ("B58", interruttore): [
+            "persona 1, pubblico: capitale umano €299.206, quota azionaria 5,0%, scarto -€29.921",
+            "Totale: -€29.921 (più obbligazionario del neutro, verso più azioni nel portafoglio)",
+            intestazione, permanente, f"Auto 10,0% {priorita}",
+            "Integrazione della pensione 65,0% 75,0% +10,0 €20.000", f"Aiuto ai figli 40,0% {priorita}",
+            "Portafoglio 54,9% 62,2% +7,3 €20.000",
+            "€29.921 di scarto su €200.000 ammessi: 15,0 punti per obiettivo ammesso; dopo il tetto di 10,0: 10,0.",
+            "Scarto che resta scoperto: €9.921.", *colonne,
+            "caso base -€29.921 più azioni 15,0 10,0",
+            "persona 1, +10 punti €0 nessuno 0,0 0,0",
+            "persona 1, -10 punti -€44.881 più azioni 22,4 10,0"],
+        ("C", ()): [
+            "Anticipo casa 40,0% 20,0% -20,0 €2.000", "Lungo termine / libertà 65,0% 45,0% -20,0 €13.600",
+            "Portafoglio 53,6% 36,2% -17,3 €15.600",
+            "€105.755 di scarto su €78.000 ammessi: 135,6 punti per obiettivo ammesso; dopo il tetto di 20,0: 20,0.",
+            "Scarto che resta scoperto: €90.155."],
+        ("D", interruttore): [
+            "persona 1, privato_ciclico: capitale umano €705.036, quota azionaria 30,0%, scarto €105.755",
+            "persona 2, pubblico: capitale umano €656.001, quota azionaria 5,0%, scarto -€65.600",
+            "Totale: €40.155 (più azionario del neutro, verso meno azioni nel portafoglio)",
+            "caso base €40.155 meno azioni 51,5 20,0",
+            "persona 1, +10 punti €110.659 meno azioni 141,9 20,0",
+            "persona 1, -10 punti -€30.348 più azioni 44,6 10,0",
+            "persona 2, +10 punti €105.755 meno azioni 135,6 20,0",
+            "persona 2, -10 punti €7.355 meno azioni 9,4 9,4"],
+        ("E", ("--set", "ANNO_PIANO=15")): [
+            "Anticipo casa concluso escluso, già concluso prima dell'anno del piano",
+            "Lungo termine / libertà 46,4% 26,4% -20,0 €13.600", "Portafoglio 39,5% 22,5% -17,0 €13.600",
+            "Target del calendario per l'anno 15: 42,9%; con la differenza di -17,0 punti diventa 25,9%."]}
+    for (caso, parametri), righe in attese.items():
+        stampate = [" ".join(r.split()) for r in _at(caso, *parametri)[1].splitlines()]
+        posti = [stampate.index(r) if stampate.count(r) == 1 else None for r in righe]
+        assert None not in posti, (caso, [r for r, posto in zip(righe, posti) if posto is None], stampate)
+        assert posti == sorted(posti), (caso, posti)
+    # la nota sulla quota che si ferma a un bordo esce solo quando succede, per la persona giusta
+    assert "si ferma a" not in _at("A")[1] and "si ferma a" not in _at("C")[1]
+    (nota,) = [r for r in _at("D")[1].splitlines() if "si ferma a" in r]
+    assert nota.strip().startswith("Persona 2, -10 punti: la quota azionaria del lavoro è 5,0% e si ferma a 0%"), nota
+    with open(_ingressi_at("A")[1], encoding="utf-8") as f:
+        lente = json.load(f)
+    lente["persone"][0]["s"] = 0.97
+    piatto = " ".join(_at_su(_leggi_glide_at("A"), lente)[1].split())
+    assert "Persona 1, +10 punti: la quota azionaria del lavoro è 97,0% e si ferma a 100%, quindi si sposta solo di 3,0 punti." in piatto, piatto
+
+
+def _chiavi_di(x):
+    """Tutte le chiavi di un JSON, a ogni livello."""
+    if isinstance(x, dict):
+        return set(x).union(*map(_chiavi_di, x.values()))
+    return set().union(*map(_chiavi_di, x)) if isinstance(x, list) else set()
+
+
+@test("O4 aggiustamento: il JSON non passa per un calendario, e gli ingressi non si toccano")
+def t_o4_at_separazione():
+    for caso in ("A", "C"):
+        vietate = {"portafoglio", "anni", "posizioni", "target", "quota_azionaria"} & _chiavi_di(_at(caso)[0])
+        assert not vietate, (caso, vietate)
+    glide, cu = _ingressi_at("A")
+    xlsx = _excel_test(PIANO_AT)
+    tmp = os.path.dirname(xlsx)
+    try:
+        percorsi = [xlsx, shutil.copy(glide, tmp), shutil.copy(cu, tmp)]
+
+        def impronte():
+            contenuti = []
+            for p in percorsi:
+                with open(p, "rb") as f:
+                    contenuti.append(f.read())
+            return contenuti
+        prima, presenti = impronte(), sorted(os.listdir(tmp))
+        args = ("--from", percorsi[1], "--from", percorsi[2])
+        rc, so, se = run_script_split(AT, *args, "--json", "-", cwd=tmp)
+        assert rc == 0 and sorted(os.listdir(tmp)) == presenti, (rc, se[-300:], os.listdir(tmp))
+        rc, _, se = run_script_split(AT, *args, "--json", "esito.json", cwd=tmp)
+        assert rc == 0 and impronte() == prima, (rc, se[-300:])
+        esito = os.path.join(tmp, "esito.json")
+        with open(esito, encoding="utf-8") as f:
+            assert json.load(f) == json.loads(so)
+        rc, _, se = _cu("--from", esito, cwd=tmp)
+        assert rc == 1 and se.startswith("ERRORE:") and "Traceback" not in se, (rc, se[-400:])
+        rc, out = run_script(asset("it-revisione", "genera-cruscotto.py"), "--from", esito, cwd=tmp)
+        assert rc == 1 and "ERRORE" in out and "Traceback" not in out, (rc, out[-400:])
+        assert not os.path.exists(os.path.join(tmp, "cruscotto.html"))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test("igiene O4 aggiustamento: nessuna formula da raccomandazione, disclaimer a terminale e nel JSON")
+def t_o4_at_igiene():
+    with open(AT, encoding="utf-8") as f:
+        testi = {"sorgente": f.read()}
+    for caso, parametri in (("A", ()), ("B58", ()), ("B58", ("--set", "AGGIUSTA_IN_AUMENTO=True")), ("C", ())):
+        d, out = _at(caso, *parametri)
+        assert "non è consulenza" in out and "non è consulenza" in d["disclaimer"], (caso, d["disclaimer"])
+        testi[caso, parametri, "stdout"], testi[caso, parametri, "JSON"] = out, json.dumps(d, ensure_ascii=False)
+    for dove, testo in testi.items():
+        testo = " ".join(testo.lower().split())
+        trovate = [x for x in ("ti consigli", "ti conviene", "conviene", "compra", "vendi ", "raccomandiamo") if x in testo]
+        assert not trovate and not re.search(r"\bdevi\b", testo), (dove, trovate)
+
+
+@test("O4 aggiustamento: gli esempi della reference sono quelli dello script")
+def t_o4_at_reference():
+    ref = _testo_obiettivi("references/aggiustamento-target.md")
+    m = _modulo_obiettivi("aggiustamento-target.py")
+    euro, punti, decimale = m.euro, m._punti, lambda q: m.numero(q * 100, 1)
+    quota = lambda q: m.pct(q, 1)
+
+    def pretende(sezione, *attesi):
+        testo = ref.split(f"\n### {sezione}. ")[1].split("\n#")[0]
+        for atteso in attesi:
+            assert atteso in testo, f"esempio {sezione}: manca «{atteso}»"
+
+    def tabella(a):
+        righe = [f"| {v['nome']} | {quota(v['quota_originale'])} | " + (f"{quota(v['quota_aggiustata'])} | {punti(v['differenza'])} | "
+                 f"{euro(v['euro'])} |" if v["ammesso"] else f"escluso, {v['motivo_esclusione']} | | |") for v in a["voci"]]
+        q = a["quota_complessiva"]
+        return [*righe, f"| **Portafoglio** | {quota(q['originale'])} | {quota(q['aggiustata'])} | {punti(q['differenza'])} | "
+                        f"{euro(a['euro_mossi'])} |"]
+
+    def sensibilita(d):
+        a = d["aggiustamento"]
+        righe = [("caso base", d["scarto"]["euro"], a["punti_prima_del_tetto"], a["punti"])] + [
+            (r["variante"], r["scarto"], r["punti_prima_del_tetto"], r["punti"]) for r in d["sensibilita"]]
+        return [f"| {nome} | {euro(scarto)} | {decimale(prima)} | {decimale(dopo)} |" for nome, scarto, prima, dopo in righe]
+
+    def conto(d):
+        a = d["aggiustamento"]
+        return [euro(d["scarto"]["persone"][0]["HC"]), euro(d["scarto"]["euro"]), euro(a["capitale_ammesso"]),
+                f"**{decimale(a['punti_prima_del_tetto'])}**", euro(a["euro_scoperti"])]
+
+    for caso in ("A", "C"):
+        d, _ = _at(caso)
+        pretende(caso, *tabella(d["aggiustamento"]), *sensibilita(d), *conto(d))
+    interruttore = ("--set", "AGGIUSTA_IN_AUMENTO=True")
+    chiuso, _ = _at("B58")
+    assert chiuso["aggiustamento"] is None
+    d, _ = _at("B58", *interruttore)
+    pretende("B", *tabella(d["aggiustamento"]), *sensibilita(d), *conto(d))
+    for caso, eta in (("B58", 58), ("B62", 62)):
+        d, _ = _at(caso, *interruttore)
+        a = d["aggiustamento"]
+        (v,) = [v for v in a["voci"] if v["ammesso"]]
+        pretende("B", f"| {eta} | {euro(d['scarto']['persone'][0]['HC'])} | {euro(d['scarto']['euro'])} | "
+                 f"{decimale(a['punti_prima_del_tetto'])} | {decimale(a['punti'])} | {quota(v['quota_aggiustata'])} | "
+                 f"{quota(a['quota_complessiva']['aggiustata'])} | {euro(a['euro_scoperti'])} |")
+    # le cifre nel testo degli esempi, non solo nelle tabelle
+    punti_interi = lambda q: m.numero(q * 100)
+    for caso, parametri in (("A", ()), ("B58", interruttore), ("C", ())):
+        d, _ = _at(caso, *parametri)
+        a, p, scarto = d["aggiustamento"], d["scarto"]["persone"][0], euro(d["scarto"]["euro"])
+        prima, tetto, capitale = decimale(a["punti_prima_del_tetto"]), punti_interi(a["tetto"]), euro(a["capitale_ammesso"])
+        formula = (f"capitale umano {euro(p['HC'])}, quota azionaria {punti_interi(p['s'])}%. Scarto: ({m.numero(p['s'], 2)} − "
+                   f"{m.numero(d['neutro']['quota'], 2)}) × {m.numero(p['HC'])} = {scarto}.")
+        pretende(caso[0], *{
+            "A": (formula, f"Gli ammessi hanno {capitale}, quindi i punti sono **{prima}**, sotto il tetto di {tetto}."),
+            "B58": (formula, f"con {capitale}: i punti sarebbero **{prima}** e il tetto li ferma a {tetto}."),
+            "C": (f"Capitale umano {euro(p['HC'])}, scarto {scarto}: più dell'intero portafoglio, che è di "
+                  f"{euro(sum(v['capitale'] for v in a['voci']))}. Gli ammessi hanno {capitale}. I punti sarebbero **{prima}**, "
+                  f"il tetto li ferma a {tetto}.",)}[caso], f"Restano scoperti {euro(a['euro_scoperti'])}")
+
+    # chi è ammesso e con quale tetto: le tabelle della reference contro lo script
+    g = {"nome": "X", "orizzonte": 20, "gia": 1000, "target_oggi": None, "permanente": False, "quota_azionaria": [0.5]}
+    ammesse = lambda verso: [p for p in ("essenziale", "importante", "desiderabile", "discrezionale")
+                             if m.motivo_esclusione({**g, "priorita": p}, 0, verso, 7, 0) is None]
+    assert ammesse("meno_azioni") == ["importante", "desiderabile", "discrezionale"]
+    quali = ref.split("\n## Quali obiettivi\n")[1].split("\n## ")[0]
+    for riga in ("| Tipo | terminante | terminante |",
+                 "| Priorità | non essenziale | solo {} (o {}) |".format(*ammesse("piu_azioni")),
+                 f"| Orizzonte che resta | qualunque, non ancora scaduto | almeno {m._ORIZZONTE_MINIMO} anni, e oltre la finestra di de-risking |",
+                 "| Quota di quest'anno | sopra l'atterraggio | sopra l'atterraggio e sotto il 100% |",
+                 "| Già accantonato | maggiore di zero | maggiore di zero e sotto il target di oggi;",
+                 "Quando c'è uno scarto e il gate è aperto, ogni obiettivo escluso compare nel report con il motivo."):
+        assert riga in quali, f"quali obiettivi: manca «{riga}»"
+    riduzione, aumento = punti_interi(m.TETTO_RIDUZIONE), punti_interi(m._TETTO_AUMENTO)
+    riga = f"| Tetto | {riduzione} punti, modificabile con `TETTO_RIDUZIONE` | {aumento} punti, fisso |"
+    assert riga in ref.split("\n## I due versi: gate e tetti\n")[1].split("\n## ")[0], f"gate e tetti: manca «{riga}»"
+    tetti = f"({riduzione} verso meno azioni, {aumento} verso più)"
+    assert tetti in _testo_obiettivi("SKILL.md"), f"SKILL.md: manca «{tetti}»"
+
+    # il piano già in corso: la differenza sul target del calendario, non la quota «dopo»
+    q = _at("C", "--set", "ANNO_PIANO=15")[0]["aggiustamento"]["quota_complessiva"]
+    uso = ref.split("\n## L'anno del piano e la quota del portafoglio\n")[1].split("\n## ")[0]
+    for atteso in (quota(q["originale"]), quota(q["aggiustata"]), punti(q["differenza"]), quota(q["calendario"]),
+                   quota(q["calendario"] + q["differenza"])):
+        assert atteso in uso, f"anno 15: manca «{atteso}»"
+
+    fare = ref.split("\n## Che cosa fare del risultato\n")[1].split("\n## ")[0]
+    assert "riga «Portafoglio»" in fare and "non si ricopiano" in fare and "+7,3" in fare and "+10,0" in fare, fare
+
+    # il tetto per età, dalla proiezione dell'esempio del plugin
+    proiezione = {r["eta"]: r for r in _lente_at(_cu_esempio())["proiezione"]}
+    per_eta = ref.split("\n## Il tetto per età\n")[1].split("\n## ")[0]
+    for eta, attesi in ((35, "117,5"), (45, "42,4"), (50, "27,1"), (53, "20,3"), (55, "16,5"), (60, "8,6")):
+        r = proiezione[eta]
+        scarto = r["HC"] * (0.30 - m.quota_neutro())
+        rapporto = decimale(scarto / r["portafoglio"])
+        assert rapporto == attesi, (eta, rapporto)
+        riga = f"| {eta} | {euro(r['HC'])} | {euro(scarto)} | {euro(r['portafoglio'])} | {rapporto} |"
+        assert riga in per_eta, f"tetto per età: manca «{riga}»"
+
+    # quanto costa scendere dal 65% al 45%: il versamento dell'obiettivo d'esempio
+    pmt = _modulo_obiettivi("motore_bootstrap.py").pmt_glide
+    prima, dopo = (pmt(100000 * 1.02 ** 20, 0, rendimento, 0.015, 20, 7) for rendimento in (0.055, 0.043))
+    assert (euro(prima), euro(dopo), m.numero((dopo / prima - 1) * 100)) == ("€384", "€425", "11"), (prima, dopo)
+    assert all(x in ref for x in ("€384", "€425", "+11%", "5,5%", "4,3%"))
+
+    # i parametri, e di chi sono
+    for riga in (f"| `TETTO_RIDUZIONE` | {m.numero(m.TETTO_RIDUZIONE * 100)} punti |", f"| `_TETTO_AUMENTO` | {m.numero(m._TETTO_AUMENTO * 100)} punti |",
+                 f"| `_ORIZZONTE_MINIMO` | {m._ORIZZONTE_MINIMO} anni |", f"| `_PROFILO_NEUTRO` | `{m._PROFILO_NEUTRO}`, {m.pct(m.quota_neutro(), 0)} |"):
+        assert riga in ref, f"parametri: manca «{riga}»"
+    assert "Il lavoro neutro, i due tetti e le regole di ammissione sono scelte del progetto" in ref
+    assert "verificato:" not in ref.lower(), "la reference non contiene norme: niente marcatore"
+
+
+@test("O4 aggiustamento: skill, comando e revisione dicono quando si usa e quando no")
+def t_o4_at_testi():
+    def leggi(*rel):
+        with open(os.path.join(ROOT, *rel), encoding="utf-8") as f:
+            return f.read()
+    skill, ref = _testo_obiettivi("SKILL.md"), _testo_obiettivi("references/aggiustamento-target.md")
+    passo = skill.split("\n### Step 8 ")[1].split("\n### Step 9 ")[0]
+    lente, opzione, look = (passo.index(x) for x in ("**lente, non un target**", "**Opzione: l'aggiustamento dei target.**",
+                                                     "**Look-through del portafoglio.**"))
+    assert lente < opzione < look, "l'opzione sta dopo «lente, non un target» e prima del look-through"
+    paragrafo = passo[opzione:look]
+    for atteso in ('glidepath-obiettivi.py" pianificatore-obiettivi.xlsx --json glide.json', "--json cu.json",
+                   'aggiustamento-target.py" --from glide.json --from cu.json', "references/aggiustamento-target.md",
+                   "verso più azioni solo con l'interruttore", "è il default di `TETTO_RIDUZIONE`", "orizzonti originali",
+                   # le regole di condotta per intero: sono la sola garanzia che l'opzione parta da una richiesta
+                   "**Condotta**: l'opzione si lancia solo se l'utente la chiede;", "puoi dire che esiste, senza proporla.",
+                   " Non mettere `AGGIUSTA_IN_AUMENTO=True` di tua iniziativa, nemmeno quando il report spiega come",
+                   "riporta sempre target originale, tetto, scoperto e sensibilità con i punti prima del tetto;",
+                   " Non scriverla nei file dell'utente (pianificatore, IPS, target del ribilanciamento)"):
+        assert atteso in paragrafo, f"SKILL.md, Step 8: manca «{atteso}»"
+    assert "aggiustamento-target" in skill.split("\n## Anti-pattern")[1].split("\n## ")[0], "manca l'anti-pattern"
+    assert "`references/aggiustamento-target.md`" in skill.split("\n## Riferimenti")[1]
+    assert "### Step 10" not in skill and len(skill.splitlines()) <= 499, len(skill.splitlines())
+
+    comando = leggi("commands", "aggiustamento-target.md")
+    assert "Step 8" in comando and "non è consulenza" in comando, comando
+    assert "il verso «più azioni» si apre solo se l'utente lo chiede" in comando, comando
+    for dove, testo in (("reference", ref), ("paragrafo della skill", paragrafo), ("comando", comando)):
+        trovate = re.findall(r"\b(?:devi|ti conviene|ti consigli\w*|compra|vendi|raccomandiamo)\b", testo.lower())
+        assert not trovate, (dove, trovate)
+
+    # la reference dice com'è fatto l'opzione: gate, costanti di --set, sensibilità
+    for atteso in ("`ANNO_PIANO`", "`TETTO_RIDUZIONE`", "`AGGIUSTA_IN_AUMENTO`", "non è consulenza", "`capitale-umano.md`"):
+        assert atteso in ref, f"reference: manca «{atteso}»"
+
+    cu = _testo_obiettivi("references/capitale-umano.md")
+    apertura, diagnosi = cu.split("\n## Indice")[0], cu.split("\n2. **Esposizione azionaria.**")[1].split("\n3. ")[0]
+    assert "**lente**, non un target" in apertura and "non un target" in diagnosi
+    assert all("`aggiustamento-target.md`" in x for x in (apertura, diagnosi)), "capitale-umano.md non rimanda all'opzione"
+    collegamento = _testo_obiettivi("references/glide-path.md").split("\n## Il collegamento con it-rebalance")[1].split("\n## ")[0]
+    assert "aggiustamento-target.md" in collegamento and "calendario originale" in collegamento, collegamento
+    assert "lo script non lo modifica mai" in collegamento and "applica a mano la differenza in punti" in collegamento, collegamento
+
+    revisione = leggi("skills", "it-revisione", "SKILL.md")
+    contratto = next(r for r in revisione.splitlines() if r.startswith("| Capitale umano |"))
+    assert "/aggiustamento-target" in revisione and "JSON dell'anno" in revisione
+    assert "a chi non lo usa non si propone" in revisione
+    assert "non un target" in contratto and "aggiustamento" not in contratto, "il contratto di input non cambia"
+    sezione = leggi("skills", "it-revisione", "assets", "template-revisione.md").split("\n### Capitale umano")[1].split("\n### ")[0]
+    assert "non un target" in sezione and "Aggiustamento dei target" in sezione and "JSON dell'anno" in sezione, sezione
+    # dopo il tetto la sensibilità sembra stabile anche quando non lo è
+    assert "punti prima del tetto da [—] a [—]" in sezione, sezione
+
+    d1 = next(r for r in leggi("docs", "sviluppo", "specs", "2026-10-25-capitale-umano-design.md").splitlines() if r.startswith("| D1 |"))
+    assert "Lente diagnostica (A)" in d1 and "precisata il 1/1/2027" in d1 \
+        and "2027-01-01-ondata-4-aggiustamento-target-design.md" in d1, d1
+    flusso = next(r for r in leggi("README.md").splitlines() if r.startswith("Il flusso end-to-end"))
+    assert "come lente e non come target" in flusso and "aggiustamento" in flusso, flusso
 
 
 @test("allocatore-capitale: invariante — la somma allocata è il capitale dato")
@@ -7041,7 +8320,7 @@ def t_o3_seguiti_json_trattino():
             rc, so, se = run_script_split(script, *argomenti, "--json", "-", cwd=tmp)
             assert rc == 1 and se.startswith("ERRORE: --json -") and "nome di un file" in se and not so, (nome, rc, so[:200], se[-300:])
             assert os.listdir(tmp) == [], (nome, os.listdir(tmp))
-        assert supportano == {"capitale-umano.py", "fabbisogno-protezione.py", "importa-composizione-etf.py",
+        assert supportano == {"aggiustamento-target.py", "capitale-umano.py", "fabbisogno-protezione.py", "importa-composizione-etf.py",
                               "importa-rendimenti.py", "look-through-portafoglio.py"}, supportano
         assert rifiutano == {"allocatore-capitale.py", "glidepath-obiettivi.py", "importa-previdenza.py", "montecarlo-obiettivi.py",
                              "montecarlo-pensione.py", "netto-pensione.py", "ponte-pensione.py", "proiezione-inps.py",
@@ -8713,7 +9992,7 @@ def t_ce_documentazione():
     step8 = skill.split("Step 8")[1]
     assert "${CLAUDE_SKILL_DIR}/assets/importa-composizione-etf.py" in step8 and "--strumento" in step8
     assert step8.index("importa-composizione-etf.py") < step8.index("capitale-umano.py\" --dati"), step8[:600]
-    assert "references/composizione-etf.md" in skill and 'version: "0.29"' in skill
+    assert "references/composizione-etf.md" in skill and 'version: "0.30"' in skill
     ref = open(os.path.join(ob, "references", "composizione-etf.md"), encoding="utf-8").read()
     for parola in ("iShares", "Xtrackers", "Vanguard", "Amundi", "SPDR", "ICB", "da confermare", "non si ridistribuisc",
                    "${CLAUDE_SKILL_DIR}/assets/importa-composizione-etf.py"):
@@ -8726,7 +10005,7 @@ def t_ce_documentazione():
     t16 = open(os.path.join(ROOT, "ROADMAP.md"), encoding="utf-8").read().split("**T16")[1]
     assert "composizione-etf" in t16 and "Look-through" in t16 and "tedesc" in t16, t16[:400]
     readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
-    assert "Tutti i 19 script" in readme and "importa-composizione-etf.py" in readme
+    assert "Tutti i 21 script" in readme and "importa-composizione-etf.py" in readme
     assert "importatore della composizione" in open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8").read().lower()
 
 
@@ -11837,13 +13116,13 @@ def t_lt_documentazione():
     skill = open(os.path.join(ob, "SKILL.md"), encoding="utf-8").read()
     step8 = skill.split("Step 8")[1]
     assert "${CLAUDE_SKILL_DIR}/assets/look-through-portafoglio.py" in step8 and "--posizioni" in step8 and "--isin" in step8
-    assert 'version: "0.29"' in skill and "look-through-portafoglio.py" in skill.split("## Riferimenti")[1]
+    assert 'version: "0.30"' in skill and "look-through-portafoglio.py" in skill.split("## Riferimenti")[1]
     ref = open(os.path.join(ob, "references", "composizione-etf.md"), encoding="utf-8").read()
     for parola in ("look-through", "titolo", "ISIN", "a mano", "copertura", "minimo"):
         assert parola in ref, parola
     assert "isin" in open(os.path.join(ob, "references", "capitale-umano.md"), encoding="utf-8").read()
     rev = open(os.path.join(SKILLS, "it-revisione", "SKILL.md"), encoding="utf-8").read()
-    assert 'version: "0.14"' in rev
+    assert 'version: "0.15"' in rev
     contratto = rev.split("### Contratto di input")[1].split("\n## ")[0]
     assert "look-through-portafoglio.py" in contratto and "senza_composizione" in contratto
     for parola in ("regioni", "M49", "Taiwan", "strumento;dimensione;voce;peso;isin", "valuta", "--copertura", "Cambio", "ISO 4217"):
@@ -11855,7 +13134,7 @@ def t_lt_documentazione():
     assert "look-through" in rev.split("### 3. Avanzamento")[1].split("### 4.")[0].lower()
     assert "look-through" in rev.split("### 6. Cruscotto grafico")[1].split("\n## ")[0].lower()
     readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
-    assert "Tutti i 19 script" in readme and "look-through-portafoglio.py" in readme
+    assert "Tutti i 21 script" in readme and "look-through-portafoglio.py" in readme
     assert "look-through" in readme.split("### Dove vanno i tuoi dati")[1].split("\n### ")[0].lower()
     assert "look-through" in open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8").read().split("## v0.11.0")[0].lower()
     t16 = open(os.path.join(ROOT, "ROADMAP.md"), encoding="utf-8").read().split("**T16")[1]

@@ -107,6 +107,17 @@ Ogni skill ha anche una versione propria (`metadata.version` nel frontmatter di 
 
   **Output cambiati**: nessun numero. Nel report la sezione «VOLATILITÀ DEL REDDITO» ha una riga in più e una nota riscritta, e il parametro pronto `override.sigma_h`, con lo stesso valore, ha accanto quello al 40%. Il JSON ha due chiavi in più, `sigma_h_indicata_alta` (`null` se non stimabile) e `quota_permanente_alta`. Le due quote non si contraddicono mai: l'estremo alto non scende sotto `QUOTA_PERMANENTE`. Chi con `--set` porta `QUOTA_PERMANENTE` sopra 0,40, o `QUOTA_PERMANENTE_ALTA` sotto la quota, ha un valore solo, come con le due quote uguali, e il report lo dice; `--set QUOTA_PERMANENTE` da solo funziona come prima. La nota attribuisce 20% e 40% alle due fonti solo quando sono le quote usate; con quote cambiate dice quali sono usate e cita le fonti come riferimenti.
 
+- **Ondata 4, aggiustamento dei target dal capitale umano** (issue #74; spec `docs/sviluppo/specs/2027-01-01-ondata-4-aggiustamento-target-design.md`, piano `docs/sviluppo/piani/2027-01-01-ondata-4-aggiustamento-target.md`). È un'opzione a richiesta, decisa dal proprietario l'1/1/2027: la lente del capitale umano resta una lente, e i target del piano non cambiano.
+  - Nuovo `aggiustamento-target.py`: dai JSON di `glidepath-obiettivi.py` e di `capitale-umano.py` (due `--from`, in qualunque ordine) misura in euro quanto il capitale umano di ciascuna persona è più o meno azionario di quello di un lavoro neutro (`privato_stabile`, la quota si legge dal CSV dei profili) e mostra, accanto ai target invariati, la quota azionaria che compenserebbe lo scarto nell'anno del piano, con il tetto e gli euro che restano scoperti.
+  - Gate asimmetrico. Verso meno azioni basta lanciare lo script: tetto di 20 punti (`TETTO_RIDUZIONE`), mai sotto l'atterraggio, sugli obiettivi terminanti non essenziali. Verso più azioni serve `--set AGGIUSTA_IN_AUMENTO=True`: tetto fisso di 10 punti, solo sugli obiettivi desiderabili, non ancora coperti, con almeno 10 anni davanti e oltre la finestra di de-risking. Senza l'interruttore nessuna quota aggiustata, né a terminale né nel JSON.
+  - Sensibilità a ±10 punti sulla quota azionaria del lavoro, una persona alla volta, con i punti prima e dopo il tetto; avvisi sull'anno del piano 0 con obiettivi vicini, sul già accantonato lontano dal portafoglio della lente e sulle priorità non riconosciute. Quando i due capitali sono lontani, avviso e «Come usarlo» dicono che i punti valgono per quello scritto nel pianificatore e che prima va aggiornato.
+  - Il report dice che cosa si ricopia, se si decide di farlo: la differenza in punti della riga «Portafoglio», sul target del calendario. Lo script non scrive il pianificatore, l'IPS né i target del ribilanciamento, e il suo JSON non passa per un calendario: cruscotto e lente lo rifiutano.
+  - Un solo ingresso d'esempio, un file vecchio, vuoto, troncato o scambiato, un valore di `--set` fuori posto, una quota o un importo impossibile nella lente, un foglio Excel passato a `--from` e un `--json` che sovrascriverebbe un ingresso sono errori con il rimedio. `--set` accetta solo le tre costanti dello script.
+  - Nuovo comando `/aggiustamento-target`, opzione nello Step 8 di `it-pianificazione-obiettivi` con la regola di condotta (si lancia solo se l'utente la chiede), reference `aggiustamento-target.md`; `it-revisione` ricorda a chi la usa di rifarla con i JSON dell'anno.
+  - README: gli script del plugin sono 21; la riga sull'interfaccia comune ne contava ancora 19.
+
+  **Output cambiati**: nessun numero. Il JSON di `glidepath-obiettivi.py` ha due campi in più, `priorita` per ogni obiettivo e `dati_esempio` (falso quando il modello del plugin non è accanto allo script); il report è identico. Un JSON del glide path scritto prima non ha i due campi: `aggiustamento-target.py` lo rifiuta e chiede di rigenerarlo.
+
 ## v0.14.0 (01/12/2026)
 
 L'ondata 2 del programma di completamento, voci 2.1 e 2.2; la 0.14.0 esce con la sola ondata 2 (decisione del proprietario, 30/11/2026: l'ondata 3 va nella 0.15.0) (spec `docs/sviluppo/specs/2026-11-30-ondata-2-capitale-umano-design.md`, piano `docs/sviluppo/piani/2026-11-30-ondata-2-volatilita.md`).
@@ -513,6 +524,11 @@ Le note di ogni iterazione, fino alla 0.10.0 tenute in fondo a ciascun `SKILL.md
 
 ### it-pianificazione-obiettivi
 
+#### v0.30 (plugin 0.16.0)
+- `aggiustamento-target.py`, opzione a richiesta nello Step 8 e comando `/aggiustamento-target`: accanto ai target del piano, che non cambiano, la quota azionaria che quest'anno compenserebbe lo scarto tra il capitale umano e quello di un lavoro neutro, con gate asimmetrico, tetti, euro scoperti e sensibilità.
+- Reference `aggiustamento-target.md`; rimandi in `capitale-umano.md` e `glide-path.md`; un anti-pattern: la quota aggiustata non è il nuovo target.
+- `glidepath-obiettivi.py --json` porta `priorita` e `dati_esempio`.
+
 #### v0.29 (plugin 0.16.0)
 - Profili del capitale umano ricalibrati (`p_u` di `privato_stabile` 0,02; `sigma_h` 0,05 per `pubblico`, 0,10 per `privato_stabile`, 0,15 per `privato_ciclico`), con fonte e natura per ogni parametro; in `capitale-umano.md` le fonti, le formule e «Dove leggere il tasso privo di rischio».
 - `importa-rendimenti.py`, la serie azionaria non USA dalla libreria di French; `montecarlo-obiettivi.py` e `decumulo-obiettivi.py` dichiarano la serie letta; `mercati-e-correlazione.md` con la sezione «Una serie non USA».
@@ -781,6 +797,9 @@ Roadmap:
 - ✅ Modulazione della banda per la volatilità della classe: fatta in v0.5 (fattore clampato sulla 5/25, con la tensione teorica documentata onestamente), oltre l'allargamento cost-aware
 
 ### it-revisione
+
+#### v0.15 (plugin 0.16.0)
+- Chi usa l'aggiustamento dei target dal capitale umano lo rifà con i JSON dell'anno: una frase nel passo 3 e una riga nella sezione «Capitale umano» del template. Contratto di input e cruscotto non cambiano.
 
 #### v0.14 (plugin 0.16.0)
 - `genera-cruscotto.py` rifiuta i JSON ottenuti con una serie storica propria (`serie_storica`): sono prove di robustezza. Vale anche per netto e ponte della pensione che li hanno letti con `--from`; il messaggio è spiegato nel passo «Cruscotto grafico».

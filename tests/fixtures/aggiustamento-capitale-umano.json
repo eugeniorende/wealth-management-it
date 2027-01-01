@@ -1,0 +1,17 @@
+{
+  "bilancio": {
+    "F_portafoglio": 275000
+  },
+  "dati_esempio": false,
+  "persone": [
+    {
+      "persona": 1,
+      "HC": 270162.75,
+      "s": 0.3,
+      "profilo_usato": {
+        "nome": "privato_ciclico"
+      }
+    }
+  ],
+  "proiezione": []
+}
