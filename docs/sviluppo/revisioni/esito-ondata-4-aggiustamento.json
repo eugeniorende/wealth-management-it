@@ -46,7 +46,7 @@
   ],
   "correzioni": "codice e test nel commit a1c7ab4, documenti nel commit che lo segue",
   "mutanti_delle_correzioni": "12 sulle righe nuove dei due script, su una copia: tutti uccisi dal gruppo «O4 aggiustamento»",
-  "riesame_delle_correzioni": "da compilare"
+  "riesame_delle_correzioni": "fatto l'1/1/2027 sui commit a1c7ab4 e 615fc98: rilievi tutti risolti e riprodotti uno per uno, nessuna rottura nuova grave o importante, nessuna asserzione rimossa, nessun valore chiuso cambiato. Tre residui minori: la frase sul pianificatore non aggiornato non è tra le cose da riferire nella Condotta della skill (il report la stampa comunque); lo stesso avviso esce anche quando il report non mostra punti da applicare; un JSON modificato a mano con «già accantonato» o portafoglio negativi è ancora accettato. Rimandati. Suite completa rilanciata sul commit 615fc98: 324 su 324"
  },
  "non_verificati": [
   "durata dei test nuovi su Windows: misurata solo su Linux (26 test in circa 45 secondi alla revisione finale; con le correzioni sono 30)",
