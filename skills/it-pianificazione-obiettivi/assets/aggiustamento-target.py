@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-aggiustamento-target.py — di quanto il capitale umano è più o meno azionario di quello di un lavoro neutro.
+aggiustamento-target.py — quale quota azionaria avrebbero quest'anno gli obiettivi se compensassero lo scarto tra il
+capitale umano e quello di un lavoro neutro.
 
 Legge i due JSON già scritti dagli altri script, il calendario di glidepath-obiettivi.py e la lente di
 capitale-umano.py, e misura lo scarto in euro di oggi tra il capitale umano di ciascuna persona e quello di un
@@ -12,6 +13,15 @@ lavoro neutro (il profilo «privato_stabile» di profili-capitale-umano.csv) del
 HC è il capitale umano della persona e s la sua quota azionaria effettiva, come li calcola la lente. Scarto
 positivo: lavoro più azionario del neutro, verso meno azioni nel portafoglio; negativo: il contrario; sotto un
 euro vale zero. In un nucleo gli scarti si sommano con il segno.
+
+Lo scarto diventa punti di quota azionaria, uguali per tutti gli obiettivi ammessi:
+
+    punti = min(|scarto| / già accantonato degli ammessi, tetto del verso)
+
+Verso meno azioni sono ammessi gli obiettivi terminanti non essenziali, con un tetto di 20 punti e mai sotto la quota
+di atterraggio. Verso più azioni l'aggiustamento si vede solo con AGGIUSTA_IN_AUMENTO=True, ha un tetto di 10 punti e
+riguarda i soli obiettivi desiderabili, lontani e non ancora coperti. Ciò che tetti e limiti non lasciano compensare
+resta scoperto, e il report lo dice.
 
 Non modifica niente: non scrive il pianificatore, l'IPS né i target del ribilanciamento, e il suo JSON non è un
 calendario. Vale per l'anno del piano indicato e si rifà a ogni revisione, rigenerando insieme i due JSON.
@@ -31,7 +41,7 @@ import json
 import math
 import os
 
-from motore_bootstrap import cli, errore, euro, pct, scrivi_json
+from motore_bootstrap import cli, errore, euro, numero, pct, scrivi_json
 
 # ── Costanti di scenario (sovrascrivibili con --set) ────────────────────────
 ANNO_PIANO = 0                # riga del calendario da leggere: 0 per un piano che parte oggi, 3 per uno di tre anni fa
@@ -43,10 +53,35 @@ _TETTO_AUMENTO = 0.10         # verso più azioni, massimo spostamento: metà de
 _ORIZZONTE_MINIMO = 10        # verso più azioni, anni che devono mancare almeno alla scadenza
 _PROFILO_NEUTRO = "privato_stabile"   # la sua quota azionaria si legge dal CSV dei profili
 _TOLLERANZA = 1.0             # euro: sotto, uno scarto vale zero
+_SCATTO = 1e-9                # un limite scatta solo se toglie più di così: sotto è arrotondamento
+_LIMITI = ("tetto", "atterraggio", "massimo")   # l'ordine in cui si elencano
 
 _DISCLAIMER = ("Strumento educativo, non consulenza finanziaria: un calcolo su ipotesi dichiarate, non un'indicazione "
                "di investimento.")
 _VALIDITA = "Vale per quest'anno; i target del piano non sono cambiati."
+
+# perché un obiettivo non si tocca, nell'ordine in cui motivo_esclusione controlla
+_MOTIVI_ESCLUSIONE = {
+    "permanente": "permanente: è una riserva, senza una scadenza",
+    "concluso": "già concluso prima dell'anno del piano",
+    "scade": "scade nell'anno del piano",
+    "essenziale": "essenziale",
+    "priorita": "verso più azioni contano solo gli obiettivi desiderabili",
+    "orizzonte": f"mancano meno di {_ORIZZONTE_MINIMO} anni, o è già nella finestra di de-risking",
+    "atterraggio": "quota già all'atterraggio o sotto",
+    "massimo": "già al 100% di azioni",
+    "capitale": "nulla di accantonato da spostare",
+    "coperto": "già coperto: più rischio non gli serve",
+}
+
+_MOTIVI_GATE = {
+    "meno_azioni": "Verso meno azioni: lanciare lo script è la richiesta.",
+    "aumento_richiesto": "Verso più azioni: richiesto con AGGIUSTA_IN_AUMENTO=True.",
+    "aumento_non_richiesto": ("Verso più azioni: chiuso, perché aumentare il rischio è una scelta da chiedere in modo "
+                              "esplicito (AGGIUSTA_IN_AUMENTO=True)."),
+    "nessuno_scarto": "Nessuno scarto dal lavoro neutro: le quote della pianificazione restano le tue.",
+    "nessun_reddito": "Nessun reddito da lavoro futuro: non c'è nulla da compensare.",
+}
 
 _CAPITALE_UMANO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "capitale-umano.py")
 _SCRIVE_GLIDE = "glidepath-obiettivi.py --json FILE"
@@ -208,6 +243,93 @@ def verso(euro):
     return "meno_azioni" if euro > 0 else "piu_azioni"
 
 
+# ── Ammissione, punti e tetti ───────────────────────────────────────────────
+def motivo_esclusione(g, anno, verso, finestra, atterraggio):
+    """Perché l'obiettivo `g` del glide path non si tocca in questo verso: un testo di _MOTIVI_ESCLUSIONE, None se è
+    ammesso. Verso più azioni le condizioni sono di più."""
+    aumento = verso == "piu_azioni"
+    quota, residuo = g["quota_azionaria"][anno], g["orizzonte"] - anno
+    priorita = g["priorita"].lower()      # riconosciuta come nel Monte Carlo
+    if g["permanente"]:
+        motivo = "permanente"
+    elif quota is None:
+        motivo = "concluso"
+    elif residuo <= 0:
+        motivo = "scade"
+    elif "essenz" in priorita:
+        motivo = "essenziale"
+    elif aumento and not any(k in priorita for k in ("desider", "discrez")):
+        motivo = "priorita"
+    elif aumento and (residuo < _ORIZZONTE_MINIMO or residuo <= finestra):
+        motivo = "orizzonte"
+    elif quota <= atterraggio:
+        motivo = "atterraggio"
+    elif aumento and quota >= 1:
+        motivo = "massimo"
+    elif g["gia"] <= 0:
+        motivo = "capitale"
+    elif aumento and g["target_oggi"] is not None and g["gia"] >= g["target_oggi"]:
+        motivo = "coperto"
+    else:
+        return None
+    return _MOTIVI_ESCLUSIONE[motivo]
+
+
+def gate(verso, in_aumento, capitale_umano):
+    """Se l'aggiustamento si può mostrare, e perché: chiuso solo verso più azioni senza l'interruttore."""
+    if verso == "nessuno":
+        motivo = "nessuno_scarto" if capitale_umano > 0 else "nessun_reddito"
+    elif verso == "meno_azioni":
+        motivo = "meno_azioni"
+    else:
+        motivo = "aumento_richiesto" if in_aumento else "aumento_non_richiesto"
+    return {"aperto": motivo != "aumento_non_richiesto", "motivo": _MOTIVI_GATE[motivo]}
+
+
+def aggiusta(glide, scarto, anno, tetto_riduzione):
+    """Le quote dell'anno del piano che compenserebbero lo scarto, entro i limiti del suo verso, non arrotondate. Il gate
+    lo controlla chi chiama. None se lo scarto è nullo o nessun obiettivo è ammesso. La parte che un obiettivo al limite
+    non assorbe resta scoperta: non passa agli altri."""
+    dove = verso(scarto)
+    if dove == "nessuno":
+        return None
+    motivi = [motivo_esclusione(g, anno, dove, glide["finestra"], glide["atterraggio"]) for g in glide["obiettivi"]]
+    capitale = sum(g["gia"] for g, motivo in zip(glide["obiettivi"], motivi) if motivo is None)
+    if capitale <= 0:
+        return None
+    tetto = tetto_riduzione if dove == "meno_azioni" else _TETTO_AUMENTO
+    prima = abs(scarto) / capitale
+    punti = min(prima, tetto)
+    scattati = {"tetto"} if prima - tetto > _SCATTO else set()
+    voci = []
+    for g, motivo in zip(glide["obiettivi"], motivi):
+        quota = nuova = g["quota_azionaria"][anno]
+        if motivo is None:
+            libera = quota - punti if dove == "meno_azioni" else quota + punti
+            nuova = max(glide["atterraggio"], libera) if dove == "meno_azioni" else min(1.0, libera)
+            if abs(nuova - libera) > _SCATTO:
+                scattati.add("atterraggio" if dove == "meno_azioni" else "massimo")
+        differenza = None if quota is None else nuova - quota
+        voci.append({"nome": g["nome"], "ammesso": motivo is None, "motivo_esclusione": motivo, "capitale": g["gia"],
+                     "quota_originale": quota, "quota_aggiustata": nuova, "differenza": differenza,
+                     "euro": g["gia"] * abs(differenza or 0.0)})
+    mossi = sum(v["euro"] for v in voci)
+    scoperti = abs(scarto) - mossi
+    # la quota del portafoglio pesa tutti gli obiettivi non conclusi, anche esclusi; un già accantonato negativo, che il
+    # foglio lascia scrivere, non pesa
+    attivi = [(max(0.0, v["capitale"]), v) for v in voci if v["quota_originale"] is not None]
+    totale = sum(peso for peso, _ in attivi)
+    originale, aggiustata = (sum(peso * v[k] for peso, v in attivi) / totale for k in ("quota_originale", "quota_aggiustata"))
+    return {
+        "punti_prima_del_tetto": prima, "punti": punti, "tetto": tetto,
+        "limiti_scattati": [k for k in _LIMITI if k in scattati],
+        "capitale_ammesso": capitale, "euro_mossi": mossi, "euro_scoperti": scoperti if scoperti >= _TOLLERANZA else 0.0,
+        "voci": voci,
+        "quota_complessiva": {"originale": originale, "aggiustata": aggiustata, "calendario": glide["portafoglio"][anno],
+                              "differenza": aggiustata - originale},
+    }
+
+
 # ── Uscite ──────────────────────────────────────────────────────────────────
 def _in_euro(x):
     """Importo per il JSON, a 2 decimali; la somma con zero toglie il segno a «-0.0»."""
@@ -215,11 +337,26 @@ def _in_euro(x):
 
 
 def _in_quota(x):
-    """Quota o punti per il JSON: frazione a 4 decimali."""
-    return round(x, 4) + 0.0
+    """Quota o punti per il JSON: frazione a 4 decimali; None (obiettivo concluso) resta None."""
+    return None if x is None else round(x, 4) + 0.0
 
 
-def costruisci_json(glide, neutro, scarti):
+def _aggiustamento_json(a):
+    """Il risultato di aggiusta() arrotondato per il JSON."""
+    if a is None:
+        return None
+    quote = ("quota_originale", "quota_aggiustata", "differenza")
+    return {
+        **{k: _in_quota(a[k]) for k in ("punti_prima_del_tetto", "punti", "tetto")},
+        "limiti_scattati": a["limiti_scattati"],
+        **{k: _in_euro(a[k]) for k in ("capitale_ammesso", "euro_mossi", "euro_scoperti")},
+        "voci": [{**v, **{k: _in_quota(v[k]) for k in quote}, "capitale": _in_euro(v["capitale"]), "euro": _in_euro(v["euro"])}
+                 for v in a["voci"]],
+        "quota_complessiva": {k: _in_quota(q) for k, q in a["quota_complessiva"].items()},
+    }
+
+
+def costruisci_json(glide, neutro, scarti, stato_gate, aggiustamento):
     totale = scarto_totale(scarti)
     return {
         "dati_esempio": glide["dati_esempio"],      # i due ingressi hanno lo stesso valore: lo pretende leggi_da
@@ -228,6 +365,8 @@ def costruisci_json(glide, neutro, scarti):
         "scarto": {"euro": _in_euro(totale), "verso": verso(totale),
                    "persone": [{**p, "HC": _in_euro(p["HC"]), "s": _in_quota(p["s"]), "scarto": _in_euro(p["scarto"])}
                                for p in scarti]},
+        "gate": stato_gate,
+        "aggiustamento": _aggiustamento_json(aggiustamento),
         "validita": _VALIDITA,
         "disclaimer": _DISCLAIMER,
     }
@@ -255,21 +394,82 @@ def stampa_scarto(scarti, neutro):
     print(f"  Totale: {euro(totale)} ({lettura[verso(totale)]})")
 
 
+def _punti(differenza):
+    """Una differenza tra quote in punti, con il segno; zero resta senza segno."""
+    testo = numero(differenza * 100, 1, segno=True)
+    return testo if testo.strip("+-0,") else "0,0"
+
+
+def stampa_gate(stato_gate, totale):
+    print(f"\nVERSO\n  {stato_gate['motivo']}")
+    if not stato_gate["aperto"]:
+        print(f"  Il lavoro è più obbligazionario del neutro di {euro(abs(totale))}. L'opzione mostrerebbe una quota azionaria più "
+              f"alta,\n  entro un tetto, per i soli obiettivi desiderabili, non coperti e con almeno {_ORIZZONTE_MINIMO} anni davanti.\n"
+              "  Per vederla: --set AGGIUSTA_IN_AUMENTO=True")
+    elif AGGIUSTA_IN_AUMENTO and verso(totale) != "piu_azioni":
+        print("  AGGIUSTA_IN_AUMENTO=True qui non ha effetto: lo scarto non va verso più azioni.")
+
+
+def stampa_esclusi(glide, totale):
+    """Senza nessun obiettivo ammesso: nessuna quota, solo i motivi."""
+    print(f"\nOBIETTIVI, anno del piano {ANNO_PIANO}: nessuno ammesso, nessuna quota da aggiustare")
+    for g in glide["obiettivi"]:
+        motivo = motivo_esclusione(g, ANNO_PIANO, verso(totale), glide["finestra"], glide["atterraggio"])
+        print(f"  {g['nome']}: escluso, {motivo}")
+
+
+def stampa_aggiustamento(a, totale, atterraggio):
+    quota = lambda q: "concluso" if q is None else pct(q)
+    largo = max(len("Portafoglio"), *(len(v["nome"]) for v in a["voci"]))
+    riga = lambda nome, prima, dopo, punti, mossi: print(f"  {nome:<{largo}}  {prima:>16}  {dopo:>20}  {punti:>18}  {mossi:>11}")
+    print(f"\nOBIETTIVI, anno del piano {ANNO_PIANO} (euro mossi: sul già accantonato)")
+    riga("", "target del piano", "con l'aggiustamento", "punti da applicare", "euro mossi")
+    for v in a["voci"]:
+        if v["ammesso"]:
+            riga(v["nome"], quota(v["quota_originale"]), quota(v["quota_aggiustata"]), _punti(v["differenza"]), euro(v["euro"]))
+        else:
+            print(f"  {v['nome']:<{largo}}  {quota(v['quota_originale']):>16}  escluso, {v['motivo_esclusione']}")
+    q = a["quota_complessiva"]
+    riga("Portafoglio", pct(q["originale"]), pct(q["aggiustata"]), _punti(q["differenza"]), euro(a["euro_mossi"]))
+    print(f"  Target del calendario per l'anno {ANNO_PIANO}: {pct(q['calendario'])}; la differenza da applicarvi è di "
+          f"{_punti(q['differenza'])} punti, mai sotto 0% né sopra 100%.")
+
+    print(f"\nPUNTI E LIMITI\n  {euro(abs(totale))} di scarto su {euro(a['capitale_ammesso'])} ammessi: "
+          f"{numero(a['punti_prima_del_tetto'] * 100, 1)} punti; dopo il tetto di {numero(a['tetto'] * 100, 1)}: "
+          f"{numero(a['punti'] * 100, 1)}.")
+    frasi = {"tetto": "a decidere i punti è il tetto, non lo scarto",
+             "atterraggio": f"almeno un obiettivo è fermo alla quota di atterraggio ({pct(atterraggio)})",
+             "massimo": "almeno un obiettivo è fermo al 100% di azioni"}
+    for limite in a["limiti_scattati"]:
+        print(f"  Limite scattato: {frasi[limite]}.")
+    if not a["limiti_scattati"]:
+        print("  Nessun limite scattato.")
+    print(f"  Scarto che resta scoperto: {euro(a['euro_scoperti'])}.")
+
+
 def main():
-    args = cli(__doc__.strip().splitlines()[0].split("— ", 1)[1], spazio=globals(), json="stdout",
+    args = cli(" ".join(__doc__.strip().split("\n\n")[0].split("— ", 1)[1].split()), spazio=globals(), json="stdout",
                argomenti=[(("--from",), {"dest": "da", "action": "append", "default": [], "metavar": "FILE",
                                          "help": "JSON di glidepath-obiettivi.py e di capitale-umano.py (servono entrambi)"})])
     glide, lente = leggi_da(args.da)
     valida_costanti(glide)
     neutro = quota_neutro()
     scarti = scarti_persone(lente["persone"], neutro)
-    risultati = costruisci_json(glide, neutro, scarti)
+    totale = scarto_totale(scarti)
+    stato_gate = gate(verso(totale), AGGIUSTA_IN_AUMENTO, sum(p["HC"] for p in scarti))
+    aggiustamento = aggiusta(glide, totale, ANNO_PIANO, TETTO_RIDUZIONE) if stato_gate["aperto"] else None
+    risultati = costruisci_json(glide, neutro, scarti, stato_gate, aggiustamento)
     if args.json == "-":
         print(json.dumps(risultati, ensure_ascii=False, indent=2))
         return
 
     stampa_testata(risultati["dati_esempio"])
     stampa_scarto(scarti, neutro)
+    stampa_gate(stato_gate, totale)
+    if aggiustamento:
+        stampa_aggiustamento(aggiustamento, totale, glide["atterraggio"])
+    elif stato_gate["aperto"] and verso(totale) != "nessuno":
+        stampa_esclusi(glide, totale)
     print(f"\n{_DISCLAIMER}")
     if args.json:
         scrivi_json(args.json, risultati)

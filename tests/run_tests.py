@@ -2386,6 +2386,316 @@ def t_o4_at_fixture():
         assert r["profilo_usato"] == {"nome": p["profilo_usato"]["nome"]}, r
 
 
+# riga della tabella degli esempi: (caso, parametri, glide path con ATTERRAGGIO_AZ=0.2) → valori chiusi
+_RIGHE_AT = [
+    # caso, --set, atterraggio 0.2, punti prima, punti, capitale, mossi, scoperti, limiti, quote aggiustate, (originale, aggiustata)
+    ("A", (), False, 0.1559, 0.1559, 260000, 39965.78, 558.63, ["atterraggio"],
+     {"Auto": 0, "Integrazione della pensione": 0.4941, "Aiuto ai figli": 0.2441}, (0.5491, 0.4038)),
+    ("A", ("TETTO_RIDUZIONE=0",), False, 0.1559, 0, 260000, 0, 40524.41, ["tetto"],
+     {"Auto": 0.10, "Integrazione della pensione": 0.65, "Aiuto ai figli": 0.40}, (0.5491, 0.5491)),
+    ("A", (), True, 0.1621, 0.1621, 250000, 40524.41, 0, [],
+     {"Integrazione della pensione": 0.4879, "Aiuto ai figli": 0.2379}, (0.5491, 0.4017)),
+    ("finanza", ("TETTO_RIDUZIONE=0.3",), True, 0.3790, 0.30, 250000, 70000, 24747.99, ["tetto", "atterraggio"],
+     {"Integrazione della pensione": 0.35, "Aiuto ai figli": 0.20}, (0.5491, 0.2945)),
+    ("B58", ("AGGIUSTA_IN_AUMENTO=True",), False, 0.1496, 0.10, 200000, 20000, 9920.58, ["tetto"],
+     {"Integrazione della pensione": 0.75}, (0.5491, 0.6218)),
+    ("B62", ("AGGIUSTA_IN_AUMENTO=True",), False, 0.0847, 0.0847, 200000, 16949.49, 0, [],
+     {"Integrazione della pensione": 0.7347}, (0.5491, 0.6107)),
+    ("datore", (), False, 0.0931, 0.0931, 260000, 24208.40, 0, [],
+     {"Auto": 0.0069, "Integrazione della pensione": 0.5569, "Aiuto ai figli": 0.3069}, (0.5491, 0.4611)),
+    ("C", (), False, 1.3558, 0.20, 78000, 15600, 90155.40, ["tetto"],
+     {"Anticipo casa": 0.20, "LUNGO": 0.45}, (0.5356, 0.3622)),
+    ("D", (), False, 0.5148, 0.20, 78000, 15600, 24555.27, ["tetto"],
+     {"Anticipo casa": 0.20, "LUNGO": 0.45}, (0.5356, 0.3622)),
+    ("E", ("ANNO_PIANO=15",), False, 1.5552, 0.20, 68000, 13600, 92155.40, ["tetto"],
+     {"LUNGO": 0.2643}, (0.3947, 0.2247)),
+    ("F", (), False, 21.1511, 0.20, 5000, 1000, 104755.40, ["tetto"], {"Anticipo casa": 0.20}, (0.40, 0.20))]
+
+
+def _glide_at(obiettivi, *args, finestra=None):
+    """Il JSON del glide path su un pianificatore con gli obiettivi dati (e la finestra nel foglio), come dizionario."""
+    from openpyxl import load_workbook
+    xlsx = _excel_test(obiettivi)
+    cartella = os.path.dirname(xlsx)
+    try:
+        if finestra is not None:
+            wb = load_workbook(xlsx)
+            wb["Parametri"]["B7"] = finestra
+            wb.save(xlsx)
+        rc, out = run_script(asset("it-pianificazione-obiettivi", "glidepath-obiettivi.py"), xlsx, *args, "--json", "g.json", cwd=cartella)
+        assert rc == 0, out[-400:]
+        with open(os.path.join(cartella, "g.json"), encoding="utf-8") as f:
+            return json.load(f)
+    finally:
+        shutil.rmtree(cartella, ignore_errors=True)
+
+
+def _at_su(glide, caso, *args):
+    """Come _at, ma con un glide path dato come dizionario e la lente di `caso`."""
+    with tempfile.TemporaryDirectory() as tmp:
+        rc, so, se = run_script_split(AT, "--from", _scrivi_json(os.path.join(tmp, "glide.json"), glide),
+                                      "--from", _ingressi_at(caso)[1], *args, "--json", "at.json", cwd=tmp)
+        assert rc == 0, (caso, args, rc, se[-400:])
+        with open(os.path.join(tmp, "at.json"), encoding="utf-8") as f:
+            return json.load(f), so
+
+
+def _leggi_glide_at(caso):
+    with open(_ingressi_at(caso)[0], encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _righe_at():
+    """Per ogni riga della tabella degli esempi: (riga, glide path usato, JSON, stdout)."""
+    atterra = _glide_at(PIANO_AT, "--set", "ATTERRAGGIO_AZ=0.2")
+    for riga in _RIGHE_AT:
+        glide = atterra if riga[2] else _leggi_glide_at(riga[0])
+        d, out = _at_su(glide, riga[0], *[a for s in riga[1] for a in ("--set", s)])
+        yield riga, glide, d, out
+
+
+@test("O4 aggiustamento: gli esempi della spec sulla catena vera")
+def t_o4_at_esempi():
+    quota = lambda a, b: abs(a - b) <= 0.0001 + 1e-9
+    importo = lambda a, b: abs(a - b) <= 0.01 + 1e-6
+    for riga, glide, d, out in _righe_at():
+        caso, parametri, _, prima, punti, capitale, mossi, scoperti, limiti, quote, (originale, aggiustata) = riga
+        dove, a = (caso, parametri, riga[2]), d["aggiustamento"]
+        assert d["gate"]["aperto"] is True and a is not None, (dove, d["gate"])
+        assert set(a) == {"punti_prima_del_tetto", "punti", "tetto", "limiti_scattati", "capitale_ammesso", "euro_mossi",
+                          "euro_scoperti", "voci", "quota_complessiva"}, sorted(a)
+        assert quota(a["punti_prima_del_tetto"], prima) and quota(a["punti"], punti), (dove, a)
+        assert a["capitale_ammesso"] == capitale and a["limiti_scattati"] == limiti, (dove, a)
+        assert importo(a["euro_mossi"], mossi) and importo(a["euro_scoperti"], scoperti), (dove, a)
+        tetto = 0.10 if caso.startswith("B") else {"TETTO_RIDUZIONE=0": 0, "TETTO_RIDUZIONE=0.3": 0.3}.get("".join(parametri), 0.20)
+        assert a["tetto"] == tetto, (dove, a["tetto"])
+        # «LUNGO» è l'ultimo obiettivo del modello, qualunque nome abbia
+        attese = {(glide["obiettivi"][-1]["nome"] if n == "LUNGO" else n): q for n, q in quote.items()}
+        assert [v["nome"] for v in a["voci"]] == [g["nome"] for g in glide["obiettivi"]], (dove, a["voci"])
+        assert {v["nome"] for v in a["voci"] if v["ammesso"]} == set(attese), (dove, a["voci"])
+        for v, g in zip(a["voci"], glide["obiettivi"]):
+            assert set(v) == {"nome", "ammesso", "motivo_esclusione", "capitale", "quota_originale", "quota_aggiustata",
+                              "differenza", "euro"}, sorted(v)
+            assert v["capitale"] == g["gia"] and v["ammesso"] is (v["motivo_esclusione"] is None), (dove, v)
+            if v["ammesso"]:
+                assert quota(v["quota_aggiustata"], attese[v["nome"]]), (dove, v)
+                assert quota(v["differenza"], v["quota_aggiustata"] - v["quota_originale"]), (dove, v)
+                # differenza con il segno, euro in valore assoluto
+                assert v["euro"] >= 0 and abs(v["euro"] - v["capitale"] * abs(v["differenza"])) <= v["capitale"] * 0.0001, (dove, v)
+            elif v["quota_originale"] is None:
+                assert v["quota_aggiustata"] is None and v["differenza"] is None and v["euro"] == 0, (dove, v)
+            else:
+                assert v["quota_aggiustata"] == v["quota_originale"] and v["differenza"] == 0 and v["euro"] == 0, (dove, v)
+            # a terminale i due target affiancati, e per gli esclusi il motivo
+            sua = next(r for r in out.splitlines() if r.strip().startswith(v["nome"][:30]))
+            if v["ammesso"]:
+                assert _pct_at(v["quota_originale"]) in sua and _pct_at(v["quota_aggiustata"]) in sua, (dove, sua)
+            else:
+                assert v["motivo_esclusione"] in sua, (dove, sua)
+        q = a["quota_complessiva"]
+        assert set(q) == {"originale", "aggiustata", "calendario", "differenza"}, sorted(q)
+        assert quota(q["originale"], originale) and quota(q["aggiustata"], aggiustata), (dove, q)
+        assert q["calendario"] == glide["portafoglio"][d["anno_piano"]], (dove, q)
+        assert quota(q["differenza"], aggiustata - originale), (dove, q)
+        assert "target del piano" in out and "con l'aggiustamento" in out and "-€0" not in out, (dove, out)
+        assert ("a decidere i punti è il tetto, non lo scarto" in out) is ("tetto" in limiti), (dove, out)
+        assert f"{round(scoperti):,}".replace(",", ".") in out, (dove, out)
+    # i particolari dei singoli esempi
+    d, out = _at("E", "--set", "ANNO_PIANO=15")
+    assert d["aggiustamento"]["quota_complessiva"]["calendario"] == 0.4288, d["aggiustamento"]["quota_complessiva"]
+    assert d["aggiustamento"]["quota_complessiva"]["differenza"] == -0.17 and "42,9%" in out and "-17,0 punti" in out, out
+    assert abs(d["aggiustamento"]["voci"][-1]["quota_originale"] - 0.4643) < 1e-9, d["aggiustamento"]["voci"]
+
+
+def _pct_at(frazione):
+    return f"{frazione * 100:.1f}".replace(".", ",") + "%"
+
+
+@test("O4 aggiustamento: un obiettivo che parte sotto l'atterraggio non sale fino al pavimento")
+def t_o4_at_sotto_atterraggio():
+    d, _ = _at_su(_glide_at(PIANO_AT, "--set", "ATTERRAGGIO_AZ=0.2"), "A")
+    auto = d["aggiustamento"]["voci"][1]
+    m = _modulo_obiettivi("aggiustamento-target.py")
+    assert auto["nome"] == "Auto" and auto["quota_originale"] == auto["quota_aggiustata"] == 0.10, auto
+    assert auto["ammesso"] is False and auto["motivo_esclusione"] == m._MOTIVI_ESCLUSIONE["atterraggio"], auto
+
+
+@test("O4 aggiustamento: ammissione nei due versi, una riga per condizione")
+def t_o4_at_ammissione():
+    m = _modulo_obiettivi("aggiustamento-target.py")
+    motivi = m._MOTIVI_ESCLUSIONE
+    assert len(set(motivi.values())) == len(motivi) and all(motivi.values()), motivi
+
+    def prova(riduzione, aumento, anno=0, finestra=7, atterraggio=0, quota=0.65, **modifiche):
+        g = {"nome": "X", "priorita": "desiderabile", "orizzonte": 12, "gia": 1000, "target_oggi": 5000,
+             "permanente": False, "quota_azionaria": [quota] * 21, **modifiche}
+        for verso, atteso in (("meno_azioni", riduzione), ("piu_azioni", aumento)):
+            ottenuto = m.motivo_esclusione(g, anno, verso, finestra, atterraggio)
+            assert ottenuto == (None if atteso is None else motivi[atteso]), (modifiche, anno, finestra, quota, verso, ottenuto)
+    prova(None, None)
+    prova("permanente", "permanente", permanente=True)
+    prova("essenziale", "essenziale", priorita="essenziale")
+    for priorita in ("importante", "", "boh"):
+        prova(None, "priorita", priorita=priorita)
+    prova(None, None, priorita="discrezionale")
+    prova(None, None, priorita="Discrezionale")
+    prova(None, "orizzonte", orizzonte=9)
+    prova(None, None, orizzonte=10)
+    prova(None, "orizzonte", orizzonte=11, finestra=12)
+    prova(None, "orizzonte", orizzonte=12, finestra=12)
+    prova(None, "orizzonte", orizzonte=15, anno=6)
+    prova("scade", "scade", anno=12)
+    prova("concluso", "concluso", quota=None)
+    prova("atterraggio", "atterraggio", quota=0.2, atterraggio=0.2)
+    prova("atterraggio", "atterraggio", quota=0.1, atterraggio=0.2)
+    prova(None, "massimo", quota=1.0)
+    prova("capitale", "capitale", gia=0)
+    prova(None, "coperto", gia=5000)
+    prova(None, None, target_oggi=None)
+    # più motivi insieme: vale il primo nell'ordine
+    prova("permanente", "permanente", permanente=True, priorita="essenziale", gia=0)
+    prova("scade", "scade", anno=12, priorita="essenziale", quota=0)
+    prova("essenziale", "essenziale", priorita="essenziale", quota=0, gia=0)
+    prova("capitale", "priorita", priorita="importante", orizzonte=5, gia=0)
+
+
+@test("O4 aggiustamento: foglio con target vuoto, priorità «Discrezionale» o vuota")
+def t_o4_at_foglio_libero():
+    nomi = ("Libero", "Senza priorità")
+    glide = _glide_at([("Libero", None, 12, "Crescita", 50000, "Discrezionale", "terminante"),
+                       ("Senza priorità", 90000, 15, "Crescita", 50000, None, "terminante")])
+    ammessi = lambda d: [v["nome"] for v in d["aggiustamento"]["voci"] if v["ammesso"]]
+    assert ammessi(_at_su(glide, "A")[0]) == list(nomi)
+    assert ammessi(_at_su(glide, "B58", "--set", "AGGIUSTA_IN_AUMENTO=True")[0]) == ["Libero"]
+
+
+@test("O4 aggiustamento: finestra di 12 anni nel foglio, un obiettivo a 11 resta fuori dall'aumento")
+def t_o4_at_finestra():
+    m = _modulo_obiettivi("aggiustamento-target.py")
+    piano = [("Integrazione della pensione", 300000, 11, "Crescita", 200000, "desiderabile", "terminante")]
+    glide = _glide_at(piano, finestra=12)
+    assert glide["finestra"] == 12, glide["finestra"]
+    d, out = _at_su(glide, "B58", "--set", "AGGIUSTA_IN_AUMENTO=True")
+    assert d["aggiustamento"] is None and d["gate"]["aperto"] is True, d
+    assert m._MOTIVI_ESCLUSIONE["orizzonte"] in out and "Integrazione della pensione" in out, out
+    d, _ = _at_su(_glide_at(piano), "B58", "--set", "AGGIUSTA_IN_AUMENTO=True")
+    assert d["aggiustamento"]["voci"][0]["quota_aggiustata"] == 0.75, d["aggiustamento"]
+
+
+@test("O4 aggiustamento: verso più azioni il gate è chiuso senza interruttore")
+def t_o4_at_gate():
+    m = _modulo_obiettivi("aggiustamento-target.py")
+    motivi = m._MOTIVI_GATE
+    assert len(motivi) == len(set(motivi.values())) == 5, motivi
+    for argomenti, aperto, motivo in ((("meno_azioni", False, 1000), True, "meno_azioni"), (("meno_azioni", True, 1000), True, "meno_azioni"),
+                                      (("piu_azioni", True, 1000), True, "aumento_richiesto"),
+                                      (("piu_azioni", False, 1000), False, "aumento_non_richiesto"),
+                                      (("nessuno", False, 1000), True, "nessuno_scarto"), (("nessuno", True, 1000), True, "nessuno_scarto"),
+                                      (("nessuno", False, 0), True, "nessun_reddito")):
+        assert m.gate(*argomenti) == {"aperto": aperto, "motivo": motivi[motivo]}, (argomenti, m.gate(*argomenti))
+    d, out = _at("B58")
+    assert d["gate"] == {"aperto": False, "motivo": motivi["aumento_non_richiesto"]} and d["aggiustamento"] is None, d
+    assert "€29.921" in out and "AGGIUSTA_IN_AUMENTO=True" in out and motivi["aumento_non_richiesto"] in out, out
+    assert "75,0%" not in out and "con l'aggiustamento" not in out.lower(), out
+    # verso meno azioni l'interruttore non cambia niente, e il report lo dice
+    spento, out_spento = _at("A")
+    acceso, out_acceso = _at("A", "--set", "AGGIUSTA_IN_AUMENTO=True")
+    assert acceso == spento and spento["gate"] == {"aperto": True, "motivo": motivi["meno_azioni"]}, acceso["gate"]
+    assert "non ha effetto" in out_acceso and "non ha effetto" not in out_spento, out_acceso
+    # scarto zero: gate aperto, nessun aggiustamento, nessun elenco di esclusi
+    d, out = _at("stabile")
+    assert d["gate"] == {"aperto": True, "motivo": motivi["nessuno_scarto"]} and d["aggiustamento"] is None, d
+    assert motivi["nessuno_scarto"] in out and "Fondo di emergenza" not in out, out
+
+
+def _glide_sintetico_at(*obiettivi):
+    """Glide path minimo per le funzioni: ogni obiettivo è (quota, già accantonato), desiderabile a 20 anni."""
+    return {"finestra": 7, "atterraggio": 0.0, "portafoglio": [0.5] * 21,
+            "obiettivi": [{"nome": f"O{i}", "priorita": "desiderabile", "orizzonte": 20, "gia": gia, "target_oggi": None,
+                           "permanente": False, "quota_azionaria": [q] * 21} for i, (q, gia) in enumerate(obiettivi)]}
+
+
+@test("O4 aggiustamento: limiti dei due versi sulle funzioni")
+def t_o4_at_limiti():
+    m = _modulo_obiettivi("aggiustamento-target.py")
+    a = m.aggiusta(_glide_sintetico_at((0.95, 200000)), -29920.58, 0, 0.20)
+    assert a["voci"][0]["quota_aggiustata"] == 1.0 and abs(a["euro_mossi"] - 10000) < 0.01, a
+    assert abs(a["euro_scoperti"] - 19920.58) < 0.01 and a["limiti_scattati"] == ["tetto", "massimo"], a
+    a = m.aggiusta(_glide_sintetico_at((0.90, 200000)), -29920.58, 0, 0.20)
+    assert a["limiti_scattati"] == ["tetto"] and abs(a["voci"][0]["quota_aggiustata"] - 1) < 1e-9, a
+    # il tetto dell'aumento non dipende da quello della riduzione
+    assert m.aggiusta(_glide_sintetico_at((0.5, 200000)), -29920.58, 0, 0.0)["tetto"] == 0.10
+    # punti pari al tetto, o quota che arriva giusta al pavimento: nessun limite scattato
+    a = m.aggiusta(_glide_sintetico_at((0.20, 100000)), 20000, 0, 0.20)
+    assert a["limiti_scattati"] == [] and a["euro_scoperti"] == 0 and a["voci"][0]["quota_aggiustata"] == 0, a
+    # senza scarto o senza capitale ammesso non c'è aggiustamento
+    assert m.aggiusta(_glide_sintetico_at((0.5, 1000)), 0.5, 0, 0.20) is None
+    assert m.aggiusta(_glide_sintetico_at((0.5, 0)), 5000, 0, 0.20) is None
+    # un già accantonato negativo, che il foglio lascia scrivere, non pesa: nessuna divisione per zero
+    a = m.aggiusta(_glide_sintetico_at((0.5, 100000), (0.9, -100000)), 10000, 0, 0.20)
+    assert abs(a["quota_complessiva"]["aggiustata"] - 0.4) < 1e-9 and a["voci"][1]["ammesso"] is False, a
+    # un obiettivo al pavimento non passa la sua parte agli altri
+    voci = {v["nome"]: v["differenza"] for v in _at("A")[0]["aggiustamento"]["voci"]}
+    assert voci["Integrazione della pensione"] == voci["Aiuto ai figli"] == -0.1559 and voci["Auto"] == -0.10, voci
+
+
+@test("O4 aggiustamento: anno del piano ai bordi del calendario")
+def t_o4_at_anno():
+    m = _modulo_obiettivi("aggiustamento-target.py")
+    motivi = m._MOTIVI_ESCLUSIONE
+    glide = _leggi_glide_at("A")
+    for anno, motivo, originale in ((4, "scade", 0.5351), (5, "concluso", 0.5445)):
+        d, out = _at("A", "--set", f"ANNO_PIANO={anno}")
+        a = d["aggiustamento"]
+        assert a["voci"][1]["nome"] == "Auto" and a["voci"][1]["motivo_esclusione"] == motivi[motivo], (anno, a["voci"][1])
+        assert a["voci"][1]["quota_originale"] == (0 if anno == 4 else None), (anno, a["voci"][1])
+        assert abs(a["quota_complessiva"]["originale"] - originale) <= 0.0001, (anno, a["quota_complessiva"])
+        assert a["quota_complessiva"]["calendario"] == glide["portafoglio"][anno], (anno, a["quota_complessiva"])
+        assert motivi[motivo] in out, out
+    d, out = _at("A", "--set", "ANNO_PIANO=12")
+    assert d["aggiustamento"] is None and d["gate"]["aperto"] is True, d
+    for g, motivo in zip(glide["obiettivi"], ("permanente", "concluso", "scade", "concluso")):
+        assert any(g["nome"] in r and motivi[motivo] in r for r in out.splitlines()), (g["nome"], out)
+    # C, anno dopo anno: la quota aggiustata non risale mai
+    glide, (scarto, precedenti) = _leggi_glide_at("C"), (_at("C")[0]["scarto"]["euro"], {})
+    assert glide["anni"][-1] == 20, glide["anni"]
+    for anno in range(21):
+        a = m.aggiusta(glide, scarto, anno, 0.20)
+        # senza aggiustamento (anno 20: tutto concluso, in scadenza o permanente) vale la quota del calendario
+        quote = ({v["nome"]: v["quota_aggiustata"] for v in a["voci"]} if a else
+                 {g["nome"]: g["quota_azionaria"][anno] for g in glide["obiettivi"]})
+        for nome, q in quote.items():
+            if q is not None:
+                assert q <= precedenti.get(nome, 1) + 1e-9, (anno, nome, precedenti[nome], q)
+                precedenti[nome] = q
+
+
+@test("O4 aggiustamento: invarianti")
+def t_o4_at_invarianti():
+    for riga, glide, d, _ in _righe_at():
+        a, anno = d["aggiustamento"], d["anno_piano"]
+        assert abs(a["euro_mossi"] + a["euro_scoperti"] - abs(d["scarto"]["euro"])) <= 1 and a["euro_scoperti"] >= 0, (riga[:2], a)
+        if anno == 0:
+            assert abs(a["quota_complessiva"]["originale"] - glide["portafoglio"][0]) <= 0.0001, (riga[:2], a["quota_complessiva"])
+        for v, g in zip(a["voci"], glide["obiettivi"]):
+            assert v["quota_originale"] == g["quota_azionaria"][anno], (riga[:2], v)
+    # lavoro via via più azionario, interruttore acceso: la quota aggiustata non sale mai
+    m = _modulo_obiettivi("aggiustamento-target.py")
+    glide = _leggi_glide_at("A")
+    with open(_ingressi_at("A")[1], encoding="utf-8") as f:
+        persone = json.load(f)["persone"]
+    precedenti = [1.0] * len(glide["obiettivi"])
+    viste = set()
+    for i in range(21):
+        scarto = m.scarto_totale(m.scarti_persone([dict(persone[0], s=i / 20)], 0.15))
+        a = m.aggiusta(glide, scarto, 0, 0.20)
+        quote = [v["quota_aggiustata"] for v in a["voci"]] if a else [g["quota_azionaria"][0] for g in glide["obiettivi"]]
+        assert all(q <= p + 1e-9 for q, p in zip(quote, precedenti)), (i / 20, precedenti, quote)
+        precedenti = quote
+        viste.add(m.verso(scarto))
+    assert viste == {"meno_azioni", "nessuno", "piu_azioni"}, viste
+
+
 @test("allocatore-capitale: invariante — la somma allocata è il capitale dato")
 def t_allocatore():
     xlsx = _excel_test([
