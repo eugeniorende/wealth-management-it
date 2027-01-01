@@ -1,6 +1,6 @@
 # Ondata 4 — aggiustamento dei target: il capitale umano suggerisce una quota azionaria diversa (design)
 
-Stato: da approvare, 01/01/2027. Le quattro decisioni del §3 sono del proprietario; ogni «scelta di chi ha scritto la spec, da controllare» è raccolta nel §14 e nel testo è indicata con il suo numero (S1, S2…); le domande aperte sono al §15. Issue #74 (milestone 0.16.0). Programma: `docs/sviluppo/specs/2026-11-14-completamento-roadmap-design.md`, §8, voce 4.2. La voce 4.1 (protezione) è già su `develop`.
+Stato: approvata dal proprietario l'1/1/2027, con le due risposte consigliate del §15. Le quattro decisioni del §3 sono del proprietario; ogni «scelta di chi ha scritto la spec, da controllare» è raccolta nel §14 e nel testo è indicata con il suo numero (S1, S2…); le due domande al proprietario, con le risposte, sono al §15. Issue #74 (milestone 0.16.0). Programma: `docs/sviluppo/specs/2026-11-14-completamento-roadmap-design.md`, §8, voce 4.2. La voce 4.1 (protezione) è già su `develop`.
 
 > ⚠️ Come il resto del plugin: strumento di pianificazione personale, non consulenza finanziaria.
 
@@ -462,8 +462,8 @@ Nel testo sono citate con S e il numero.
 
 ## 15. Domande aperte per il proprietario
 
-1. **Il tetto verso meno azioni: 20 punti?** Fino a circa 53 anni, nell'esempio, è il tetto a decidere e non lo scarto (§6): questo numero è, in pratica, il suggerimento che leggerà chi è giovane. Alternative: 10 punti, come nell'altro verso; oppure nessun numero quando il tetto scatta, solo la direzione. *Risposta consigliata: 20 punti, con il report che dice «a decidere è il tetto» e mostra gli euro scoperti.*
-2. **Quali obiettivi si toccano in ciascun verso?** In riduzione la spec ammette anche quelli vicini e quelli importanti, per esempio l'anticipo casa a 6 anni; in aumento solo i desiderabili oltre 10 anni. La voce 4.2 del programma proponeva «solo sugli obiettivi lontani e non essenziali» per entrambi. *Risposta consigliata: la regola asimmetrica della spec, perché una soglia di orizzonte in riduzione farebbe risalire le azioni vicino alla scadenza.*
+1. **Il tetto verso meno azioni: 20 punti?** Fino a circa 53 anni, nell'esempio, è il tetto a decidere e non lo scarto (§6): questo numero è, in pratica, il suggerimento che leggerà chi è giovane. Alternative: 10 punti, come nell'altro verso; oppure nessun numero quando il tetto scatta, solo la direzione. *Risposta consigliata: 20 punti, con il report che dice «a decidere è il tetto» e mostra gli euro scoperti.* **Risposta del proprietario (1/1/2027): come consigliato.**
+2. **Quali obiettivi si toccano in ciascun verso?** In riduzione la spec ammette anche quelli vicini e quelli importanti, per esempio l'anticipo casa a 6 anni; in aumento solo i desiderabili oltre 10 anni. La voce 4.2 del programma proponeva «solo sugli obiettivi lontani e non essenziali» per entrambi. *Risposta consigliata: la regola asimmetrica della spec, perché una soglia di orizzonte in riduzione farebbe risalire le azioni vicino alla scadenza.* **Risposta del proprietario (1/1/2027): come consigliato.**
 
 ## 16. Cosa resta al proprietario
 
