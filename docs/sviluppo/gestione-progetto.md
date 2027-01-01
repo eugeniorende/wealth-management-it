@@ -48,6 +48,8 @@ gh variable set PROJECT_NUMBER --repo eugeniorende/wealth-management-it --body N
 gh secret set PROJECT_TOKEN --repo eugeniorende/wealth-management-it
 ```
 
+Dall'1/1/2027 il workflow usa `pull_request` al posto di `pull_request_target`, che GitHub blocca nei repository pubblici dal 2/12/2026: le PR da un fork non vengono aggiunte. Se il passo fallisce con `unknown owner type`, il token è scaduto o non ha lo scope `project`: va rigenerato e rimesso nel secret.
+
 `PROJECT_TOKEN` è un token personale (classic con scope `project`, oppure fine-grained con accesso in lettura e scrittura ai Project dell'utente); il `GITHUB_TOKEN` del workflow non può scrivere su un Project dell'utente.
 
 ## Solo dall'interfaccia web
