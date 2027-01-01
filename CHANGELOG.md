@@ -513,6 +513,11 @@ Le note di ogni iterazione, fino alla 0.10.0 tenute in fondo a ciascun `SKILL.md
 
 ### it-pianificazione-obiettivi
 
+#### v0.30 (plugin 0.16.0)
+- `aggiustamento-target.py`, opzione a richiesta nello Step 8 e comando `/aggiustamento-target`: accanto ai target del piano, che non cambiano, la quota azionaria che quest'anno compenserebbe lo scarto tra il capitale umano e quello di un lavoro neutro, con gate asimmetrico, tetti, euro scoperti e sensibilità.
+- Reference `aggiustamento-target.md`; rimandi in `capitale-umano.md` e `glide-path.md`; un anti-pattern: la quota aggiustata non è il nuovo target.
+- `glidepath-obiettivi.py --json` porta `priorita` e `dati_esempio`.
+
 #### v0.29 (plugin 0.16.0)
 - Profili del capitale umano ricalibrati (`p_u` di `privato_stabile` 0,02; `sigma_h` 0,05 per `pubblico`, 0,10 per `privato_stabile`, 0,15 per `privato_ciclico`), con fonte e natura per ogni parametro; in `capitale-umano.md` le fonti, le formule e «Dove leggere il tasso privo di rischio».
 - `importa-rendimenti.py`, la serie azionaria non USA dalla libreria di French; `montecarlo-obiettivi.py` e `decumulo-obiettivi.py` dichiarano la serie letta; `mercati-e-correlazione.md` con la sezione «Una serie non USA».
@@ -781,6 +786,9 @@ Roadmap:
 - ✅ Modulazione della banda per la volatilità della classe: fatta in v0.5 (fattore clampato sulla 5/25, con la tensione teorica documentata onestamente), oltre l'allargamento cost-aware
 
 ### it-revisione
+
+#### v0.15 (plugin 0.16.0)
+- Chi usa l'aggiustamento dei target dal capitale umano lo rifà con i JSON dell'anno: una frase nel passo 3 e una riga nella sezione «Capitale umano» del template. Contratto di input e cruscotto non cambiano.
 
 #### v0.14 (plugin 0.16.0)
 - `genera-cruscotto.py` rifiuta i JSON ottenuti con una serie storica propria (`serie_storica`): sono prove di robustezza. Vale anche per netto e ponte della pensione che li hanno letti con `--from`; il messaggio è spiegato nel passo «Cruscotto grafico».

@@ -2928,6 +2928,134 @@ def t_o4_at_igiene():
         assert not trovate and not re.search(r"\bdevi\b", testo), (dove, trovate)
 
 
+@test("O4 aggiustamento: gli esempi della reference sono quelli dello script")
+def t_o4_at_reference():
+    ref = _testo_obiettivi("references/aggiustamento-target.md")
+    m = _modulo_obiettivi("aggiustamento-target.py")
+    euro, punti, decimale = m.euro, m._punti, lambda q: m.numero(q * 100, 1)
+    quota = lambda q: m.pct(q, 1)
+
+    def pretende(sezione, *attesi):
+        testo = ref.split(f"\n### {sezione}. ")[1].split("\n#")[0]
+        for atteso in attesi:
+            assert atteso in testo, f"esempio {sezione}: manca «{atteso}»"
+
+    def tabella(a):
+        righe = [f"| {v['nome']} | {quota(v['quota_originale'])} | " + (f"{quota(v['quota_aggiustata'])} | {punti(v['differenza'])} | "
+                 f"{euro(v['euro'])} |" if v["ammesso"] else "escluso: ") for v in a["voci"]]
+        q = a["quota_complessiva"]
+        return [*righe, f"| **Portafoglio** | {quota(q['originale'])} | {quota(q['aggiustata'])} | {punti(q['differenza'])} | "
+                        f"{euro(a['euro_mossi'])} |"]
+
+    def sensibilita(d):
+        a = d["aggiustamento"]
+        righe = [("caso base", d["scarto"]["euro"], a["punti_prima_del_tetto"], a["punti"])] + [
+            (r["variante"], r["scarto"], r["punti_prima_del_tetto"], r["punti"]) for r in d["sensibilita"]]
+        return [f"| {nome} | {euro(scarto)} | {decimale(prima)} | {decimale(dopo)} |" for nome, scarto, prima, dopo in righe]
+
+    def conto(d):
+        a = d["aggiustamento"]
+        return [euro(d["scarto"]["persone"][0]["HC"]), euro(d["scarto"]["euro"]), euro(a["capitale_ammesso"]),
+                f"**{decimale(a['punti_prima_del_tetto'])}**", euro(a["euro_scoperti"])]
+
+    for caso in ("A", "C"):
+        d, _ = _at(caso)
+        pretende(caso, *tabella(d["aggiustamento"]), *sensibilita(d), *conto(d))
+    interruttore = ("--set", "AGGIUSTA_IN_AUMENTO=True")
+    chiuso, _ = _at("B58")
+    assert chiuso["aggiustamento"] is None
+    d, _ = _at("B58", *interruttore)
+    pretende("B", *tabella(d["aggiustamento"]), *sensibilita(d), *conto(d))
+    for caso, eta in (("B58", 58), ("B62", 62)):
+        d, _ = _at(caso, *interruttore)
+        a = d["aggiustamento"]
+        (v,) = [v for v in a["voci"] if v["ammesso"]]
+        pretende("B", f"| {eta} | {euro(d['scarto']['persone'][0]['HC'])} | {euro(d['scarto']['euro'])} | "
+                 f"{decimale(a['punti_prima_del_tetto'])} | {decimale(a['punti'])} | {quota(v['quota_aggiustata'])} | "
+                 f"{quota(a['quota_complessiva']['aggiustata'])} | {euro(a['euro_scoperti'])} |")
+    # il piano già in corso: la differenza sul target del calendario, non la quota «dopo»
+    q = _at("C", "--set", "ANNO_PIANO=15")[0]["aggiustamento"]["quota_complessiva"]
+    uso = ref.split("\n## L'anno del piano e la quota del portafoglio\n")[1].split("\n## ")[0]
+    for atteso in (quota(q["originale"]), quota(q["aggiustata"]), punti(q["differenza"]), quota(q["calendario"]),
+                   quota(q["calendario"] + q["differenza"])):
+        assert atteso in uso, f"anno 15: manca «{atteso}»"
+
+    # il tetto per età, dalla proiezione dell'esempio del plugin
+    proiezione = {r["eta"]: r for r in _lente_at(_cu_esempio())["proiezione"]}
+    per_eta = ref.split("\n## Il tetto per età\n")[1].split("\n## ")[0]
+    for eta, attesi in ((35, "117,5"), (45, "42,4"), (50, "27,1"), (53, "20,3"), (55, "16,5"), (60, "8,6")):
+        r = proiezione[eta]
+        scarto = r["HC"] * (0.30 - m.quota_neutro())
+        rapporto = decimale(scarto / r["portafoglio"])
+        assert rapporto == attesi, (eta, rapporto)
+        riga = f"| {eta} | {euro(r['HC'])} | {euro(scarto)} | {euro(r['portafoglio'])} | {rapporto} |"
+        assert riga in per_eta, f"tetto per età: manca «{riga}»"
+
+    # quanto costa scendere dal 65% al 45%: il versamento dell'obiettivo d'esempio
+    pmt = _modulo_obiettivi("motore_bootstrap.py").pmt_glide
+    prima, dopo = (pmt(100000 * 1.02 ** 20, 0, rendimento, 0.015, 20, 7) for rendimento in (0.055, 0.043))
+    assert (euro(prima), euro(dopo), m.numero((dopo / prima - 1) * 100)) == ("€384", "€425", "11"), (prima, dopo)
+    assert all(x in ref for x in ("€384", "€425", "+11%", "5,5%", "4,3%"))
+
+    # i parametri, e di chi sono
+    for riga in (f"| `TETTO_RIDUZIONE` | {m.numero(m.TETTO_RIDUZIONE * 100)} punti |", f"| `_TETTO_AUMENTO` | {m.numero(m._TETTO_AUMENTO * 100)} punti |",
+                 f"| `_ORIZZONTE_MINIMO` | {m._ORIZZONTE_MINIMO} anni |", f"| `_PROFILO_NEUTRO` | `{m._PROFILO_NEUTRO}`, {m.pct(m.quota_neutro(), 0)} |"):
+        assert riga in ref, f"parametri: manca «{riga}»"
+    assert "Il lavoro neutro, i due tetti e le regole di ammissione sono scelte del progetto" in ref
+    assert "verificato:" not in ref.lower(), "la reference non contiene norme: niente marcatore"
+
+
+@test("O4 aggiustamento: skill, comando e revisione dicono quando si usa e quando no")
+def t_o4_at_testi():
+    def leggi(*rel):
+        with open(os.path.join(ROOT, *rel), encoding="utf-8") as f:
+            return f.read()
+    skill, ref = _testo_obiettivi("SKILL.md"), _testo_obiettivi("references/aggiustamento-target.md")
+    passo = skill.split("\n### Step 8 ")[1].split("\n### Step 9 ")[0]
+    lente, opzione, look = (passo.index(x) for x in ("**lente, non un target**", "**Opzione: l'aggiustamento dei target.**",
+                                                     "**Look-through del portafoglio.**"))
+    assert lente < opzione < look, "l'opzione sta dopo «lente, non un target» e prima del look-through"
+    paragrafo = passo[opzione:look]
+    for atteso in ('glidepath-obiettivi.py" pianificatore-obiettivi.xlsx --json glide.json', "--json cu.json",
+                   'aggiustamento-target.py" --from glide.json --from cu.json', "references/aggiustamento-target.md",
+                   "solo se l'utente la chiede", "AGGIUSTA_IN_AUMENTO=True", "di tua iniziativa",
+                   "target originale", "tetto", "scoperto", "sensibilità", "file dell'utente"):
+        assert atteso in paragrafo, f"SKILL.md, Step 8: manca «{atteso}»"
+    assert "aggiustamento-target" in skill.split("\n## Anti-pattern")[1].split("\n## ")[0], "manca l'anti-pattern"
+    assert "`references/aggiustamento-target.md`" in skill.split("\n## Riferimenti")[1]
+    assert "### Step 10" not in skill and len(skill.splitlines()) <= 499, len(skill.splitlines())
+
+    comando = leggi("commands", "aggiustamento-target.md")
+    assert "Step 8" in comando and "non è consulenza" in comando, comando
+    for dove, testo in (("reference", ref), ("paragrafo della skill", paragrafo), ("comando", comando)):
+        trovate = re.findall(r"\b(?:devi|ti conviene|ti consigli\w*|compra|vendi|raccomandiamo)\b", testo.lower())
+        assert not trovate, (dove, trovate)
+
+    # la reference dice com'è fatto l'opzione: gate, costanti di --set, sensibilità
+    for atteso in ("`ANNO_PIANO`", "`TETTO_RIDUZIONE`", "`AGGIUSTA_IN_AUMENTO`", "non è consulenza", "`capitale-umano.md`"):
+        assert atteso in ref, f"reference: manca «{atteso}»"
+
+    cu = _testo_obiettivi("references/capitale-umano.md")
+    apertura, diagnosi = cu.split("\n## Indice")[0], cu.split("\n2. **Esposizione azionaria.**")[1].split("\n3. ")[0]
+    assert "**lente**, non un target" in apertura and "non un target" in diagnosi
+    assert all("`aggiustamento-target.md`" in x for x in (apertura, diagnosi)), "capitale-umano.md non rimanda all'opzione"
+    collegamento = _testo_obiettivi("references/glide-path.md").split("\n## Il collegamento con it-rebalance")[1].split("\n## ")[0]
+    assert "aggiustamento-target.md" in collegamento and "calendario originale" in collegamento, collegamento
+
+    revisione = leggi("skills", "it-revisione", "SKILL.md")
+    contratto = next(r for r in revisione.splitlines() if r.startswith("| Capitale umano |"))
+    assert "/aggiustamento-target" in revisione and "JSON dell'anno" in revisione
+    assert "non un target" in contratto and "aggiustamento" not in contratto, "il contratto di input non cambia"
+    sezione = leggi("skills", "it-revisione", "assets", "template-revisione.md").split("\n### Capitale umano")[1].split("\n### ")[0]
+    assert "non un target" in sezione and "Aggiustamento dei target" in sezione and "JSON dell'anno" in sezione, sezione
+
+    d1 = next(r for r in leggi("docs", "sviluppo", "specs", "2026-10-25-capitale-umano-design.md").splitlines() if r.startswith("| D1 |"))
+    assert "Lente diagnostica (A)" in d1 and "precisata il 1/1/2027" in d1 \
+        and "2027-01-01-ondata-4-aggiustamento-target-design.md" in d1, d1
+    flusso = next(r for r in leggi("README.md").splitlines() if r.startswith("Il flusso end-to-end"))
+    assert "come lente e non come target" in flusso and "aggiustamento" in flusso, flusso
+
+
 @test("allocatore-capitale: invariante — la somma allocata è il capitale dato")
 def t_allocatore():
     xlsx = _excel_test([
@@ -9558,7 +9686,7 @@ def t_ce_documentazione():
     step8 = skill.split("Step 8")[1]
     assert "${CLAUDE_SKILL_DIR}/assets/importa-composizione-etf.py" in step8 and "--strumento" in step8
     assert step8.index("importa-composizione-etf.py") < step8.index("capitale-umano.py\" --dati"), step8[:600]
-    assert "references/composizione-etf.md" in skill and 'version: "0.29"' in skill
+    assert "references/composizione-etf.md" in skill and 'version: "0.30"' in skill
     ref = open(os.path.join(ob, "references", "composizione-etf.md"), encoding="utf-8").read()
     for parola in ("iShares", "Xtrackers", "Vanguard", "Amundi", "SPDR", "ICB", "da confermare", "non si ridistribuisc",
                    "${CLAUDE_SKILL_DIR}/assets/importa-composizione-etf.py"):
@@ -9571,7 +9699,7 @@ def t_ce_documentazione():
     t16 = open(os.path.join(ROOT, "ROADMAP.md"), encoding="utf-8").read().split("**T16")[1]
     assert "composizione-etf" in t16 and "Look-through" in t16 and "tedesc" in t16, t16[:400]
     readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
-    assert "Tutti i 19 script" in readme and "importa-composizione-etf.py" in readme
+    assert "Tutti i 21 script" in readme and "importa-composizione-etf.py" in readme
     assert "importatore della composizione" in open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8").read().lower()
 
 
@@ -12682,13 +12810,13 @@ def t_lt_documentazione():
     skill = open(os.path.join(ob, "SKILL.md"), encoding="utf-8").read()
     step8 = skill.split("Step 8")[1]
     assert "${CLAUDE_SKILL_DIR}/assets/look-through-portafoglio.py" in step8 and "--posizioni" in step8 and "--isin" in step8
-    assert 'version: "0.29"' in skill and "look-through-portafoglio.py" in skill.split("## Riferimenti")[1]
+    assert 'version: "0.30"' in skill and "look-through-portafoglio.py" in skill.split("## Riferimenti")[1]
     ref = open(os.path.join(ob, "references", "composizione-etf.md"), encoding="utf-8").read()
     for parola in ("look-through", "titolo", "ISIN", "a mano", "copertura", "minimo"):
         assert parola in ref, parola
     assert "isin" in open(os.path.join(ob, "references", "capitale-umano.md"), encoding="utf-8").read()
     rev = open(os.path.join(SKILLS, "it-revisione", "SKILL.md"), encoding="utf-8").read()
-    assert 'version: "0.14"' in rev
+    assert 'version: "0.15"' in rev
     contratto = rev.split("### Contratto di input")[1].split("\n## ")[0]
     assert "look-through-portafoglio.py" in contratto and "senza_composizione" in contratto
     for parola in ("regioni", "M49", "Taiwan", "strumento;dimensione;voce;peso;isin", "valuta", "--copertura", "Cambio", "ISO 4217"):
@@ -12700,7 +12828,7 @@ def t_lt_documentazione():
     assert "look-through" in rev.split("### 3. Avanzamento")[1].split("### 4.")[0].lower()
     assert "look-through" in rev.split("### 6. Cruscotto grafico")[1].split("\n## ")[0].lower()
     readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
-    assert "Tutti i 19 script" in readme and "look-through-portafoglio.py" in readme
+    assert "Tutti i 21 script" in readme and "look-through-portafoglio.py" in readme
     assert "look-through" in readme.split("### Dove vanno i tuoi dati")[1].split("\n### ")[0].lower()
     assert "look-through" in open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8").read().split("## v0.11.0")[0].lower()
     t16 = open(os.path.join(ROOT, "ROADMAP.md"), encoding="utf-8").read().split("**T16")[1]

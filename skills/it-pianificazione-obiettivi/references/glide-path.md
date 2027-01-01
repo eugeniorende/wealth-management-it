@@ -88,6 +88,8 @@ La maggior parte degli obiettivi è terminante (casa, università, auto, viaggio
 
 Il calendario di glide path è il **programma di spostamento dei target** che `it-rebalance` esegue. Ogni anno il target di un secchiello in de-risking si abbassa, e `it-rebalance` vende azionario per comprare obbligazionario/liquidità.
 
+Si esegue sempre il calendario originale: l'aggiustamento dal capitale umano (`aggiustamento-target.md`) è un'opzione a richiesta, vale un anno e non lo modifica.
+
 ⚠️ **Ogni vendita in Italia è un evento fiscale** (vedi `it-rebalance` e `it-tax-optimization`): non esiste il tax-deferred. Quindi il de-risking non è gratis — genera plus/minus da gestire. Implicazioni:
 - Il de-risking graduale (un po' all'anno) distribuisce gli eventi fiscali nel tempo, evitando di realizzare tutto in un colpo.
 - Dove possibile, coordinare le vendite del de-risking con lo zainetto fiscale (compensare le plus con minus pregresse in scadenza).

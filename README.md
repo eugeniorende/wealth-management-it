@@ -61,7 +61,7 @@ Le skill non sono isolate: formano un sistema dove le vendite generano eventi fi
         └────────────────────────────────────────────────┘
 ```
 
-Il flusso end-to-end: `it-pianificazione-obiettivi` definisce obiettivi e allocazioni (e, con lo Step 8, mette il portafoglio dentro la ricchezza totale: capitale umano e pensione futura, come lente e non come target) → l'obiettivo pensione passa a `it-pianificazione`/`it-pianificazione-autonomi` → `it-rebalance` mantiene le allocazioni ed esegue il glide path → `it-tax-optimization` ottimizza la fiscalità delle vendite. Le due skill previdenziali sono gemelle ma con regimi opposti: il dipendente deduce il fondo pensione dall'IRPEF; il forfettario, tassato con imposta sostitutiva, NON lo deduce.
+Il flusso end-to-end: `it-pianificazione-obiettivi` definisce obiettivi e allocazioni (e, con lo Step 8, mette il portafoglio dentro la ricchezza totale: capitale umano e pensione futura, come lente e non come target; a richiesta, `aggiustamento-target.py` mostra accanto ai target invariati la quota che compenserebbe lo scarto da un lavoro neutro) → l'obiettivo pensione passa a `it-pianificazione`/`it-pianificazione-autonomi` → `it-rebalance` mantiene le allocazioni ed esegue il glide path → `it-tax-optimization` ottimizza la fiscalità delle vendite. Le due skill previdenziali sono gemelle ma con regimi opposti: il dipendente deduce il fondo pensione dall'IRPEF; il forfettario, tassato con imposta sostitutiva, NON lo deduce.
 
 ## Test
 
@@ -71,7 +71,7 @@ La suite di test protegge la meccanica di calcolo di tutti gli script:
 python tests/run_tests.py
 ```
 
-La suite conta 317 test (il numero è l'unico nel README e un test di igiene lo confronta con i decoratori `@test` del runner) e gira in qualche minuto (i più lenti sono i test nel browser e quelli che ricalcolano gli Excel con LibreOffice), con le dipendenze dei Prerequisiti e, per quei test, Playwright con Chromium e LibreOffice. Coprono: igiene del repo e della CI (manifest, pipe nei workflow, disclaimer nei comandi, valori normativi superati), compilazione, parser previdenziali su fixture sintetiche, valori chiusi (proiezione INPS, netto pensione, detrazione pensionati nell'Excel), invarianti di allocatore, Monte Carlo e bootstrap, gli Excel ricalcolati in locale italiano (nessuna cella in errore, cache aggiornate), le regressioni dei bug trovati con l'uso e con l'audit, la lente del capitale umano (valori chiusi, Monte Carlo riproducibile, il caso di Ibbotson et al. 2007), il fabbisogno di protezione (valori chiusi, prestazioni ai superstiti e di inabilità, detrazione dei premi, nessuna raccomandazione nelle uscite), l'importatore della composizione degli ETF (layout sintetici dei cinque emittenti, esclusioni, fusione del CSV), il look-through del portafoglio (valori chiusi, chiave dei titoli, sezione del cruscotto) e la freshness dei dati normativi. Diverse regressioni sono state validate per mutazione: rompendo deliberatamente il codice, i test falliscono.
+La suite conta 319 test (il numero è l'unico nel README e un test di igiene lo confronta con i decoratori `@test` del runner) e gira in qualche minuto (i più lenti sono i test nel browser e quelli che ricalcolano gli Excel con LibreOffice), con le dipendenze dei Prerequisiti e, per quei test, Playwright con Chromium e LibreOffice. Coprono: igiene del repo e della CI (manifest, pipe nei workflow, disclaimer nei comandi, valori normativi superati), compilazione, parser previdenziali su fixture sintetiche, valori chiusi (proiezione INPS, netto pensione, detrazione pensionati nell'Excel), invarianti di allocatore, Monte Carlo e bootstrap, gli Excel ricalcolati in locale italiano (nessuna cella in errore, cache aggiornate), le regressioni dei bug trovati con l'uso e con l'audit, la lente del capitale umano (valori chiusi, Monte Carlo riproducibile, il caso di Ibbotson et al. 2007), il fabbisogno di protezione (valori chiusi, prestazioni ai superstiti e di inabilità, detrazione dei premi, nessuna raccomandazione nelle uscite), l'importatore della composizione degli ETF (layout sintetici dei cinque emittenti, esclusioni, fusione del CSV), il look-through del portafoglio (valori chiusi, chiave dei titoli, sezione del cruscotto) e la freshness dei dati normativi. Diverse regressioni sono state validate per mutazione: rompendo deliberatamente il codice, i test falliscono.
 
 ### Copertura degli strumenti
 
@@ -82,7 +82,7 @@ Per ogni strumento del plugin, i test che lo esercitano (contati dal runner: que
 |---|---|
 | `it-pianificazione/assets/importa-previdenza.py` | 61: O2 cruscotto ×4; O2 volatilità ×7; O3 profili; O3 quota permanente ×4; O3 seguiti ×3; O4 cruscotto ×3 … |
 | `it-pianificazione/assets/montecarlo-pensione.py` | 53: O2 cruscotto ×4; O3 seguiti ×6; O3 serie ×7; O4 cruscotto ×3; O4 cruscotto nel browser; T12 --json previdenziali … |
-| `it-pianificazione/assets/motore_bootstrap.py` | 30: O2 nucleo ×6; O3 importatore; O3 seguiti ×6; O3 serie ×2; O4 aggiustamento ×2; T12 rami avanzati … |
+| `it-pianificazione/assets/motore_bootstrap.py` | 31: O2 nucleo ×6; O3 importatore; O3 seguiti ×6; O3 serie ×2; O4 aggiustamento ×3; T12 rami avanzati … |
 | `it-pianificazione/assets/netto-pensione.py` | 61: O2 cruscotto ×4; O2 volatilità; O3 profili; O3 seguiti ×4; O4 coerenza; O4 cruscotto ×3 … |
 | `it-pianificazione/assets/ponte-pensione.py` | 56: O2 cruscotto ×4; O3 profili; O3 seguiti ×5; O3 serie ×5; O4 cruscotto ×3; O4 cruscotto nel browser … |
 | `it-pianificazione/assets/proiezione-inps.py` | 57: O2 cruscotto ×4; O2 volatilità; O3 profili; O3 seguiti ×3; O4 coerenza; O4 cruscotto ×3 … |
@@ -90,19 +90,19 @@ Per ogni strumento del plugin, i test che lo esercitano (contati dal runner: que
 | `it-pianificazione/assets/rendimenti-storici.csv` | 13: O3 importatore ×3; O3 seguiti ×2; O3 serie; obiettivi ×2; pensione; ponte-pensione … |
 | `it-pianificazione/assets/riscatto-laurea.py` | 46: O2 cruscotto ×4; O3 profili; O3 seguiti ×3; O4 cruscotto ×3; O4 cruscotto nel browser; O4 reference … |
 | `it-pianificazione-autonomi/assets/proiezione-pensione-autonomi.xlsx` | 7: Excel previdenziali; T12 Excel; coerenza tra skill; proiezione-pensione-autonomi.xlsx ×4 |
-| `it-pianificazione-obiettivi/assets/aggiustamento-target.py` | 25: O3 seguiti; O4 aggiustamento ×20; T9 formati; T9 interfaccia ×2; igiene O4 aggiustamento |
+| `it-pianificazione-obiettivi/assets/aggiustamento-target.py` | 27: O3 seguiti; O4 aggiustamento ×22; T9 formati; T9 interfaccia ×2; igiene O4 aggiustamento |
 | `it-pianificazione-obiettivi/assets/allocatore-capitale.py` | 42: O2 cruscotto ×4; O3 seguiti ×3; O4 cruscotto ×3; O4 cruscotto nel browser; T16 look-through; T17 cruscotto ×16 … |
 | `it-pianificazione-obiettivi/assets/asset-location-optimizer.py` | 9: T9 formati; T9 interfaccia ×2; T9 lettore unico del pianificatore; asset-location; obiettivi ×3; smoke |
-| `it-pianificazione-obiettivi/assets/capitale-umano.py` | 100: O2 cruscotto ×4; O2 nucleo ×9; O2 volatilità; O3 R_F; O3 lente ×2; O3 profili ×2 … |
+| `it-pianificazione-obiettivi/assets/capitale-umano.py` | 101: O2 cruscotto ×4; O2 nucleo ×9; O2 volatilità; O3 R_F; O3 lente ×2; O3 profili ×2 … |
 | `it-pianificazione-obiettivi/assets/decumulo-obiettivi.py` | 16: O3 seguiti ×2; O3 serie ×5; T12 rami avanzati; T9 formati; T9 interfaccia ×2; decumulo-obiettivi … |
 | `it-pianificazione-obiettivi/assets/esempio-composizione.csv` | 36: O2 cruscotto ×4; O3 seguiti ×2; O4 cruscotto ×3; O4 cruscotto nel browser; T15 capitale umano; T16 composizione ETF … |
 | `it-pianificazione-obiettivi/assets/fabbisogno-protezione.py` | 62: O2 cruscotto ×4; O2 nucleo; O3 profili; O3 seguiti ×3; O4 coerenza; O4 cruscotto ×3 … |
-| `it-pianificazione-obiettivi/assets/glidepath-obiettivi.py` | 67: O2 cruscotto ×4; O3 seguiti ×3; O4 aggiustamento ×21; O4 cruscotto ×3; O4 cruscotto nel browser; T12 rami avanzati … |
+| `it-pianificazione-obiettivi/assets/glidepath-obiettivi.py` | 69: O2 cruscotto ×4; O3 seguiti ×3; O4 aggiustamento ×23; O4 cruscotto ×3; O4 cruscotto nel browser; T12 rami avanzati … |
 | `it-pianificazione-obiettivi/assets/importa-composizione-etf.py` | 24: O3 seguiti ×2; T16 composizione ETF ×14; T16 look-through ×5; T9 formati; T9 interfaccia ×2 |
 | `it-pianificazione-obiettivi/assets/importa-rendimenti.py` | 25: O3 importatore ×8; O3 reference; O3 seguiti ×7; O3 serie ×6; T9 formati; T9 interfaccia ×2 |
 | `it-pianificazione-obiettivi/assets/look-through-portafoglio.py` | 46: O2 cruscotto ×4; O2 nucleo; O3 seguiti ×3; O4 cruscotto ×3; O4 cruscotto nel browser; T16 look-through ×9 … |
 | `it-pianificazione-obiettivi/assets/montecarlo-obiettivi.py` | 57: O2 cruscotto ×4; O3 seguiti ×6; O3 serie ×5; O4 cruscotto ×3; O4 cruscotto nel browser; T16 look-through … |
-| `it-pianificazione-obiettivi/assets/pianificatore-obiettivi.xlsx` | 73: O2 cruscotto ×4; O3 seguiti ×3; O4 aggiustamento ×21; O4 cruscotto ×3; O4 cruscotto nel browser; T12 Excel ×2 … |
+| `it-pianificazione-obiettivi/assets/pianificatore-obiettivi.xlsx` | 75: O2 cruscotto ×4; O3 seguiti ×3; O4 aggiustamento ×23; O4 cruscotto ×3; O4 cruscotto nel browser; T12 Excel ×2 … |
 | `it-pianificazione-obiettivi/assets/profili-capitale-umano.csv` | 8: O3 profili ×2; O4 aggiustamento; O4 reference; T15 capitale umano ×2; freshness fiscale; runner |
 | `it-pianificazione-obiettivi/assets/rendimenti-storici.csv` | 13: O3 importatore ×3; O3 seguiti ×2; O3 serie; obiettivi ×2; pensione; ponte-pensione … |
 | `it-rebalance/assets/ribilanciamento-multibroker.py` | 52: O2 cruscotto ×4; O3 seguiti ×2; O4 cruscotto ×3; O4 cruscotto nel browser; T1; T16 look-through … |
@@ -192,9 +192,9 @@ Ogni skill ha una versione propria, nel campo `metadata.version` del frontmatter
 | 1 | `tax-loss-harvesting` | `it-tax-optimization` | ✅ v0.12 (minus/plus, multi-broker, dichiarativo RT/RW/IVAFE, Tobin tax 2026, cripto: base + avanzata + casi speciali, fisco delle polizze di rischio) + importatore estratti broker |
 | 2 | `financial-plan` | `it-pianificazione` | ✅ v0.17 (pensione dipendenti, importatore estratto INPS + fondo, proiezione INPS parametrica con sensibilità, Monte Carlo tasso sostituzione, riscatto della laurea, pensione ai superstiti e di inabilità) |
 | 2b | `financial-plan` | `it-pianificazione-autonomi` | ✅ v0.6 (pensione autonomi/forfettari, casse professionali, Excel, rivalsa e acconti del secondo anno) |
-| 2c | `financial-plan` + `investment-proposal` | `it-pianificazione-obiettivi` | ✅ v0.29 (goals-based, allocatore di capitale con split + 6 profili, Monte Carlo onesto + leva di rischio, importatore di una serie azionaria non USA, glide path, asset location, decumulo, capitale umano di una persona o di un nucleo di due redditi, importatore della composizione degli ETF con valuta e ISIN dei titoli, look-through del portafoglio per settori, paesi, regioni, valute e titoli, fabbisogno di protezione in caso di morte e invalidità) |
+| 2c | `financial-plan` + `investment-proposal` | `it-pianificazione-obiettivi` | ✅ v0.30 (goals-based, allocatore di capitale con split + 6 profili, Monte Carlo onesto + leva di rischio, importatore di una serie azionaria non USA, glide path, asset location, decumulo, capitale umano di una persona o di un nucleo di due redditi, aggiustamento dei target dal capitale umano a richiesta, importatore della composizione degli ETF con valuta e ISIN dei titoli, look-through del portafoglio per settori, paesi, regioni, valute e titoli, fabbisogno di protezione in caso di morte e invalidità) |
 | 3 | `portfolio-rebalance` | `it-rebalance` | ✅ v0.9 (tax-aware con versamenti, aliquota per posizione e rientro misto, multi-broker, bande 5/25, prelievo in decumulo, sequenza di liquidazione, ordini CSV, piano in JSON per il cruscotto) |
-| 4 | `client-review` + `client-report` + `investment-proposal` (IPS) | `it-revisione` | ✅ v0.14 (revisione di sintesi, template report, tracker azioni, **generatore IPS in Word**, Excel, TWR, **cruscotto grafico** pubblicabile come Artifact, con il look-through del portafoglio (regioni e valute comprese) e il fabbisogno di protezione, il confronto con la revisione precedente e la versione anonimizzata da mostrare ad altri) |
+| 4 | `client-review` + `client-report` + `investment-proposal` (IPS) | `it-revisione` | ✅ v0.15 (revisione di sintesi, template report, tracker azioni, **generatore IPS in Word**, Excel, TWR, **cruscotto grafico** pubblicabile come Artifact, con il look-through del portafoglio (regioni e valute comprese) e il fabbisogno di protezione, il confronto con la revisione precedente e la versione anonimizzata da mostrare ad altri) |
 
 Le sei skill attive formano un sistema coordinato attorno a un flusso end-to-end: `it-pianificazione-obiettivi` definisce gli obiettivi e le allocazioni (a monte), le due skill previdenziali coprono il secchiello pensione, `it-rebalance` mantiene le allocazioni nel tempo, `it-tax-optimization` ottimizza la fiscalità delle vendite, e `it-revisione` è il **livello di sintesi** che una volta l'anno tiene insieme tutto in un quadro unico con azioni prioritizzate. Vedi la sezione "Architettura" sotto. Note: il goals-based, che nell'upstream è spezzato tra `financial-plan` (modellazione obiettivi) e `investment-proposal` (allocazione/IPS), nel fork è unificato in `it-pianificazione-obiettivi` con postura personale/educativa; e le skill upstream rivolte al consulente (`client-review`, `client-report`, in parte `investment-proposal`) sono riformulate per chi gestisce i propri soldi nell'unica `it-revisione`.
 
@@ -270,6 +270,7 @@ Comandi espliciti: sono scorciatoie che caricano la skill corrispondente, con gl
 ```
 /obiettivi         → it-pianificazione-obiettivi (pianificazione goals-based multi-obiettivo)
 /capitale-umano    → it-pianificazione-obiettivi (capitale umano e pensione nella ricchezza totale, per uno o due redditi: la lente diagnostica)
+/aggiustamento-target → it-pianificazione-obiettivi (opzione a richiesta: accanto ai target invariati, la quota azionaria che compenserebbe lo scarto del proprio lavoro da uno neutro)
 /protezione        → it-pianificazione-obiettivi (fabbisogno in caso di morte e invalidità totale, per uno o due redditi, e detrazione dei premi)
 /minusvalenze      → it-tax-optimization (ottimizzazione minus/plus, zainetto)
 /pensione          → it-pianificazione (pensione dipendenti: INPS + complementare + TFR)
@@ -283,7 +284,7 @@ Trigger automatico: ogni skill si attiva sui propri argomenti. `it-pianificazion
 
 ### Convenzioni degli script
 
-Tutti i 19 script del plugin seguono la stessa interfaccia, verificata dalla suite:
+Tutti i 21 script del plugin seguono la stessa interfaccia, verificata dalla suite:
 
 - `--help` descrive argomenti e opzioni; un argomento o un flag non riconosciuto ferma lo script con l'usage.
 - Codici d'uscita: **0** riuscito; **1** errore nei dati o nei parametri (file mancante o illeggibile, valori incoerenti, costante `--set` sconosciuta), con un messaggio che inizia per `ERRORE:` su stderr; **2** riga di comando non riconosciuta.

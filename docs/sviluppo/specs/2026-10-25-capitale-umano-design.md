@@ -12,7 +12,7 @@ Stato: spec da rivedere, 25/10/2026. Nasce dal brainstorming con il proprietario
 
 | # | Decisione | Scelta |
 |---|---|---|
-| D1 | Cosa produce | Lente diagnostica (A). L'aggiustamento dei target (B), l'ottimizzatore di ciclo di vita (C) e la polizza vita (D) restano sviluppi futuri |
+| D1 | Cosa produce | Lente diagnostica (A). L'aggiustamento dei target (B), l'ottimizzatore di ciclo di vita (C) e la polizza vita (D) restano sviluppi futuri. *(precisata il 1/1/2027: la lente resta lente; l'aggiustamento dei target è un'opzione a parte, a richiesta, vedi `2027-01-01-ondata-4-aggiustamento-target-design.md`)* |
 | D2 | Di chi | Una persona (C): un reddito da lavoro più la sua pensione, con la struttura dati pronta per un secondo reddito del nucleo |
 | D3 | Rischio del capitale umano | Profili predefiniti sovrascrivibili (A). La volatilità stimata dall'estratto INPS è uno sviluppo futuro |
 | D4 | Diagnosi | Tutte e cinque: bilancio totale, esposizione azionaria, proiezione, sovrapposizione settoriale, sensibilità |

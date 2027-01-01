@@ -2,7 +2,7 @@
 name: it-pianificazione-obiettivi
 description: "Pianificazione finanziaria per obiettivi (goals-based) per investitori privati italiani: più obiettivi (casa, figli, pensione integrativa, obiettivi liberi), ciascuno con orizzonte, importo e priorità, profilo di allocazione e piano di accumulo. Usa questa skill quando l'utente parla di pianificare gli investimenti, da dove iniziare, quanto mettere da parte al mese, fondo di emergenza, risparmiare per casa, figli, università, asset allocation per obiettivo, orizzonte e rischio, «ho X € e non so come allocarli», PAC, bucket strategy, probabilità di raggiungere un obiettivo, Monte Carlo del piano, glide path, capitale umano (reddito da lavoro nella ricchezza totale, «sono un'azione o un'obbligazione?»), fabbisogno di protezione («polizza vita», «se muoio», «se divento invalido»). È a monte di `it-rebalance`, che mantiene l'allocazione target. Postura educativa: mostra allocazioni-tipo come esempi, NON raccomanda titoli specifici, NON sceglie l'allocazione al posto dell'utente e NON è consulenza di investimento."
 metadata:
-  version: "0.29"
+  version: "0.30"
 ---
 
 # it-pianificazione-obiettivi
@@ -242,6 +242,16 @@ Il JSON ha la forma di `assets/esempio-capitale-umano.json` (persona, pensione, 
 
 È una **lente, non un target**: non modifica l'allocazione degli obiettivi né quella che `it-rebalance` mantiene, e la riga di equivalenza è un calcolo, non una raccomandazione. Profili, metodo, nucleo, volatilità, esempio svolto e limiti in `references/capitale-umano.md`.
 
+**Opzione: l'aggiustamento dei target.** Un altro strumento, che si chiede a parte: accanto ai target del piano, che non cambiano, mostra la quota azionaria che quest'anno compenserebbe lo scarto tra il capitale umano della persona e quello di un lavoro neutro. I due JSON si scrivono insieme, nella cartella di lavoro:
+
+```
+python "${CLAUDE_SKILL_DIR}/assets/glidepath-obiettivi.py" pianificatore-obiettivi.xlsx --json glide.json
+python "${CLAUDE_SKILL_DIR}/assets/capitale-umano.py" --dati capitale-umano.json --json cu.json
+python "${CLAUDE_SKILL_DIR}/assets/aggiustamento-target.py" --from glide.json --from cu.json [--set ANNO_PIANO=3]
+```
+
+Escono scarto in euro, punti per obiettivo entro un tetto (20 verso meno azioni, 10 verso più), euro scoperti e sensibilità; `ANNO_PIANO` dice da quanti anni è cominciato il piano. **Condotta**: l'opzione si lancia solo se l'utente la chiede; se la lente mostra un lavoro lontano dal neutro puoi dire che esiste, senza proporla. Non mettere `AGGIUSTA_IN_AUMENTO=True` di tua iniziativa, nemmeno quando il report spiega come: apre il verso «più azioni». Con la quota aggiustata riporta sempre target originale, tetto, scoperto e sensibilità. Non scriverla nei file dell'utente (pianificatore, IPS, target del ribilanciamento): se la vuole, la ricopia lui. Metodo, esempi e limiti in `references/aggiustamento-target.md`.
+
 **Look-through del portafoglio.** Con lo stesso `composizione.csv` si risponde a «cosa possiedo davvero, sommando gli ETF?»: settori, paesi (e le **regioni** che ne derivano, secondo l'ONU M49), **valute** e primi titoli aggregati su tutte le posizioni, pesati per controvalore.
 
 ```
@@ -418,6 +428,7 @@ Per ciascun obiettivo: importo target (nominale, con inflazione), rendimento att
 - ❌ **Doppio conteggio dell'obiettivo pensione**: il fondo pensione è un veicolo dedicato (it-pianificazione), non un generico secchiello di ETF. Instradarlo, non duplicarlo.
 - ❌ **Ottimizzare le allocazioni senza il fondo di emergenza in piedi**: è la fondazione, viene prima di tutto.
 - ❌ **Trattare l'allocazione proposta come definitiva**: ogni obiettivo ha un glide path (de-risking all'avvicinarsi), gestito poi da it-rebalance.
+- ❌ **Presentare la quota di `aggiustamento-target.py` come il nuovo target**: è un'opzione a richiesta, e il piano resta quello della pianificazione.
 - ❌ **Forzare una capacità di risparmio irrealistica** per far quadrare i conti: meglio un piano sostenibile e parziale che uno perfetto sulla carta e insostenibile.
 - ❌ **Presentare i rendimenti attesi come certezze**: sono ipotesi con ampia variabilità, vanno comunicati come range.
 
@@ -450,10 +461,11 @@ Workflow tipico end-to-end: l'utente parte da qui per definire obiettivi e alloc
 - `assets/decumulo-obiettivi.py` — simulazione del decumulo: probabilità di successo, sensibilità sul tasso di prelievo, dimostrazione del rischio di sequenza, confronto con/senza buffer, lente USA vs scenario globale (de-rating) (richiede numpy; usa rendimenti-storici.csv)
 - `references/mercati-e-correlazione.md` — le due correzioni di onestà al Monte Carlo: la **non-USA-centricità** (l'azionario mondiale rende ~5,2% reale vs gli USA eccezionali, fonte DMS; de-rating e calibrazione globale) e la **correlazione sistemica** tra obiettivi (un crollo li colpisce insieme; l'indipendenza sottostima il rischio che saltino tutti nello stesso scenario); in «Una serie non USA», come importare i rendimenti di altri mercati, usarli negli script e con quali limiti
 - `references/capitale-umano.md` — il capitale umano nella ricchezza totale: modello (Ibbotson, Milevsky, Chen e Zhu 2007), quota azionaria per profilo di lavoro, NASpI, le cinque diagnosi, esempio svolto, limiti e bibliografia verificata
+- `references/aggiustamento-target.md` — l'opzione che aggiusta i target per lo scarto del capitale umano da un lavoro neutro: formule, obiettivi ammessi, gate e tetti nei due versi, natura dei parametri, tre esempi svolti, che cosa fare del risultato, limiti
 - `references/fabbisogno-protezione.md` — il fabbisogno in caso di morte e di invalidità totale: le due misure (reddito perso e bisogni di chi resta) e come leggerle, chi dipende dal reddito, forma e scoperto, parametri con la loro natura (convenzione, norma, stima), limiti
 - `references/composizione-etf.md` — l'importatore della composizione degli ETF: dove si scarica il file delle posizioni per emittente, colonne riconosciute, esclusioni (liquidità, derivati, righe non classificate), stato dei layout verificati, limiti e licenza
 - `assets/capitale-umano.py` — la lente del capitale umano: bilancio patrimoniale totale, esposizione azionaria del portafoglio contro quella della ricchezza totale (con la riga di equivalenza), proiezione con fascia Monte Carlo, sovrapposizione settoriale, sensibilità; non modifica i target (richiede numpy)
-- `assets/aggiustamento-target.py` — dai JSON di `glidepath-obiettivi.py` e di `capitale-umano.py` (`--from`, servono entrambi), lo scarto in euro tra il capitale umano di ciascuna persona e quello di un lavoro neutro (`privato_stabile`); non modifica il piano, l'IPS né i target
+- `assets/aggiustamento-target.py` — dai JSON di `glidepath-obiettivi.py` e di `capitale-umano.py` (`--from`, servono entrambi), lo scarto in euro tra il capitale umano di ciascuna persona e quello di un lavoro neutro (`privato_stabile`) e, accanto ai target del piano, la quota azionaria che lo compenserebbe quest'anno, con tetto, euro scoperti e sensibilità; non modifica il piano, l'IPS né i target
 - `assets/profili-capitale-umano.csv` — i sei profili di lavoro (quota azionaria del capitale umano, premio ν, correlazione e volatilità del reddito, probabilità di perdere il lavoro, NASpI), con la fonte e la natura di ogni valore
 - `assets/esempio-capitale-umano.json` — dati d'esempio di `capitale-umano.py` (sviluppatore di 35 anni nel privato), da copiare nella cartella di lavoro e compilare
 - `assets/esempio-capitale-umano-nucleo.json` — lo stesso per un nucleo di due redditi (`persone`), con persone di fantasia
