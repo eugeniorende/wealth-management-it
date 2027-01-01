@@ -4,7 +4,14 @@ Le versioni del plugin `wealth-management-it`, dalla più recente. Le modifiche 
 
 Ogni skill ha anche una versione propria (`metadata.version` nel frontmatter di `SKILL.md`): la sua storia è in fondo, in «Storia delle skill».
 
-## Non rilasciato
+## v0.15.0 (01/01/2027)
+
+La 0.15.0 esce con tutto ciò che è su `develop` dalla 0.14.0 (decisione del proprietario, 1/1/2027): la prima parte dell'ondata 3 (calibrazione della lente e serie azionaria non USA), l'ondata 4 (protezione e aggiustamento dei target) e i seguiti qui sotto. La seconda parte dell'ondata 3 (NASpI e parametri 2027, issue #71) aspetta le circolari INPS di febbraio e va in una versione successiva: fino ad allora i dati normativi sono quelli del 2026.
+
+- **`--set` rifiuta ciò che non è una costante**: in tutti gli script che usano il motore condiviso, `--set` con il nome di una funzione, di una classe o di un modulo dello script è respinto come un refuso (`ERRORE: --set: costante sconosciuta o malformata`, rc 1). Prima `--set json=0` finiva in un traceback e `--set main=0` passava in silenzio, stampato tra gli override. Nessun numero cambia.
+- **`aggiustamento-target.py` dichiara le ipotesi della lente**: sotto «SCARTO DAL LAVORO NEUTRO» una riga riporta `R_F` e `NU_PENSIONE` con cui `capitale-umano.py` ha prodotto il suo JSON, e segnala quando sono diversi dal default; il JSON ha la chiave nuova `lente` (nulla se il JSON della lente non porta le costanti). Nessun numero cambia.
+- **Pesi settoriali MSCI ACWI della scheda del 30/11/2026** in `capitale-umano.py` (erano del 30/10/2026). **Output cambiati**: il confronto tra il settore del lavoro e il suo peso nel mercato mondiale (diagnosi 4 della lente) usa i pesi nuovi; la tecnologia scende dal 31,18% al 29,06%.
+- **Excel previdenziali**: nel foglio Coefficienti di `proiezione-pensione.xlsx` e `proiezione-pensione-autonomi.xlsx` la fonte cita anche il comunicato in GU Serie generale n. 252 del 29/10/2026. Nessuna formula toccata.
 
 - **Tabella strumenti ↔ test più veloce**: `tests/run_tests.py --tabella-test` passa da circa 25 secondi a meno di uno, con la stessa tabella. Sulla CI Windows superava il limite di 60 secondi del test che la confronta con il README, e il job `test-windows` falliva a tratti.
 - **Igiene della suite** (issue #72, dalla revisione finale dell'ondata 0): due test non dipendono più dalla data corrente. Il test del filtro `--only`/`--skip` controlla che il filtro selezioni il solo test di freshness, non che quel test passi: dalla scadenza dei marcatori di giugno 2026 avrebbe fermato la CI delle PR, che lo esclude apposta. `_json_esempio()` ferma l'età della persona della fixture a 37 anni, quella alla data dei cruscotti di prova (25/10/2026): prima l'età seguiva la data di oggi, e da metà settembre 2027 `ANNI=25` del Monte Carlo fino all'uscita e i valori chiusi della sezione Pensione non sarebbero più tornati. Solo test, nessun cambio agli script. Provato lanciando la suite con la data spostata (luglio e ottobre 2027, marzo 2029).
@@ -524,22 +531,27 @@ Le note di ogni iterazione, fino alla 0.10.0 tenute in fondo a ciascun `SKILL.md
 
 ### it-pianificazione-obiettivi
 
-#### v0.30 (plugin 0.16.0)
+#### v0.31 (plugin 0.15.0)
+- `aggiustamento-target.py` dichiara nel report e nel JSON (`lente`) le ipotesi con cui è stata prodotta la lente.
+- `--set` rifiuta il nome di una funzione, di una classe o di un modulo in tutti gli script della skill.
+- Pesi settoriali MSCI ACWI della scheda del 30/11/2026.
+
+#### v0.30 (plugin 0.15.0)
 - `aggiustamento-target.py`, opzione a richiesta nello Step 8 e comando `/aggiustamento-target`: accanto ai target del piano, che non cambiano, la quota azionaria che quest'anno compenserebbe lo scarto tra il capitale umano e quello di un lavoro neutro, con gate asimmetrico, tetti, euro scoperti e sensibilità.
 - Reference `aggiustamento-target.md`; rimandi in `capitale-umano.md` e `glide-path.md`; un anti-pattern: la quota aggiustata non è il nuovo target.
 - `glidepath-obiettivi.py --json` porta `priorita` e `dati_esempio`.
 
-#### v0.29 (plugin 0.16.0)
+#### v0.29 (plugin 0.15.0)
 - Profili del capitale umano ricalibrati (`p_u` di `privato_stabile` 0,02; `sigma_h` 0,05 per `pubblico`, 0,10 per `privato_stabile`, 0,15 per `privato_ciclico`), con fonte e natura per ogni parametro; in `capitale-umano.md` le fonti, le formule e «Dove leggere il tasso privo di rischio».
 - `importa-rendimenti.py`, la serie azionaria non USA dalla libreria di French; `montecarlo-obiettivi.py` e `decumulo-obiettivi.py` dichiarano la serie letta; `mercati-e-correlazione.md` con la sezione «Una serie non USA».
 - Una copia della serie del plugin vale come il default; una serie propria si legge anche con punto e virgola e virgola decimale; `importa-rendimenti.py --json -`; `importa-composizione-etf.py --out -` è un errore (issue #81).
 - `capitale-umano.md`: la volatilità personale dall'estratto INPS con la quota che resta tra il 20% e il 40%.
 
-#### v0.28 (plugin 0.16.0)
+#### v0.28 (plugin 0.15.0)
 - `fabbisogno-protezione.py` e `capitale-umano.py`: file d'esempio riconosciuti anche per percorso; redditi fino all'età finale quando la pensione è oltre, anche nel capitale umano della lente; avvisi su capienza, partner a carico e quota di spese più precisi; ipotesi nel report; `capitale-umano.py --json -`.
 - Step 9 alleggerito: schema di `a_carico` e `bisogni`, convenzioni e lettura delle misure nella reference `fabbisogno-protezione.md`, con i nuovi limiti dichiarati. La description nomina di nuovo l'università.
 
-#### v0.27 (plugin 0.16.0)
+#### v0.27 (plugin 0.15.0)
 - Step 9, il fabbisogno di protezione: `fabbisogno-protezione.py` con `esempio-protezione.json`, reference `fabbisogno-protezione.md`, comando `/protezione`, schema di `protezione.json`; `capitale-umano.py --json` con costanti, dati per persona e flussi annui; limiti di `capitale-umano.md` con il rimando.
 
 #### v0.26 (plugin 0.14.0)
@@ -614,7 +626,7 @@ Roadmap:
 
 ### it-tax-optimization
 
-#### v0.12 (plugin 0.16.0)
+#### v0.12 (plugin 0.15.0)
 - Reference `polizze-rischio.md`: detrazione dei premi delle polizze di rischio, tetti, tetto alle spese, righi del 730, capitale incassato; righe nuove nella mappa dei testi unici.
 
 #### v0.11 (plugin 0.11.0)
@@ -662,12 +674,16 @@ Da estendere in iterazioni successive:
 
 ### it-pianificazione
 
-#### v0.17 (plugin 0.16.0)
+#### v0.18 (plugin 0.15.0)
+- `--set` rifiuta il nome di una funzione, di una classe o di un modulo in tutti gli script della skill.
+- `proiezione-pensione.xlsx`: la fonte del foglio Coefficienti cita anche il comunicato in GU n. 252 del 29/10/2026.
+
+#### v0.17 (plugin 0.15.0)
 - `montecarlo-pensione.py` e `ponte-pensione.py` dichiarano la serie storica letta con `FILE_STORICO` (riga nel report, avviso sotto i 50 anni, `serie_storica` nel JSON) e danno un errore chiaro se il file non è valido; rimando a «Una serie non USA» nella reference `montecarlo-pensione.md`.
 - Una copia della serie del plugin vale come il default; una serie propria si legge anche con punto e virgola e virgola decimale (issue #81).
 - `importa-previdenza.py`: due indicazioni per `sigma_h`, con la quota che resta al 20% e al 40% (`QUOTA_PERMANENTE_ALTA`); il parametro pronto resta quello al 20%.
 
-#### v0.16 (plugin 0.16.0)
+#### v0.16 (plugin 0.15.0)
 - Reference `superstiti-e-invalidita.md`: pensione ai superstiti, pensione di inabilità, assegno ordinario, Gestione Separata, fondo pensione e TFR in caso di morte.
 
 #### v0.15 (plugin 0.14.0)
@@ -735,6 +751,9 @@ Roadmap:
 
 ### it-pianificazione-autonomi
 
+#### v0.7 (plugin 0.15.0)
+- `proiezione-pensione-autonomi.xlsx`: la fonte del foglio Coefficienti cita anche il comunicato in GU n. 252 del 29/10/2026.
+
 #### v0.6 (plugin 0.13.0)
 - Coefficienti di trasformazione 2027-2028 (decreto direttoriale del 16/10/2026) nel foglio Coefficienti di `proiezione-pensione-autonomi.xlsx`, nella reference della Gestione Separata e nella descrizione dell'Excel, che dice cosa fare della copia già compilata.
 
@@ -761,7 +780,7 @@ Roadmap:
 
 ### it-rebalance
 
-#### v0.9 (plugin 0.16.0)
+#### v0.9 (plugin 0.15.0)
 - `ribilanciamento-multibroker.py --json -` è un errore, prima di scrivere gli ordini: il JSON del piano va in un file (issue #81).
 
 #### v0.8 (plugin 0.12.0)
@@ -798,17 +817,17 @@ Roadmap:
 
 ### it-revisione
 
-#### v0.15 (plugin 0.16.0)
+#### v0.15 (plugin 0.15.0)
 - Chi usa l'aggiustamento dei target dal capitale umano lo rifà con i JSON dell'anno: una frase nel passo 3 e una riga nella sezione «Capitale umano» del template. Contratto di input e cruscotto non cambiano.
 
-#### v0.14 (plugin 0.16.0)
+#### v0.14 (plugin 0.15.0)
 - `genera-cruscotto.py` rifiuta i JSON ottenuti con una serie storica propria (`serie_storica`): sono prove di robustezza. Vale anche per netto e ponte della pensione che li hanno letti con `--from`; il messaggio è spiegato nel passo «Cruscotto grafico».
 - `genera-cruscotto.py` con `--json -` o `-o -` e `genera-ips.py -`: errore che chiede il nome di un file, senza scrivere altro (issue #81).
 
-#### v0.13 (plugin 0.16.0)
+#### v0.13 (plugin 0.15.0)
 - `cruscotto.html`: nella sezione «Protezione», a picco zero senza la misura dei bisogni, la frase non nomina la misura del reddito perso.
 
-#### v0.12 (plugin 0.16.0)
+#### v0.12 (plugin 0.15.0)
 - Contratto di input, passo 5 e template del report con il fabbisogno di protezione (`fabbisogno-protezione.py`); confronto del picco solo a perimetro invariato (`confronto.protezione_cambiata`); un anti-pattern: dai numeri della protezione non si ricava una raccomandazione su una polizza.
 - `genera-cruscotto.py` e `cruscotto.html`: sezione «Protezione», voci del picco nel confronto, versione anonimizzata senza conto fiscale e senza fabbisogno d'esempio.
 
