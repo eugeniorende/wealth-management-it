@@ -338,6 +338,44 @@ def t_override_refuso():
     assert "sconosciuta" in out, out[-200:]
 
 
+@test("override --set: il nome di una funzione o di un modulo è respinto come un refuso, in ogni script")
+def t_override_non_costante():
+    # Prima il motore accettava ogni nome presente nello script: `--set json=0` finiva in un traceback e
+    # `--set main=0` o `--set errore=0` passavano in silenzio, stampati tra gli override come se contassero.
+    trovati = 0
+    for skill in sorted(os.listdir(SKILLS)):
+        cartella = os.path.join(SKILLS, skill, "assets")
+        if not os.path.isdir(cartella):
+            continue
+        for nome in sorted(os.listdir(cartella)):
+            percorso = os.path.join(cartella, nome)
+            if not nome.endswith(".py") or nome == "motore_bootstrap.py":
+                continue
+            sorgente = open(percorso, encoding="utf-8").read()
+            if "globals()" not in sorgente:
+                continue
+            for bersaglio in ("main", "sys", "errore", "json"):
+                if not re.search(rf"^(def {bersaglio}\b|import {bersaglio}\b|from \S+ import .*\b{bersaglio}\b)", sorgente, re.M):
+                    continue
+                fittizi = []   # chi vuole argomenti posizionali ne riceve di finti: --set è letto prima dei file
+                rc, out = run_script(percorso, "--set", f"{bersaglio}=0")
+                for _ in range(3):
+                    richiesti = re.search(r"arguments are required: (.+)", out)
+                    if rc != 2 or not richiesti:
+                        break
+                    for voce in richiesti.group(1).split(", "):
+                        fittizi += [voce.split("/")[0], "non-esiste"] if voce.startswith("--") else ["non-esiste"]
+                    rc, out = run_script(percorso, *fittizi, "--set", f"{bersaglio}=0")
+                if rc == 2 and "unrecognized arguments: --set" in out:
+                    assert nome == "ribilanciamento-multibroker.py", nome   # l'unico senza --set: i dati sono nel file
+                    break
+                assert rc == 1 and "Traceback" not in out, (nome, bersaglio, rc, out[-300:])
+                assert f"--set: costante sconosciuta o malformata '{bersaglio}=0'" in out, (nome, bersaglio, out[-300:])
+                assert "[override]" not in out, (nome, bersaglio, out[-300:])
+                trovati += 1
+    assert trovati >= 40, trovati
+
+
 @test("montecarlo-pensione: run sui default, mediana simulata ≈ check deterministico")
 def t_mc_pensione():
     rc, out = run_script(asset("it-pianificazione", "montecarlo-pensione.py"))
@@ -2454,6 +2492,42 @@ def t_o4_at_esempio():
     d, out = _at("F")
     assert d["dati_esempio"] is True and "dati d'esempio" in out, out
     assert "dati d'esempio" not in _at("A")[1]
+
+
+@test("O4 aggiustamento: il report e il JSON dicono con quali ipotesi è stata prodotta la lente")
+def t_o4_at_ipotesi_lente():
+    # Lo scarto dipende dal capitale umano, che dipende dal tasso di sconto e dal premio sulla pensione usati dalla
+    # lente: un JSON prodotto con --set R_F=… dava un altro scarto senza che il report lo dicesse.
+    d, out = _at("A")
+    assert d["lente"] == {"R_F": 0.01, "NU_PENSIONE": 0.0075}, d.get("lente")
+    riga = "  Ipotesi della lente (dal JSON di capitale-umano.py): R_F 1,0%, NU_PENSIONE 0,75%"
+    assert riga + "\n" in out and "diverso dal default" not in out, out[:900]
+    assert out.index("SCARTO DAL LAVORO NEUTRO") < out.index(riga) < out.index("  persona 1"), out[:900]
+    glide, cu = _ingressi_at("A")
+    with tempfile.TemporaryDirectory() as tmp:
+        with open(cu, encoding="utf-8") as f:
+            lente = json.load(f)
+        # la lente rifatta con un altro tasso: la riga lo dichiara; i numeri veri li porta il JSON, qui basta la dichiarazione
+        lente["costanti"]["R_F"] = 0.02
+        altro = os.path.join(tmp, "cu.json")
+        with open(altro, "w", encoding="utf-8") as f:
+            json.dump(lente, f)
+        rc, so, se = run_script_split(AT, "--from", glide, "--from", altro, "--json", "at.json", cwd=tmp)
+        assert rc == 0, se[-300:]
+        assert "R_F 2,0% (diverso dal default 1,0%), NU_PENSIONE 0,75%\n" in so, so[:900]
+        with open(os.path.join(tmp, "at.json"), encoding="utf-8") as f:
+            assert json.load(f)["lente"] == {"R_F": 0.02, "NU_PENSIONE": 0.0075}
+        # un JSON della lente di prima, senza «costanti», o con valori che non sono numeri: nessuna riga, chiave nulla
+        for costanti in (None, {"R_F": "x", "NU_PENSIONE": 0.0075}, {"R_F": True, "NU_PENSIONE": 0.0075}, []):
+            lente.pop("costanti", None)
+            if costanti is not None:
+                lente["costanti"] = costanti
+            with open(altro, "w", encoding="utf-8") as f:
+                json.dump(lente, f)
+            rc, so, se = run_script_split(AT, "--from", glide, "--from", altro, "--json", "at.json", cwd=tmp)
+            assert rc == 0 and "Ipotesi della lente" not in so, (costanti, se[-300:], so[:600])
+            with open(os.path.join(tmp, "at.json"), encoding="utf-8") as f:
+                assert json.load(f)["lente"] is None, costanti
 
 
 @test("O4 aggiustamento: valori di --set controllati, un gate non si apre per un refuso")
@@ -6457,16 +6531,16 @@ def t_cu_profili():
     assert e["p_u"] == 0.08 and p["privato_ciclico"]["p_u"] == 0.05   # l'override non tocca la tabella
 
 
-@test("T15 capitale umano: pesi MSCI ACWI della scheda del 30/10/2026, marcatore «Verificato» obbligatorio")
+@test("T15 capitale umano: pesi MSCI ACWI della scheda del 30/11/2026, marcatore «Verificato» obbligatorio")
 def t_cu_pesi_mondo():
     m = carica_modulo(asset(*CU))
     assert m.PESI_MONDO == {
-        "Information Technology": 0.3118, "Financials": 0.1663, "Industrials": 0.1023, "Health Care": 0.0936,
-        "Consumer Discretionary": 0.0857, "Communication Services": 0.0704, "Consumer Staples": 0.0509,
-        "Energy": 0.0449, "Materials": 0.0345, "Utilities": 0.0244, "Real Estate": 0.0153}, m.PESI_MONDO
+        "Information Technology": 0.2906, "Financials": 0.1707, "Industrials": 0.1040, "Health Care": 0.0961,
+        "Consumer Discretionary": 0.0920, "Communication Services": 0.0757, "Consumer Staples": 0.0532,
+        "Energy": 0.0414, "Materials": 0.0348, "Utilities": 0.0255, "Real Estate": 0.0160}, m.PESI_MONDO
     sorgente = open(asset(*CU), encoding="utf-8").read()
     commento = sorgente.split("PESI_MONDO = {")[0][-600:]
-    assert "30/10/2026" in commento and re.search(r"Verificato: \d{4}-\d{2}", commento), commento
+    assert "30/11/2026" in commento and re.search(r"Verificato: \d{4}-\d{2}", commento), commento
     assert "it-pianificazione-obiettivi/assets/capitale-umano.py" in OBBLIGATI_FRESHNESS
 
 
@@ -9992,7 +10066,7 @@ def t_ce_documentazione():
     step8 = skill.split("Step 8")[1]
     assert "${CLAUDE_SKILL_DIR}/assets/importa-composizione-etf.py" in step8 and "--strumento" in step8
     assert step8.index("importa-composizione-etf.py") < step8.index("capitale-umano.py\" --dati"), step8[:600]
-    assert "references/composizione-etf.md" in skill and 'version: "0.30"' in skill
+    assert "references/composizione-etf.md" in skill and 'version: "0.31"' in skill
     ref = open(os.path.join(ob, "references", "composizione-etf.md"), encoding="utf-8").read()
     for parola in ("iShares", "Xtrackers", "Vanguard", "Amundi", "SPDR", "ICB", "da confermare", "non si ridistribuisc",
                    "${CLAUDE_SKILL_DIR}/assets/importa-composizione-etf.py"):
@@ -13116,7 +13190,7 @@ def t_lt_documentazione():
     skill = open(os.path.join(ob, "SKILL.md"), encoding="utf-8").read()
     step8 = skill.split("Step 8")[1]
     assert "${CLAUDE_SKILL_DIR}/assets/look-through-portafoglio.py" in step8 and "--posizioni" in step8 and "--isin" in step8
-    assert 'version: "0.30"' in skill and "look-through-portafoglio.py" in skill.split("## Riferimenti")[1]
+    assert 'version: "0.31"' in skill and "look-through-portafoglio.py" in skill.split("## Riferimenti")[1]
     ref = open(os.path.join(ob, "references", "composizione-etf.md"), encoding="utf-8").read()
     for parola in ("look-through", "titolo", "ISIN", "a mano", "copertura", "minimo"):
         assert parola in ref, parola

@@ -251,6 +251,7 @@ python "${CLAUDE_SKILL_DIR}/assets/aggiustamento-target.py" --from glide.json --
 - `--set` accetta solo `ANNO_PIANO`, `TETTO_RIDUZIONE` e `AGGIUSTA_IN_AUMENTO`; un valore fuori posto è un errore, mai un'interpretazione.
 - `--json FILE` scrive il risultato oltre al report, e FILE non può essere uno dei due ingressi; `--json -` manda il solo JSON su stdout, e con `--set` l'elenco `[override] …` va su stderr: con `2>&1` si mescola al JSON. Le quote e i punti sono frazioni (0,2 = 20 punti). `aggiustamento` è `null` con il gate chiuso, con lo scarto a zero o senza obiettivi ammessi.
 - Il JSON **non è un calendario**: `capitale-umano.py --from` e il cruscotto lo rifiutano.
+- Sotto «SCARTO DAL LAVORO NEUTRO» il report riporta le ipotesi con cui è stata prodotta la lente, `R_F` e `NU_PENSIONE`, lette dal suo JSON, e segnala quando sono diverse dal default; nel JSON stanno in `lente` (`null` se il JSON della lente non le porta). Il capitale umano, e quindi lo scarto, dipende da queste: due aggiustamenti si confrontano solo a parità di ipotesi.
 - Senza reddito da lavoro futuro, o senza obiettivi ammessi, non c'è niente da applicare: il report lo spiega e non mostra quote aggiustate.
 
 ## Limiti

@@ -53,6 +53,7 @@ AGGIUSTA_IN_AUMENTO = False   # True: mostra anche l'aggiustamento verso più az
 _TETTO_AUMENTO = 0.10         # verso più azioni, massimo spostamento: metà del precedente
 _ORIZZONTE_MINIMO = 10        # verso più azioni, anni che devono mancare almeno alla scadenza
 _PROFILO_NEUTRO = "privato_stabile"   # la sua quota azionaria si legge dal CSV dei profili
+_IPOTESI_LENTE = ("R_F", "NU_PENSIONE")   # le costanti che capitale-umano.py scrive nel suo JSON
 _TOLLERANZA = 1.0             # euro: sotto, uno scarto vale zero
 _MASSIMO = 1e15               # un importo più grande è un errore nei dati, e le somme restano numeri finiti
 _SCATTO = 1e-9                # un limite scatta solo se toglie più di così: sotto è arrotondamento
@@ -260,11 +261,26 @@ def valida_costanti(glide):
 
 
 # ── Scarto dal lavoro neutro ────────────────────────────────────────────────
-def quota_neutro():
-    """La quota azionaria del capitale umano del profilo neutro, dal CSV dei profili con il lettore di capitale-umano.py."""
+def _modulo_lente():
     spec = importlib.util.spec_from_file_location("capitale_umano", _CAPITALE_UMANO)
     modulo = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(modulo)
+    return modulo
+
+
+def ipotesi_lente(lente):
+    """Le ipotesi con cui capitale-umano.py ha prodotto la lente, dal suo JSON: ({nome: valore}, {nome: default}).
+    Il capitale umano, e quindi lo scarto, dipende da queste. Un JSON che non le porta, o non come numeri: (None, {})."""
+    costanti = lente.get("costanti")
+    if not isinstance(costanti, dict) or not all(_numero(costanti.get(k)) for k in _IPOTESI_LENTE):
+        return None, {}
+    modulo = _modulo_lente()
+    return {k: costanti[k] for k in _IPOTESI_LENTE}, {k: getattr(modulo, k) for k in _IPOTESI_LENTE}
+
+
+def quota_neutro():
+    """La quota azionaria del capitale umano del profilo neutro, dal CSV dei profili con il lettore di capitale-umano.py."""
+    modulo = _modulo_lente()
     profili = modulo.carica_profili()
     if _PROFILO_NEUTRO not in profili:
         errore(f"il profilo neutro «{_PROFILO_NEUTRO}» non è in {modulo.PROFILI_CSV}: ripristina il file del plugin")
@@ -476,11 +492,12 @@ def _aggiustamento_json(a):
     }
 
 
-def costruisci_json(glide, neutro, scarti, stato_gate, aggiustamento, varianti, testi_avvisi):
+def costruisci_json(glide, neutro, scarti, stato_gate, aggiustamento, varianti, testi_avvisi, ipotesi=None):
     totale = scarto_totale(scarti)
     return {
         "dati_esempio": glide["dati_esempio"],      # i due ingressi hanno lo stesso valore: lo pretende leggi_da
         "anno_piano": ANNO_PIANO,
+        "lente": ipotesi,                           # le ipotesi della lente, None se il suo JSON non le porta
         "neutro": {"profilo": _PROFILO_NEUTRO, "quota": _in_quota(neutro)},
         "scarto": {"euro": _in_euro(totale), "verso": verso(totale),
                    "persone": [{**p, "HC": _in_euro(p["HC"]), "s": _in_quota(p["s"]), "scarto": _in_euro(p["scarto"])}
@@ -505,11 +522,20 @@ def stampa_testata(esempio):
         print("(dati d'esempio del plugin: non sono i tuoi)")
 
 
-def stampa_scarto(scarti, neutro):
+def _pct_ipotesi(valore):
+    """Un tasso con una o due cifre decimali: 1,0% e 0,75%."""
+    return pct(valore, 2 if abs(round(valore * 100, 2) - round(valore * 100, 1)) > 1e-9 else 1)
+
+
+def stampa_scarto(scarti, neutro, ipotesi=None, default=None):
     lettura = {"meno_azioni": "più azionario del neutro, verso meno azioni nel portafoglio",
                "piu_azioni": "più obbligazionario del neutro, verso più azioni nel portafoglio",
                "nessuno": "nessuno scarto dal neutro"}
     print(f"\nSCARTO DAL LAVORO NEUTRO ({_PROFILO_NEUTRO}, quota azionaria {pct(neutro)}), euro di oggi")
+    if ipotesi:
+        voci = [f"{k} {_pct_ipotesi(v)}" + ("" if v == default[k] else f" (diverso dal default {_pct_ipotesi(default[k])})")
+                for k, v in ipotesi.items()]
+        print(f"  Ipotesi della lente (dal JSON di capitale-umano.py): {', '.join(voci)}")
     for p in scarti:
         print(f"  persona {p['persona']}, {p['profilo']}: capitale umano {euro(p['HC'])}, quota azionaria {pct(p['s'])}, "
               f"scarto {euro(p['scarto'])}")
@@ -687,13 +713,14 @@ def main():
     aggiustamento = aggiusta(glide, totale, ANNO_PIANO, TETTO_RIDUZIONE) if stato_gate["aperto"] else None
     varianti = sensibilita(glide, lente, neutro, ANNO_PIANO, TETTO_RIDUZIONE, AGGIUSTA_IN_AUMENTO)
     testi_avvisi = avvisi(glide, lente, ANNO_PIANO)
-    risultati = costruisci_json(glide, neutro, scarti, stato_gate, aggiustamento, varianti, testi_avvisi)
+    ipotesi, default_lente = ipotesi_lente(lente)
+    risultati = costruisci_json(glide, neutro, scarti, stato_gate, aggiustamento, varianti, testi_avvisi, ipotesi)
     if args.json == "-":
         print(json.dumps(risultati, ensure_ascii=False, indent=2))
         return
 
     stampa_testata(risultati["dati_esempio"])
-    stampa_scarto(scarti, neutro)
+    stampa_scarto(scarti, neutro, ipotesi, default_lente)
     stampa_gate(stato_gate, totale)
     if testi_avvisi:
         stampa_avvisi(testi_avvisi)

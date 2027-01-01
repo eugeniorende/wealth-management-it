@@ -88,13 +88,13 @@ SETTORI_GICS = {
     "Real Estate": "Immobiliare",
 }
 
-# Pesi dei settori nell'indice MSCI ACWI (USD), dalla scheda ufficiale MSCI «Index Factsheet» del 30/10/2026,
-# sezione Sector Weights: https://www.msci.com/documents/10199/255599/msci-acwi-net.pdf — Verificato: 2026-11
+# Pesi dei settori nell'indice MSCI ACWI (USD), dalla scheda ufficiale MSCI «Index Factsheet» del 30/11/2026,
+# sezione Sector Weights: https://www.msci.com/documents/10199/255599/msci-acwi-net.pdf — Verificato: 2027-01
 # Da riverificare a ogni release: il peso della tecnologia cambia di qualche punto in pochi mesi.
 PESI_MONDO = {
-    "Information Technology": 0.3118, "Financials": 0.1663, "Industrials": 0.1023, "Health Care": 0.0936,
-    "Consumer Discretionary": 0.0857, "Communication Services": 0.0704, "Consumer Staples": 0.0509,
-    "Energy": 0.0449, "Materials": 0.0345, "Utilities": 0.0244, "Real Estate": 0.0153,
+    "Information Technology": 0.2906, "Financials": 0.1707, "Industrials": 0.1040, "Health Care": 0.0961,
+    "Consumer Discretionary": 0.0920, "Communication Services": 0.0757, "Consumer Staples": 0.0532,
+    "Energy": 0.0414, "Materials": 0.0348, "Utilities": 0.0255, "Real Estate": 0.0160,
 }
 
 
