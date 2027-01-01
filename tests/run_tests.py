@@ -2251,6 +2251,7 @@ def t_o4_at_scarto():
     with tempfile.TemporaryDirectory() as tmp:
         rc, so, se = run_script_split(AT, "--from", cu, "--from", glide, "--set", "ANNO_PIANO=0", "--json", "-", cwd=tmp)
         assert rc == 0 and json.loads(so) == dritto and os.listdir(tmp) == [], (rc, so[:200], se[-300:])
+        assert se.startswith("[override] ANNO_PIANO=0"), se      # l'elenco dei --set non sporca il JSON
 
 
 @test("O4 aggiustamento: scarto sotto un euro, capitale umano nullo e scarti opposti valgono zero")
@@ -3044,7 +3045,7 @@ def t_o4_at_reference():
 
     def tabella(a):
         righe = [f"| {v['nome']} | {quota(v['quota_originale'])} | " + (f"{quota(v['quota_aggiustata'])} | {punti(v['differenza'])} | "
-                 f"{euro(v['euro'])} |" if v["ammesso"] else "escluso: ") for v in a["voci"]]
+                 f"{euro(v['euro'])} |" if v["ammesso"] else f"escluso, {v['motivo_esclusione']} | | |") for v in a["voci"]]
         q = a["quota_complessiva"]
         return [*righe, f"| **Portafoglio** | {quota(q['originale'])} | {quota(q['aggiustata'])} | {punti(q['differenza'])} | "
                         f"{euro(a['euro_mossi'])} |"]
@@ -3075,6 +3076,40 @@ def t_o4_at_reference():
         pretende("B", f"| {eta} | {euro(d['scarto']['persone'][0]['HC'])} | {euro(d['scarto']['euro'])} | "
                  f"{decimale(a['punti_prima_del_tetto'])} | {decimale(a['punti'])} | {quota(v['quota_aggiustata'])} | "
                  f"{quota(a['quota_complessiva']['aggiustata'])} | {euro(a['euro_scoperti'])} |")
+    # le cifre nel testo degli esempi, non solo nelle tabelle
+    punti_interi = lambda q: m.numero(q * 100)
+    for caso, parametri in (("A", ()), ("B58", interruttore), ("C", ())):
+        d, _ = _at(caso, *parametri)
+        a, p, scarto = d["aggiustamento"], d["scarto"]["persone"][0], euro(d["scarto"]["euro"])
+        prima, tetto, capitale = decimale(a["punti_prima_del_tetto"]), punti_interi(a["tetto"]), euro(a["capitale_ammesso"])
+        formula = (f"capitale umano {euro(p['HC'])}, quota azionaria {punti_interi(p['s'])}%. Scarto: ({m.numero(p['s'], 2)} − "
+                   f"{m.numero(d['neutro']['quota'], 2)}) × {m.numero(p['HC'])} = {scarto}.")
+        pretende(caso[0], *{
+            "A": (formula, f"Gli ammessi hanno {capitale}, quindi i punti sono **{prima}**, sotto il tetto di {tetto}."),
+            "B58": (formula, f"con {capitale}: i punti sarebbero **{prima}** e il tetto li ferma a {tetto}."),
+            "C": (f"Capitale umano {euro(p['HC'])}, scarto {scarto}: più dell'intero portafoglio, che è di "
+                  f"{euro(sum(v['capitale'] for v in a['voci']))}. Gli ammessi hanno {capitale}. I punti sarebbero **{prima}**, "
+                  f"il tetto li ferma a {tetto}.",)}[caso], f"Restano scoperti {euro(a['euro_scoperti'])}")
+
+    # chi è ammesso e con quale tetto: le tabelle della reference contro lo script
+    g = {"nome": "X", "orizzonte": 20, "gia": 1000, "target_oggi": None, "permanente": False, "quota_azionaria": [0.5]}
+    ammesse = lambda verso: [p for p in ("essenziale", "importante", "desiderabile", "discrezionale")
+                             if m.motivo_esclusione({**g, "priorita": p}, 0, verso, 7, 0) is None]
+    assert ammesse("meno_azioni") == ["importante", "desiderabile", "discrezionale"]
+    quali = ref.split("\n## Quali obiettivi\n")[1].split("\n## ")[0]
+    for riga in ("| Tipo | terminante | terminante |",
+                 "| Priorità | non essenziale | solo {} (o {}) |".format(*ammesse("piu_azioni")),
+                 f"| Orizzonte che resta | qualunque, non ancora scaduto | almeno {m._ORIZZONTE_MINIMO} anni, e oltre la finestra di de-risking |",
+                 "| Quota di quest'anno | sopra l'atterraggio | sopra l'atterraggio e sotto il 100% |",
+                 "| Già accantonato | maggiore di zero | maggiore di zero e sotto il target di oggi;",
+                 "Quando c'è uno scarto e il gate è aperto, ogni obiettivo escluso compare nel report con il motivo."):
+        assert riga in quali, f"quali obiettivi: manca «{riga}»"
+    riduzione, aumento = punti_interi(m.TETTO_RIDUZIONE), punti_interi(m._TETTO_AUMENTO)
+    riga = f"| Tetto | {riduzione} punti, modificabile con `TETTO_RIDUZIONE` | {aumento} punti, fisso |"
+    assert riga in ref.split("\n## I due versi: gate e tetti\n")[1].split("\n## ")[0], f"gate e tetti: manca «{riga}»"
+    tetti = f"({riduzione} verso meno azioni, {aumento} verso più)"
+    assert tetti in _testo_obiettivi("SKILL.md"), f"SKILL.md: manca «{tetti}»"
+
     # il piano già in corso: la differenza sul target del calendario, non la quota «dopo»
     q = _at("C", "--set", "ANNO_PIANO=15")[0]["aggiustamento"]["quota_complessiva"]
     uso = ref.split("\n## L'anno del piano e la quota del portafoglio\n")[1].split("\n## ")[0]
@@ -3123,8 +3158,12 @@ def t_o4_at_testi():
     paragrafo = passo[opzione:look]
     for atteso in ('glidepath-obiettivi.py" pianificatore-obiettivi.xlsx --json glide.json', "--json cu.json",
                    'aggiustamento-target.py" --from glide.json --from cu.json', "references/aggiustamento-target.md",
-                   "solo se l'utente la chiede", "AGGIUSTA_IN_AUMENTO=True", "di tua iniziativa",
-                   "target originale", "tetto", "scoperto", "sensibilità", "file dell'utente"):
+                   "verso più azioni solo con l'interruttore", "è il default di `TETTO_RIDUZIONE`",
+                   # le regole di condotta per intero: sono la sola garanzia che l'opzione parta da una richiesta
+                   "**Condotta**: l'opzione si lancia solo se l'utente la chiede;", "puoi dire che esiste, senza proporla.",
+                   " Non mettere `AGGIUSTA_IN_AUMENTO=True` di tua iniziativa, nemmeno quando il report spiega come",
+                   "riporta sempre target originale, tetto, scoperto e sensibilità con i punti prima del tetto;",
+                   " Non scriverla nei file dell'utente (pianificatore, IPS, target del ribilanciamento)"):
         assert atteso in paragrafo, f"SKILL.md, Step 8: manca «{atteso}»"
     assert "aggiustamento-target" in skill.split("\n## Anti-pattern")[1].split("\n## ")[0], "manca l'anti-pattern"
     assert "`references/aggiustamento-target.md`" in skill.split("\n## Riferimenti")[1]
@@ -3132,6 +3171,7 @@ def t_o4_at_testi():
 
     comando = leggi("commands", "aggiustamento-target.md")
     assert "Step 8" in comando and "non è consulenza" in comando, comando
+    assert "il verso «più azioni» si apre solo se l'utente lo chiede" in comando, comando
     for dove, testo in (("reference", ref), ("paragrafo della skill", paragrafo), ("comando", comando)):
         trovate = re.findall(r"\b(?:devi|ti conviene|ti consigli\w*|compra|vendi|raccomandiamo)\b", testo.lower())
         assert not trovate, (dove, trovate)
@@ -3146,13 +3186,17 @@ def t_o4_at_testi():
     assert all("`aggiustamento-target.md`" in x for x in (apertura, diagnosi)), "capitale-umano.md non rimanda all'opzione"
     collegamento = _testo_obiettivi("references/glide-path.md").split("\n## Il collegamento con it-rebalance")[1].split("\n## ")[0]
     assert "aggiustamento-target.md" in collegamento and "calendario originale" in collegamento, collegamento
+    assert "lo script non lo modifica mai" in collegamento and "applica a mano la differenza in punti" in collegamento, collegamento
 
     revisione = leggi("skills", "it-revisione", "SKILL.md")
     contratto = next(r for r in revisione.splitlines() if r.startswith("| Capitale umano |"))
     assert "/aggiustamento-target" in revisione and "JSON dell'anno" in revisione
+    assert "a chi non lo usa non si propone" in revisione
     assert "non un target" in contratto and "aggiustamento" not in contratto, "il contratto di input non cambia"
     sezione = leggi("skills", "it-revisione", "assets", "template-revisione.md").split("\n### Capitale umano")[1].split("\n### ")[0]
     assert "non un target" in sezione and "Aggiustamento dei target" in sezione and "JSON dell'anno" in sezione, sezione
+    # dopo il tetto la sensibilità sembra stabile anche quando non lo è
+    assert "punti prima del tetto da [—] a [—]" in sezione, sezione
 
     d1 = next(r for r in leggi("docs", "sviluppo", "specs", "2026-10-25-capitale-umano-design.md").splitlines() if r.startswith("| D1 |"))
     assert "Lente diagnostica (A)" in d1 and "precisata il 1/1/2027" in d1 \

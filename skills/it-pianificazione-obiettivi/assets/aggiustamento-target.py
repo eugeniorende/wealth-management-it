@@ -32,7 +32,7 @@ Uso:
     python capitale-umano.py --dati persona.json --json cu.json
     python aggiustamento-target.py --from glide.json --from cu.json [--set NOME=VALORE ...] [--json FILE|-]
     (i due --from servono entrambi, in qualunque ordine: ogni file si riconosce dalle sue chiavi. --json - manda
-     il solo JSON su stdout, senza report)
+     il solo JSON su stdout, senza report; l'elenco dei --set va allora su stderr)
 
 NON è consulenza di investimento. Lo scarto guarda il tipo di lavoro, non quanto capitale umano resta, e il
 profilo neutro è un giudizio dichiarato, non una stima.

@@ -62,7 +62,7 @@ scoperto = |scarto| − mosso
 | Quota di quest'anno | sopra l'atterraggio | sopra l'atterraggio e sotto il 100% |
 | Già accantonato | maggiore di zero | maggiore di zero e sotto il target di oggi; senza target questa seconda condizione non si applica |
 
-Con il gate aperto ogni obiettivo escluso compare nel report con il motivo. I due versi hanno regole diverse per due ragioni:
+Quando c'è uno scarto e il gate è aperto, ogni obiettivo escluso compare nel report con il motivo. I due versi hanno regole diverse per due ragioni:
 
 - **Verso meno azioni, una soglia di orizzonte farebbe risalire le azioni vicino alla scadenza.** Un obiettivo ridotto oggi tornerebbe alla quota piena appena passa la soglia, per poi scendere di nuovo nella finestra di de-risking. Senza soglia, a punti fermi, la quota aggiustata non risale mai.
 - **Verso più azioni si alza il rischio**, quindi si ammettono solo gli obiettivi per cui anche l'«OPZIONE» del Monte Carlo ha senso: non essenziali, non importanti, lontani dalla scadenza. A un obiettivo già coperto più rischio non serve.
@@ -140,7 +140,7 @@ Profilo `privato_ciclico`: capitale umano €270.163, quota azionaria 30%. Scart
 
 | Obiettivo | Target del piano | Con l'aggiustamento | Punti da applicare | Euro mossi |
 |---|---|---|---|---|
-| Fondo di emergenza | 0,0% | escluso: permanente | | |
+| Fondo di emergenza | 0,0% | escluso, permanente: è una riserva, senza una scadenza | | |
 | Auto | 10,0% | 0,0% | -10,0 | €1.000 |
 | Integrazione della pensione | 65,0% | 49,4% | -15,6 | €31.173 |
 | Aiuto ai figli | 40,0% | 24,4% | -15,6 | €7.793 |
@@ -166,10 +166,10 @@ Profilo `pubblico`: capitale umano €299.206, quota azionaria 5%. Scarto: (0,05
 
 | Obiettivo | Target del piano | Con l'aggiustamento | Punti da applicare | Euro mossi |
 |---|---|---|---|---|
-| Fondo di emergenza | 0,0% | escluso: permanente | | |
-| Auto | 10,0% | escluso: importante | | |
+| Fondo di emergenza | 0,0% | escluso, permanente: è una riserva, senza una scadenza | | |
+| Auto | 10,0% | escluso, verso più azioni contano solo gli obiettivi desiderabili | | |
 | Integrazione della pensione | 65,0% | 75,0% | +10,0 | €20.000 |
-| Aiuto ai figli | 40,0% | escluso: importante | | |
+| Aiuto ai figli | 40,0% | escluso, verso più azioni contano solo gli obiettivi desiderabili | | |
 | **Portafoglio** | 54,9% | 62,2% | +7,3 | €20.000 |
 
 Restano scoperti €9.921. Con 62 anni invece di 58 il capitale umano è più piccolo e il tetto non scatta:
@@ -197,7 +197,7 @@ Capitale umano €705.036, scarto €105.755: più dell'intero portafoglio, che 
 
 | Obiettivo | Target del piano | Con l'aggiustamento | Punti da applicare | Euro mossi |
 |---|---|---|---|---|
-| Fondo di emergenza | 0,0% | escluso: permanente | | |
+| Fondo di emergenza | 0,0% | escluso, permanente: è una riserva, senza una scadenza | | |
 | Anticipo casa | 40,0% | 20,0% | -20,0 | €2.000 |
 | Lungo termine / libertà | 65,0% | 45,0% | -20,0 | €13.600 |
 | **Portafoglio** | 53,6% | 36,2% | -17,3 | €15.600 |
@@ -249,7 +249,7 @@ python "${CLAUDE_SKILL_DIR}/assets/aggiustamento-target.py" --from glide.json --
 - I due JSON vanno scritti **insieme**: lo script non può accorgersi che uno è vecchio.
 - Con tutti e due gli ingressi d'esempio lo script calcola e lo dichiara; con uno solo si ferma, perché il risultato mescolerebbe dati veri e finti.
 - `--set` accetta solo `ANNO_PIANO`, `TETTO_RIDUZIONE` e `AGGIUSTA_IN_AUMENTO`; un valore fuori posto è un errore, mai un'interpretazione.
-- `--json FILE` scrive il risultato oltre al report; `--json -` manda il solo JSON su stdout. Le quote e i punti sono frazioni (0,2 = 20 punti). `aggiustamento` è `null` con il gate chiuso, con lo scarto a zero o senza obiettivi ammessi.
+- `--json FILE` scrive il risultato oltre al report; `--json -` manda il solo JSON su stdout, e con `--set` l'elenco `[override] …` va su stderr: con `2>&1` si mescola al JSON. Le quote e i punti sono frazioni (0,2 = 20 punti). `aggiustamento` è `null` con il gate chiuso, con lo scarto a zero o senza obiettivi ammessi.
 - Il JSON **non è un calendario**: `capitale-umano.py --from` e il cruscotto lo rifiutano.
 - Senza reddito da lavoro futuro, o senza obiettivi ammessi, non c'è niente da applicare: il report lo spiega e non mostra quote aggiustate.
 
