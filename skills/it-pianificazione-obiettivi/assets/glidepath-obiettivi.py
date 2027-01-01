@@ -34,6 +34,8 @@ sono esempi; la proiezione del capitale usa il rendimento atteso anno per anno (
 modella la volatilità). Vedi glide-path.md per i limiti e l'interpretazione.
 """
 
+import contextlib
+import io
 import sys
 import os
 
@@ -54,13 +56,24 @@ MODELLO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pianificator
 # Posizioni note nel foglio (coerenti con build_obiettivi.py)
 
 
+def dal_modello(d):
+    """Vero se i dati letti sono quelli del modello del plugin. Senza il modello, o se non si legge, non si riconosce nulla
+    e non è un errore: lo script funziona anche copiato altrove, con il pianificatore di chi lo lancia."""
+    if not os.path.exists(MODELLO):
+        return False
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):      # l'ERRORE sul modello non riguarda chi lancia
+            return d == leggi_pianificatore(MODELLO, avvisa=lambda *a: None)      # gli avvisi non si ripetono
+    except SystemExit:
+        return False
+
+
 def leggi_excel(path):
     """Parametri, profili (rendimento, % azionario) e obiettivi dal lettore unico del motore: qui entrano
     anche gli obiettivi senza target («il più possibile», marcati (max)). In coda, se i dati sono quelli
     del modello del plugin, anche copiato altrove."""
     d = leggi_pianificatore(path)
-    # confronto qui, prima che main() aggiunga chiavi agli obiettivi; gli avvisi sul modello non si ripetono
-    esempio = d == leggi_pianificatore(MODELLO, avvisa=lambda *a: None)
+    esempio = dal_modello(d)      # qui, prima che main() aggiunga chiavi agli obiettivi
     profili = {n: (p["rendimento"], p["azionario"]) for n, p in d["profili"].items()}
     return d["inflazione"], d["finestra"], d["finestra_nel_foglio"], profili, d["obiettivi"], esempio
 

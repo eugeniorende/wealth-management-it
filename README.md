@@ -71,7 +71,7 @@ La suite di test protegge la meccanica di calcolo di tutti gli script:
 python tests/run_tests.py
 ```
 
-La suite conta 320 test (il numero è l'unico nel README e un test di igiene lo confronta con i decoratori `@test` del runner) e gira in qualche minuto (i più lenti sono i test nel browser e quelli che ricalcolano gli Excel con LibreOffice), con le dipendenze dei Prerequisiti e, per quei test, Playwright con Chromium e LibreOffice. Coprono: igiene del repo e della CI (manifest, pipe nei workflow, disclaimer nei comandi, valori normativi superati), compilazione, parser previdenziali su fixture sintetiche, valori chiusi (proiezione INPS, netto pensione, detrazione pensionati nell'Excel), invarianti di allocatore, Monte Carlo e bootstrap, gli Excel ricalcolati in locale italiano (nessuna cella in errore, cache aggiornate), le regressioni dei bug trovati con l'uso e con l'audit, la lente del capitale umano (valori chiusi, Monte Carlo riproducibile, il caso di Ibbotson et al. 2007), il fabbisogno di protezione (valori chiusi, prestazioni ai superstiti e di inabilità, detrazione dei premi, nessuna raccomandazione nelle uscite), l'importatore della composizione degli ETF (layout sintetici dei cinque emittenti, esclusioni, fusione del CSV), il look-through del portafoglio (valori chiusi, chiave dei titoli, sezione del cruscotto) e la freshness dei dati normativi. Diverse regressioni sono state validate per mutazione: rompendo deliberatamente il codice, i test falliscono.
+La suite conta 324 test (il numero è l'unico nel README e un test di igiene lo confronta con i decoratori `@test` del runner) e gira in qualche minuto (i più lenti sono i test nel browser e quelli che ricalcolano gli Excel con LibreOffice), con le dipendenze dei Prerequisiti e, per quei test, Playwright con Chromium e LibreOffice. Coprono: igiene del repo e della CI (manifest, pipe nei workflow, disclaimer nei comandi, valori normativi superati), compilazione, parser previdenziali su fixture sintetiche, valori chiusi (proiezione INPS, netto pensione, detrazione pensionati nell'Excel), invarianti di allocatore, Monte Carlo e bootstrap, gli Excel ricalcolati in locale italiano (nessuna cella in errore, cache aggiornate), le regressioni dei bug trovati con l'uso e con l'audit, la lente del capitale umano (valori chiusi, Monte Carlo riproducibile, il caso di Ibbotson et al. 2007), il fabbisogno di protezione (valori chiusi, prestazioni ai superstiti e di inabilità, detrazione dei premi, nessuna raccomandazione nelle uscite), l'aggiustamento dei target dal capitale umano (valori chiusi sulla catena vera, gate e tetti dei due versi, righe stampate, ingressi impossibili), l'importatore della composizione degli ETF (layout sintetici dei cinque emittenti, esclusioni, fusione del CSV), il look-through del portafoglio (valori chiusi, chiave dei titoli, sezione del cruscotto) e la freshness dei dati normativi. Diverse regressioni sono state validate per mutazione: rompendo deliberatamente il codice, i test falliscono.
 
 ### Copertura degli strumenti
 
@@ -82,7 +82,7 @@ Per ogni strumento del plugin, i test che lo esercitano (contati dal runner: que
 |---|---|
 | `it-pianificazione/assets/importa-previdenza.py` | 61: O2 cruscotto ×4; O2 volatilità ×7; O3 profili; O3 quota permanente ×4; O3 seguiti ×3; O4 cruscotto ×3 … |
 | `it-pianificazione/assets/montecarlo-pensione.py` | 53: O2 cruscotto ×4; O3 seguiti ×6; O3 serie ×7; O4 cruscotto ×3; O4 cruscotto nel browser; T12 --json previdenziali … |
-| `it-pianificazione/assets/motore_bootstrap.py` | 31: O2 nucleo ×6; O3 importatore; O3 seguiti ×6; O3 serie ×2; O4 aggiustamento ×3; T12 rami avanzati … |
+| `it-pianificazione/assets/motore_bootstrap.py` | 32: O2 nucleo ×6; O3 importatore; O3 seguiti ×6; O3 serie ×2; O4 aggiustamento ×4; T12 rami avanzati … |
 | `it-pianificazione/assets/netto-pensione.py` | 61: O2 cruscotto ×4; O2 volatilità; O3 profili; O3 seguiti ×4; O4 coerenza; O4 cruscotto ×3 … |
 | `it-pianificazione/assets/ponte-pensione.py` | 56: O2 cruscotto ×4; O3 profili; O3 seguiti ×5; O3 serie ×5; O4 cruscotto ×3; O4 cruscotto nel browser … |
 | `it-pianificazione/assets/proiezione-inps.py` | 57: O2 cruscotto ×4; O2 volatilità; O3 profili; O3 seguiti ×3; O4 coerenza; O4 cruscotto ×3 … |
@@ -90,19 +90,19 @@ Per ogni strumento del plugin, i test che lo esercitano (contati dal runner: que
 | `it-pianificazione/assets/rendimenti-storici.csv` | 13: O3 importatore ×3; O3 seguiti ×2; O3 serie; obiettivi ×2; pensione; ponte-pensione … |
 | `it-pianificazione/assets/riscatto-laurea.py` | 46: O2 cruscotto ×4; O3 profili; O3 seguiti ×3; O4 cruscotto ×3; O4 cruscotto nel browser; O4 reference … |
 | `it-pianificazione-autonomi/assets/proiezione-pensione-autonomi.xlsx` | 7: Excel previdenziali; T12 Excel; coerenza tra skill; proiezione-pensione-autonomi.xlsx ×4 |
-| `it-pianificazione-obiettivi/assets/aggiustamento-target.py` | 28: O3 seguiti; O4 aggiustamento ×23; T9 formati; T9 interfaccia ×2; igiene O4 aggiustamento |
+| `it-pianificazione-obiettivi/assets/aggiustamento-target.py` | 31: O3 seguiti; O4 aggiustamento ×26; T9 formati; T9 interfaccia ×2; igiene O4 aggiustamento |
 | `it-pianificazione-obiettivi/assets/allocatore-capitale.py` | 42: O2 cruscotto ×4; O3 seguiti ×3; O4 cruscotto ×3; O4 cruscotto nel browser; T16 look-through; T17 cruscotto ×16 … |
 | `it-pianificazione-obiettivi/assets/asset-location-optimizer.py` | 9: T9 formati; T9 interfaccia ×2; T9 lettore unico del pianificatore; asset-location; obiettivi ×3; smoke |
-| `it-pianificazione-obiettivi/assets/capitale-umano.py` | 102: O2 cruscotto ×4; O2 nucleo ×9; O2 volatilità; O3 R_F; O3 lente ×2; O3 profili ×2 … |
+| `it-pianificazione-obiettivi/assets/capitale-umano.py` | 105: O2 cruscotto ×4; O2 nucleo ×9; O2 volatilità; O3 R_F; O3 lente ×2; O3 profili ×2 … |
 | `it-pianificazione-obiettivi/assets/decumulo-obiettivi.py` | 16: O3 seguiti ×2; O3 serie ×5; T12 rami avanzati; T9 formati; T9 interfaccia ×2; decumulo-obiettivi … |
 | `it-pianificazione-obiettivi/assets/esempio-composizione.csv` | 36: O2 cruscotto ×4; O3 seguiti ×2; O4 cruscotto ×3; O4 cruscotto nel browser; T15 capitale umano; T16 composizione ETF … |
 | `it-pianificazione-obiettivi/assets/fabbisogno-protezione.py` | 62: O2 cruscotto ×4; O2 nucleo; O3 profili; O3 seguiti ×3; O4 coerenza; O4 cruscotto ×3 … |
-| `it-pianificazione-obiettivi/assets/glidepath-obiettivi.py` | 70: O2 cruscotto ×4; O3 seguiti ×3; O4 aggiustamento ×24; O4 cruscotto ×3; O4 cruscotto nel browser; T12 rami avanzati … |
+| `it-pianificazione-obiettivi/assets/glidepath-obiettivi.py` | 74: O2 cruscotto ×4; O3 seguiti ×3; O4 aggiustamento ×28; O4 cruscotto ×3; O4 cruscotto nel browser; T12 rami avanzati … |
 | `it-pianificazione-obiettivi/assets/importa-composizione-etf.py` | 24: O3 seguiti ×2; T16 composizione ETF ×14; T16 look-through ×5; T9 formati; T9 interfaccia ×2 |
 | `it-pianificazione-obiettivi/assets/importa-rendimenti.py` | 25: O3 importatore ×8; O3 reference; O3 seguiti ×7; O3 serie ×6; T9 formati; T9 interfaccia ×2 |
 | `it-pianificazione-obiettivi/assets/look-through-portafoglio.py` | 46: O2 cruscotto ×4; O2 nucleo; O3 seguiti ×3; O4 cruscotto ×3; O4 cruscotto nel browser; T16 look-through ×9 … |
 | `it-pianificazione-obiettivi/assets/montecarlo-obiettivi.py` | 57: O2 cruscotto ×4; O3 seguiti ×6; O3 serie ×5; O4 cruscotto ×3; O4 cruscotto nel browser; T16 look-through … |
-| `it-pianificazione-obiettivi/assets/pianificatore-obiettivi.xlsx` | 76: O2 cruscotto ×4; O3 seguiti ×3; O4 aggiustamento ×24; O4 cruscotto ×3; O4 cruscotto nel browser; T12 Excel ×2 … |
+| `it-pianificazione-obiettivi/assets/pianificatore-obiettivi.xlsx` | 80: O2 cruscotto ×4; O3 seguiti ×3; O4 aggiustamento ×28; O4 cruscotto ×3; O4 cruscotto nel browser; T12 Excel ×2 … |
 | `it-pianificazione-obiettivi/assets/profili-capitale-umano.csv` | 8: O3 profili ×2; O4 aggiustamento; O4 reference; T15 capitale umano ×2; freshness fiscale; runner |
 | `it-pianificazione-obiettivi/assets/rendimenti-storici.csv` | 13: O3 importatore ×3; O3 seguiti ×2; O3 serie; obiettivi ×2; pensione; ponte-pensione … |
 | `it-rebalance/assets/ribilanciamento-multibroker.py` | 52: O2 cruscotto ×4; O3 seguiti ×2; O4 cruscotto ×3; O4 cruscotto nel browser; T1; T16 look-through … |

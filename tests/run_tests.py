@@ -12,6 +12,7 @@ regressione di un bug reale), non l'output cosmetico. La suite protegge i
 refactor: se passa, la meccanica di calcolo non è cambiata.
 """
 
+import atexit
 import contextlib
 import copy
 import csv
@@ -2125,6 +2126,36 @@ def t_o4_at_glide_json():
     assert casa["nome"] == "Anticipo casa" and casa["priorita"] == "", casa
 
 
+@test("O4 aggiustamento: senza il modello del plugin accanto il glide path funziona, e i dati non sono d'esempio")
+def t_o4_at_glide_senza_modello():
+    xlsx = _pianificatore_modificato(lambda wb: wb["Obiettivi"].__setitem__("F6", 6000))
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            for nome in ("glidepath-obiettivi.py", "motore_bootstrap.py"):
+                shutil.copy(asset("it-pianificazione-obiettivi", nome), tmp)
+            for rotto in (False, True):
+                if rotto:
+                    with open(os.path.join(tmp, "pianificatore-obiettivi.xlsx"), "w", encoding="utf-8") as f:
+                        f.write("non è un foglio")
+                rc, so, se = run_script_split(os.path.join(tmp, "glidepath-obiettivi.py"), xlsx, "--json", "g.json", cwd=tmp)
+                assert rc == 0 and "ERRORE" not in so + se, (rotto, rc, se[-400:])
+                with open(os.path.join(tmp, "g.json"), encoding="utf-8") as f:
+                    assert json.load(f)["dati_esempio"] is False, rotto
+            # il modello compilato dentro il plugin è d'esempio, e così la sua copia, finché non si rimette l'originale
+            modello = os.path.join(tmp, "pianificatore-obiettivi.xlsx")
+            for sorgente, esempio in ((xlsx, True), (asset("it-pianificazione-obiettivi", "pianificatore-obiettivi.xlsx"), False)):
+                shutil.copy(sorgente, modello)
+                rc, _, se = run_script_split(os.path.join(tmp, "glidepath-obiettivi.py"), xlsx, "--json", "g.json", cwd=tmp)
+                assert rc == 0, se[-400:]
+                with open(os.path.join(tmp, "g.json"), encoding="utf-8") as f:
+                    assert json.load(f)["dati_esempio"] is esempio, sorgente
+            # il pianificatore di chi lancia, se manca, resta un errore
+            rc, _, se = run_script_split(os.path.join(tmp, "glidepath-obiettivi.py"), "manca.xlsx", cwd=tmp)
+            assert rc == 1 and se.startswith("ERRORE: file non trovato"), (rc, se)
+    finally:
+        shutil.rmtree(os.path.dirname(xlsx), ignore_errors=True)
+
+
 AT = asset("it-pianificazione-obiettivi", "aggiustamento-target.py")
 PIANO_AT = [("Fondo di emergenza", 15000, 1, "Preservazione", 15000, "essenziale", "permanente"),
             ("Auto", 20000, 4, "Conservativo", 10000, "importante", "terminante"),
@@ -2159,12 +2190,19 @@ def _lente_at(dati):
     return json.loads(so)
 
 
+def _cartella_at():
+    """Una cartella temporanea che dura quanto la suite ed è tolta all'uscita, anche se un test fallisce."""
+    cartella = tempfile.mkdtemp(prefix="aggiustamento-")
+    atexit.register(shutil.rmtree, cartella, ignore_errors=True)
+    return cartella
+
+
 def _ingressi_at(caso):
     """I percorsi dei due JSON della catena vera (glide path, capitale umano) di un esempio dell'aggiustamento, ciascuno
     scritto una volta sola per esecuzione della suite. I file sono condivisi: chi li modifica lavora su una copia."""
     piano, persona = CASI_AT[caso]
     if piano not in _INGRESSI_AT:
-        cartella = tempfile.mkdtemp(prefix="aggiustamento-")
+        cartella = _cartella_at()
         if piano == "AB":
             xlsx = _excel_test(PIANO_AT)
         elif piano == "CDE":
@@ -2179,7 +2217,7 @@ def _ingressi_at(caso):
         assert rc == 0, out[-400:]
         _INGRESSI_AT[piano] = os.path.join(cartella, "glide.json")
     if persona not in _INGRESSI_AT:
-        cartella = tempfile.mkdtemp(prefix="aggiustamento-")
+        cartella = _cartella_at()
         if persona == "nucleo":
             d = dict(_cu_nucleo(), risparmio_annuo=13000)
         else:
@@ -2354,6 +2392,54 @@ def t_o4_at_ingressi():
         assert rc == 0 and json.loads(so) == _at("A")[0], (rc, se[-300:])
 
 
+@test("O4 aggiustamento: quote e importi impossibili, un Excel a --from e --json su un ingresso sono errori")
+def t_o4_at_ingressi_impossibili():
+    glide, cu = _ingressi_at("A")
+    with open(cu, encoding="utf-8") as f:
+        testo_cu = f.read()
+    with open(glide, encoding="utf-8") as f:
+        testo_glide = f.read()
+    with tempfile.TemporaryDirectory() as tmp:
+        def prova(testo, modifica, *attesi):
+            d = json.loads(testo)
+            modifica(d)
+            path = _scrivi_json(os.path.join(tmp, "prova.json"), d)
+            return _at_errore(["--from", path, "--from", cu if testo is testo_glide else glide], "prova.json", *attesi)
+        # la quota azionaria del lavoro sta tra 0 e 1, il capitale umano non è negativo
+        for s in (3.0, 1.01, -0.01):
+            prova(testo_cu, lambda d: d["persone"][0].update(s=s), "«persone[0].s»", "tra 0 e 1", "rigenera", "capitale-umano.py --json")
+        prova(testo_cu, lambda d: d["persone"][0].update(HC=-1), "«persone[0].HC»", "zero o più", "rigenera", "capitale-umano.py --json")
+        for s in (0, 1):
+            d = json.loads(testo_cu)
+            d["persone"][0]["s"] = s
+            assert _at_su(json.loads(testo_glide), d)[0]["scarto"]["persone"][0]["s"] == s
+        # un importo fuori scala: quale campo, e che è troppo grande
+        for testo, modifica, campo in (
+                (testo_glide, lambda d: d["obiettivi"][1].update(gia=2e15), "«obiettivi[1].gia»"),
+                (testo_glide, lambda d: d["obiettivi"][2].update(target_oggi=2e15), "«obiettivi[2].target_oggi»"),
+                (testo_cu, lambda d: d["bilancio"].update(F_portafoglio=2e15), "«bilancio.F_portafoglio»"),
+                (testo_cu, lambda d: d["persone"][0].update(HC=2e15), "«persone[0].HC»")):
+            se = prova(testo, modifica, campo, "troppo grande", "correggi", "rigenera")
+            assert "manca" not in se, se
+        for valore in (None, "molto", float("nan")):
+            assert "troppo grande" not in prova(testo_cu, lambda d: d["persone"][0].update(HC=valore), "«persone[0].HC»")
+        # il pianificatore al posto del suo JSON
+        xlsx = shutil.copy(asset("it-pianificazione-obiettivi", "pianificatore-obiettivi.xlsx"), tmp)
+        se = _at_errore(["--from", xlsx, "--from", cu], "foglio di calcolo", "glidepath-obiettivi.py", "--json FILE", "prima")
+        assert "riscrivilo" not in se, se
+        # --json non sovrascrive un ingresso, comunque sia scritto il percorso
+        g2, c2 = shutil.copy(glide, os.path.join(tmp, "g.json")), shutil.copy(cu, os.path.join(tmp, "c.json"))
+        for esito in (g2, c2, os.path.join(tmp, ".", "c.json")):
+            _at_errore(["--from", g2, "--from", c2, "--json", esito], "--json", "sovrascri", "un altro nome")
+        rc, so, se = run_script_split(AT, "--from", g2, "--from", c2, "--json", "g.json", cwd=tmp)
+        assert rc == 1 and se.startswith("ERRORE:") and so == "", (rc, so[-200:], se)
+        for path, testo in ((g2, testo_glide), (c2, testo_cu)):
+            with open(path, encoding="utf-8") as f:
+                assert f.read() == testo, path
+    rc, so, _ = run_script_split(AT, "--help")
+    assert rc == 0 and "\nQuale quota azionaria" in so, so[:400]
+
+
 @test("O4 aggiustamento: un solo ingresso d'esempio è un errore, due si dichiarano")
 def t_o4_at_esempio():
     (glide_a, cu_a), (glide_f, cu_f) = _ingressi_at("A"), _ingressi_at("F")
@@ -2361,6 +2447,10 @@ def t_o4_at_esempio():
     assert cu_a not in se and "cu.json" not in se, se
     se = _at_errore(["--from", glide_a, "--from", cu_f], cu_f, "esempio")
     assert glide_a not in se and "glide.json" not in se, se
+    # compilato dentro il plugin, il modello è confrontato con se stesso: il messaggio dice come uscirne
+    se = _at_errore(["--from", glide_f, "--from", cu_a], "dentro la cartella del plugin", "copialo nella cartella di lavoro",
+                    "ripristina il modello", "rilancia")
+    assert "dentro la cartella del plugin" not in _at_errore(["--from", glide_a, "--from", cu_f]), se
     d, out = _at("F")
     assert d["dati_esempio"] is True and "dati d'esempio" in out, out
     assert "dati d'esempio" not in _at("A")[1]
@@ -2806,6 +2896,8 @@ def t_o4_at_avvisi():
     (avviso,) = prova(F=0)
     assert "€0" in avviso, avviso
     assert prova(F=0, gia=0) == []
+    # gli orizzonti originali: chi li accorcia e sposta anche l'anno del piano conta gli anni due volte
+    assert "orizzonti originali" in prova(orizzonte=6)[0], prova(orizzonte=6)
     # priorità fuori dal vocabolario
     for priorita in ("", "boh"):
         (avviso,) = prova(priorita=priorita)
@@ -2867,7 +2959,8 @@ def t_o4_at_report():
     assert posti == sorted(posti) and len(set(posti)) == len(posti), posti
     uso = " ".join(out.split("COME USARLO")[1].split())
     for atteso in ("differenza in punti", "se si decide", "resti 100%", "Mai nelle quote dei profili del pianificatore", "OPZIONE",
-                   "Monte Carlo", "versamento", "probabilità", "evento fiscale", "prossima revisione", "rigenerando insieme i due JSON"):
+                   "Monte Carlo", "versamento", "probabilità", "evento fiscale", "prossima revisione", "rigenerando insieme i due JSON",
+                   "gli orizzonti del pianificatore restano quelli originali", "conterebbero due volte"):
         assert atteso in uso, (atteso, uso)
     # verso più azioni: il Monte Carlo prima, e il caso brutto
     uso = " ".join(_at("B58", "--set", "AGGIUSTA_IN_AUMENTO=True")[1].split("COME USARLO")[1].split())
@@ -2904,6 +2997,70 @@ def t_o4_at_report():
     assert "a decidere i punti è il tetto" in out and "€90.155" in out, out
     tabella = out.split("SENSIBILITÀ")[1].split("COME USARLO")[0]
     assert all(x in tabella for x in ("45,2", "135,6", "226,0")), tabella
+
+
+@test("O4 aggiustamento: con il già accantonato lontano dal portafoglio, il report dice per quale capitale valgono i punti")
+def t_o4_at_pianificatore_indietro():
+    piu = "su un portafoglio più grande spostano più euro di quelli indicati, e possono superare lo scarto"
+    meno = "su un portafoglio più piccolo spostano meno euro di quelli indicati"
+    rimedio = "Se il pianificatore non è aggiornato, prima si corregge il già accantonato e si rilancia"
+    xlsx = _pianificatore_modificato(lambda wb: wb["Obiettivi"].__setitem__("F6", 6000))
+    try:
+        rc, out = run_script(asset("it-pianificazione-obiettivi", "glidepath-obiettivi.py"), xlsx, "--json", "g.json",
+                             cwd=os.path.dirname(xlsx))
+        assert rc == 0, out[-400:]
+        with open(os.path.join(os.path.dirname(xlsx), "g.json"), encoding="utf-8") as f:
+            glide = json.load(f)
+    finally:
+        shutil.rmtree(os.path.dirname(xlsx), ignore_errors=True)
+    dati = _cu_esempio()
+    dati["persona"]["eta"] = 66
+    d, out = _at_su(glide, _lente_at(dati))
+    # lo scarto è di 5.017 euro: 20 punti sui 90.000 del portafoglio vero ne sposterebbero 18.000
+    assert round(d["scarto"]["euro"]) == 5017 and d["aggiustamento"]["euro_mossi"] == 1200, d
+    assert "Portafoglio 40,0% 20,0% -20,0 €1.200" in [" ".join(r.split()) for r in out.splitlines()], out
+
+    def controlla(d, out, scritto, vero, effetto=piu):
+        avviso = f"I punti valgono per il capitale scritto nel pianificatore: {effetto}. {rimedio}, da glidepath-obiettivi.py."
+        nell_uso = (f"Qui però i punti valgono per i {scritto} scritti nel pianificatore, non per i {vero} del portafoglio: {effetto}. "
+                    f"{rimedio}.")
+        uso = " ".join(out.split("COME USARLO")[1].split())
+        assert d["avvisi"][-1].endswith(avviso) and avviso in " ".join(out.split("COME USARLO")[0].split()), d["avvisi"]
+        assert nell_uso in uso.split(" 2. ")[0], uso
+    controlla(d, out, "€6.000", "€90.000")
+    # anche verso più azioni, dove a salire è il rischio
+    interruttore = ("--set", "AGGIUSTA_IN_AUMENTO=True")
+    with open(_ingressi_at("B58")[1], encoding="utf-8") as f:
+        lente = json.load(f)
+    lente["bilancio"]["F_portafoglio"] = 900000
+    controlla(*_at_su(_leggi_glide_at("B58"), lente, *interruttore), "€275.000", "€900.000")
+    # un pianificatore che contiene più soldi del portafoglio
+    lente["bilancio"]["F_portafoglio"] = 200000
+    controlla(*_at_su(_leggi_glide_at("B58"), lente, *interruttore), "€275.000", "€200.000", meno)
+    # con le due somme vicine non c'è nessuna delle due frasi
+    for caso, parametri in (("A", ()), ("C", ()), ("B58", interruttore)):
+        out = " ".join(_at(caso, *parametri)[1].split())
+        assert "capitale scritto nel pianificatore" not in out and "Qui però i punti" not in out, (caso, out)
+    ref = _testo_obiettivi("references/aggiustamento-target.md")
+    for sezione in ("Sensibilità e avvisi", "Che cosa fare del risultato"):
+        testo = ref.split(f"\n## {sezione}\n")[1].split("\n## ")[0]
+        assert "più euro di quelli indicati" in testo and "possono superare lo scarto" in testo, sezione
+
+
+@test("O4 aggiustamento: dopo l'anno 0 il report dice se una delle due quote è già il target del calendario")
+def t_o4_at_quote_e_calendario():
+    glide = _glide_at([("Integrazione della pensione", 300000, 12, "Crescita", 200000, "desiderabile", "terminante")])
+    inizio = "Dopo l'anno 0 le percentuali della riga «Portafoglio» (37,1% e 17,1%) sono pesate sul già accantonato: "
+    for calendario, seguito in (
+            (glide["portafoglio"][8], "la prima coincide con il target del calendario, la seconda non si ricopia lo stesso."),
+            (0.3706, "la prima coincide con il target del calendario, la seconda non si ricopia lo stesso."),      # uguali come stampate
+            (0.4, "nessuna delle due è il target del calendario, che è 40,0%."),
+            (0.1714, "la prima non è il target del calendario, che è 17,1%; la seconda ha la stessa cifra, ma è già aggiustata e non "
+                     "si ricopia.")):
+        glide["portafoglio"][8] = calendario
+        uso = " ".join(_at_su(glide, "A", "--set", "ANNO_PIANO=8")[1].split("COME USARLO")[1].split())
+        assert inizio + seguito in uso, (calendario, uso)
+        assert ("nessuna delle due" in uso) is (calendario == 0.4), (calendario, uso)
 
 
 @test("O4 aggiustamento: le righe stampate, per intero e nell'ordine")
@@ -3158,7 +3315,7 @@ def t_o4_at_testi():
     paragrafo = passo[opzione:look]
     for atteso in ('glidepath-obiettivi.py" pianificatore-obiettivi.xlsx --json glide.json', "--json cu.json",
                    'aggiustamento-target.py" --from glide.json --from cu.json', "references/aggiustamento-target.md",
-                   "verso più azioni solo con l'interruttore", "è il default di `TETTO_RIDUZIONE`",
+                   "verso più azioni solo con l'interruttore", "è il default di `TETTO_RIDUZIONE`", "orizzonti originali",
                    # le regole di condotta per intero: sono la sola garanzia che l'opzione parta da una richiesta
                    "**Condotta**: l'opzione si lancia solo se l'utente la chiede;", "puoi dire che esiste, senza proporla.",
                    " Non mettere `AGGIUSTA_IN_AUMENTO=True` di tua iniziativa, nemmeno quando il report spiega come",

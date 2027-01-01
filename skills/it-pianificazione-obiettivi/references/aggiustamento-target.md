@@ -81,9 +81,9 @@ L'asimmetria è voluta: ridurre è prudenziale, aumentare alza il rischio sulla 
 
 ## L'anno del piano e la quota del portafoglio
 
-La riga 0 del calendario è sempre la quota piena del profilo, anche per un obiettivo già vicino. Per un piano in corso serve la riga giusta: `--set ANNO_PIANO=3` se è cominciato tre anni fa, con gli orizzonti originali nel pianificatore e il solo già accantonato aggiornato. Nell'anno di scadenza un obiettivo non si aggiusta ma pesa ancora nella quota del portafoglio; dall'anno dopo è concluso e ne esce.
+La riga 0 del calendario è sempre la quota piena del profilo, anche per un obiettivo già vicino. Per un piano in corso serve la riga giusta: `--set ANNO_PIANO=3` se è cominciato tre anni fa, con gli orizzonti originali nel pianificatore e il solo già accantonato aggiornato. Chi ogni anno accorcia gli orizzonti e sposta anche `ANNO_PIANO` conta gli anni passati due volte. Nell'anno di scadenza un obiettivo non si aggiusta ma pesa ancora nella quota del portafoglio; dall'anno dopo è concluso e ne esce.
 
-Il report stampa anche la quota del portafoglio prima e dopo, pesata sul già accantonato di **tutti** gli obiettivi non conclusi, anche quelli esclusi dall'aggiustamento. Il calendario pesa invece sul capitale proiettato, quindi dopo l'anno 0 le due quote possono essere diverse. Per questo si guarda la **differenza in punti** della riga «Portafoglio», da riferire al target del calendario, e non il valore «dopo». Dopo l'anno 0 il report lo ricorda con i numeri.
+Il report stampa anche la quota del portafoglio prima e dopo, pesata sul già accantonato di **tutti** gli obiettivi non conclusi, anche quelli esclusi dall'aggiustamento. Il calendario pesa invece sul capitale proiettato, quindi dopo l'anno 0 le due quote possono essere diverse. Per questo si guarda la **differenza in punti** della riga «Portafoglio», da riferire al target del calendario, e non il valore «dopo». Dopo l'anno 0 il report lo ricorda con i numeri, e dice se la quota «prima» coincide con il target del calendario.
 
 Con gli ingressi dell'esempio C e `ANNO_PIANO=15` il calendario dice 42,9% e il report va dal 39,5% al 22,5%, cioè -17,0 punti. Il target del calendario diventa 25,9%. Ricopiare 22,5% toglierebbe 20,4 punti invece di 17.
 
@@ -101,8 +101,8 @@ L'aggiustamento vale **per l'anno in corso**. Non c'è un calendario aggiustato 
 
 **Gli avvisi** riguardano gli ingressi e non dipendono dal verso:
 
-- anno del piano 0 con un obiettivo terminante più vicino della finestra di de-risking: la sua quota è quella piena del profilo, e per un piano già in corso serve `ANNO_PIANO`;
-- somma dei già accantonato lontana più del 10% dal portafoglio della lente (posizioni e liquidità): dovrebbero essere gli stessi soldi. Di solito il pianificatore non è aggiornato, oppure contiene fondo pensione o TFR;
+- anno del piano 0 con un obiettivo terminante più vicino della finestra di de-risking: la sua quota è quella piena del profilo, e per un piano già in corso serve `ANNO_PIANO`, con gli orizzonti originali;
+- somma dei già accantonato lontana più del 10% dal portafoglio della lente (posizioni e liquidità): dovrebbero essere gli stessi soldi. Di solito il pianificatore non è aggiornato, oppure contiene fondo pensione o TFR. I punti valgono per il capitale scritto nel pianificatore: su un portafoglio più grande spostano più euro di quelli indicati, e possono superare lo scarto (in tutti e due i versi; verso più azioni vuol dire più rischio). Se il pianificatore non è aggiornato, prima si corregge il già accantonato e si rilancia, da `glidepath-obiettivi.py`;
 - priorità vuota o non riconosciuta.
 
 ## I parametri e la loro natura
@@ -229,11 +229,11 @@ Fino a circa 53 anni, in questo esempio, l'opzione mostra sempre la riduzione ma
 
 ## Che cosa fare del risultato
 
-1. **Che cosa si ricopia, se si decide di farlo.** La differenza in punti, con le altre classi riproporzionate perché la somma resti 100%. Per tutto il portafoglio sono i punti della riga «Portafoglio», applicati al target del calendario che `it-rebalance` usa; i punti di un obiettivo valgono solo per il capitale di quell'obiettivo. Nell'esempio B sono +7,3 sul portafoglio e +10,0 sulla sola Integrazione della pensione. Le percentuali «con l'aggiustamento» non si ricopiano. Lo fa l'utente a mano.
+1. **Che cosa si ricopia, se si decide di farlo.** La differenza in punti, con le altre classi riproporzionate perché la somma resti 100%. Per tutto il portafoglio sono i punti della riga «Portafoglio», applicati al target del calendario che `it-rebalance` usa; i punti di un obiettivo valgono solo per il capitale di quell'obiettivo. Nell'esempio B sono +7,3 sul portafoglio e +10,0 sulla sola Integrazione della pensione. Le percentuali «con l'aggiustamento» non si ricopiano. Se è uscito l'avviso sul già accantonato, i punti valgono solo per il capitale scritto nel pianificatore: su un portafoglio più grande spostano più euro di quelli indicati, e possono superare lo scarto; prima si aggiorna il pianificatore e si rilancia. Lo fa l'utente a mano.
 2. **Mai nelle quote dei profili del pianificatore**: al lancio successivo lo script partirebbe da una quota già aggiustata e la aggiusterebbe di nuovo, senza potersene accorgere.
 3. **Non si somma** alla «OPZIONE» del Monte Carlo (`monte-carlo.md`): sono due modi di spostare la stessa quota. Verso più azioni si guarda prima il Monte Carlo: se l'obiettivo è già in linea, più rischio non serve.
 4. **Che cosa costa.** Meno azioni vuol dire rendimento atteso più basso: il versamento necessario sale e la probabilità di riuscita cambia. Più azioni vuol dire un caso brutto più severo. I due effetti si guardano con il Monte Carlo su una copia del pianificatore, fatta solo per la prova. Ogni vendita è un evento fiscale (`it-tax-optimization`).
-5. **Si rifà a ogni revisione annuale**, rigenerando insieme i due JSON dopo avere aggiornato già accantonato, dati della persona e `ANNO_PIANO`.
+5. **Si rifà a ogni revisione annuale**, rigenerando insieme i due JSON dopo avere aggiornato già accantonato, dati della persona e `ANNO_PIANO`; gli orizzonti del pianificatore restano quelli originali.
 
 **Un ordine di grandezza del costo.** Sull'obiettivo d'esempio da €100.000 a 20 anni, senza nulla di accantonato, scendere dal 65% al 45% di azioni per tutta la durata porta il rendimento atteso dal 5,5% al 4,3% (interpolato tra i profili Moderato e Crescita) e il versamento da €384 a €425 al mese, +11%. È un limite superiore, perché l'aggiustamento si rifà ogni anno e lo scarto cala con l'età.
 
@@ -247,9 +247,9 @@ python "${CLAUDE_SKILL_DIR}/assets/aggiustamento-target.py" --from glide.json --
 
 - I due `--from` servono entrambi, in qualunque ordine: ogni file si riconosce dalle sue chiavi. Un JSON del glide path scritto da una versione precedente, senza le priorità, va rigenerato.
 - I due JSON vanno scritti **insieme**: lo script non può accorgersi che uno è vecchio.
-- Con tutti e due gli ingressi d'esempio lo script calcola e lo dichiara; con uno solo si ferma, perché il risultato mescolerebbe dati veri e finti.
+- Con tutti e due gli ingressi d'esempio lo script calcola e lo dichiara; con uno solo si ferma, perché il risultato mescolerebbe dati veri e finti. Il pianificatore d'esempio si riconosce dal contenuto, confrontandolo con il modello del plugin: un modello compilato **dentro** la cartella del plugin risulta quindi d'esempio, e anche una sua copia. In quel caso si copia nella cartella di lavoro, si ripristina il modello reinstallando il plugin e si rilancia sulla copia.
 - `--set` accetta solo `ANNO_PIANO`, `TETTO_RIDUZIONE` e `AGGIUSTA_IN_AUMENTO`; un valore fuori posto è un errore, mai un'interpretazione.
-- `--json FILE` scrive il risultato oltre al report; `--json -` manda il solo JSON su stdout, e con `--set` l'elenco `[override] …` va su stderr: con `2>&1` si mescola al JSON. Le quote e i punti sono frazioni (0,2 = 20 punti). `aggiustamento` è `null` con il gate chiuso, con lo scarto a zero o senza obiettivi ammessi.
+- `--json FILE` scrive il risultato oltre al report, e FILE non può essere uno dei due ingressi; `--json -` manda il solo JSON su stdout, e con `--set` l'elenco `[override] …` va su stderr: con `2>&1` si mescola al JSON. Le quote e i punti sono frazioni (0,2 = 20 punti). `aggiustamento` è `null` con il gate chiuso, con lo scarto a zero o senza obiettivi ammessi.
 - Il JSON **non è un calendario**: `capitale-umano.py --from` e il cruscotto lo rifiutano.
 - Senza reddito da lavoro futuro, o senza obiettivi ammessi, non c'è niente da applicare: il report lo spiega e non mostra quote aggiustate.
 
