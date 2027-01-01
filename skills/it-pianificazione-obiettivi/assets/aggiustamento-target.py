@@ -21,7 +21,8 @@ Lo scarto diventa punti di quota azionaria, uguali per tutti gli obiettivi ammes
 Verso meno azioni sono ammessi gli obiettivi terminanti non essenziali, con un tetto di 20 punti e mai sotto la quota
 di atterraggio. Verso più azioni l'aggiustamento si vede solo con AGGIUSTA_IN_AUMENTO=True, ha un tetto di 10 punti e
 riguarda i soli obiettivi desiderabili, lontani e non ancora coperti. Ciò che tetti e limiti non lasciano compensare
-resta scoperto, e il report lo dice.
+resta scoperto, e il report lo dice. La sensibilità sposta di ±10 punti la quota azionaria del lavoro, una persona
+alla volta: con il tetto raggiunto i punti sembrano stabili, e quelli prima del tetto mostrano che non lo sono.
 
 Non modifica niente: non scrive il pianificatore, l'IPS né i target del ribilanciamento, e il suo JSON non è un
 calendario. Vale per l'anno del piano indicato e si rifà a ogni revisione, rigenerando insieme i due JSON.
@@ -40,8 +41,9 @@ import importlib.util
 import json
 import math
 import os
+import textwrap
 
-from motore_bootstrap import cli, errore, euro, numero, pct, scrivi_json
+from motore_bootstrap import cli, costanti_sovrascrivibili, errore, euro, numero, pct, scrivi_json
 
 # ── Costanti di scenario (sovrascrivibili con --set) ────────────────────────
 ANNO_PIANO = 0                # riga del calendario da leggere: 0 per un piano che parte oggi, 3 per uno di tre anni fa
@@ -54,9 +56,12 @@ _ORIZZONTE_MINIMO = 10        # verso più azioni, anni che devono mancare almen
 _PROFILO_NEUTRO = "privato_stabile"   # la sua quota azionaria si legge dal CSV dei profili
 _TOLLERANZA = 1.0             # euro: sotto, uno scarto vale zero
 _SCATTO = 1e-9                # un limite scatta solo se toglie più di così: sotto è arrotondamento
+_VARIAZIONE = 0.10            # sensibilità: spostamento della quota azionaria del lavoro, come nella lente
+_SCOSTAMENTO = 0.10           # oltre ±10% tra già accantonato e portafoglio della lente esce un avviso
+_PRIORITA = ("essenz", "importan", "desider", "discrez")   # le priorità del foglio; con un'altra esce un avviso
 _LIMITI = ("tetto", "atterraggio", "massimo")   # l'ordine in cui si elencano
 
-_DISCLAIMER = ("Strumento educativo, non consulenza finanziaria: un calcolo su ipotesi dichiarate, non un'indicazione "
+_DISCLAIMER = ("Strumento educativo, non è consulenza finanziaria: un calcolo su ipotesi dichiarate, non un'indicazione "
                "di investimento.")
 _VALIDITA = "Vale per quest'anno; i target del piano non sono cambiati."
 
@@ -93,7 +98,12 @@ _FIRMA_LENTE = ("bilancio", "proiezione")
 
 
 def _numero(valore):
-    return isinstance(valore, (int, float)) and not isinstance(valore, bool) and math.isfinite(valore)
+    if not isinstance(valore, (int, float)) or isinstance(valore, bool):
+        return False
+    try:
+        return math.isfinite(valore)
+    except OverflowError:      # un intero troppo grande per un float
+        return False
 
 
 def _intero(valore):
@@ -109,7 +119,7 @@ def _leggi_json(path):
             return json.load(f)
     except OSError as e:
         errore(f"--from: impossibile leggere {path}: {e.strerror}")
-    except ValueError:      # JSON non valido o testo non UTF-8 (il «>» di PowerShell scrive in UTF-16)
+    except (ValueError, RecursionError):      # non valido, annidato senza fine o non UTF-8 (il «>» di PowerShell scrive in UTF-16)
         errore(f"--from: {path} non è un JSON leggibile (vuoto, troncato o non in UTF-8): riscrivilo con l'opzione "
                "--json FILE dello script, senza «>»")
 
@@ -330,6 +340,53 @@ def aggiusta(glide, scarto, anno, tetto_riduzione):
     }
 
 
+# ── Sensibilità e avvisi ────────────────────────────────────────────────────
+def punti_scarto(glide, scarto, anno, tetto_riduzione, in_aumento):
+    """(punti prima del tetto, punti) di uno scarto con le regole del suo verso: 0 se lo scarto è nullo, None se il verso
+    è chiuso o nessun obiettivo è ammesso."""
+    if verso(scarto) == "nessuno":
+        return 0.0, 0.0
+    a = aggiusta(glide, scarto, anno, tetto_riduzione) if gate(verso(scarto), in_aumento, 0)["aperto"] else None
+    return (a["punti_prima_del_tetto"], a["punti"]) if a else (None, None)
+
+
+def sensibilita(glide, lente, neutro, anno, tetto_riduzione, in_aumento):
+    """Lo scarto e i punti con la quota azionaria del lavoro spostata di ±10 punti, una persona alla volta, non arrotondati.
+    Ogni variante segue le regole del proprio verso. Chi non ha capitale umano non ha righe: la variazione non muove nulla."""
+    righe = []
+    for i, p in enumerate(lente["persone"]):
+        if p["HC"] <= 0:
+            continue
+        for segno in (1, -1):
+            variata = {**p, "s": min(1.0, max(0.0, p["s"] + segno * _VARIAZIONE))}
+            scarto = scarto_totale(scarti_persone([*lente["persone"][:i], variata, *lente["persone"][i + 1:]], neutro))
+            prima, punti = punti_scarto(glide, scarto, anno, tetto_riduzione, in_aumento)
+            righe.append({"persona": p["persona"], "variante": f"{numero(segno * _VARIAZIONE * 100, segno=True)} punti",
+                          "scarto": scarto, "verso": verso(scarto), "punti_prima_del_tetto": prima, "punti": punti})
+    return righe
+
+
+def avvisi(glide, lente, anno):
+    """I testi su ciò che negli ingressi può non tornare. Non dipendono dal verso né dal gate."""
+    nomi = lambda obiettivi: ", ".join(f"«{g['nome']}»" for g in obiettivi)
+    testi = []
+    corti = [g for g in glide["obiettivi"] if not g["permanente"] and g["orizzonte"] < glide["finestra"]]
+    if anno == 0 and corti:
+        testi.append(f"Anno del piano 0, orizzonte più corto della finestra di de-risking ({numero(glide['finestra'])} anni): "
+                     f"{nomi(corti)}. Nell'anno 0 la quota di partenza è quella piena del profilo; per un piano già in "
+                     "corso serve l'anno giusto, per esempio --set ANNO_PIANO=3 se è cominciato tre anni fa.")
+    somma, portafoglio = sum(g["gia"] for g in glide["obiettivi"]), lente["bilancio"]["F_portafoglio"]
+    if not (1 - _SCOSTAMENTO) * portafoglio <= somma <= (1 + _SCOSTAMENTO) * portafoglio:
+        testi.append(f"Il già accantonato di tutti gli obiettivi è {euro(somma)}, il portafoglio del capitale umano "
+                     f"{euro(portafoglio)}: dovrebbero essere gli stessi soldi. Di solito il pianificatore non è aggiornato; può "
+                     "anche contenere fondo pensione o TFR, che la lente tiene fuori dal portafoglio.")
+    ignote = [g for g in glide["obiettivi"] if not g["permanente"] and not any(k in g["priorita"].lower() for k in _PRIORITA)]
+    if ignote:
+        testi.append(f"Obiettivi con la priorità vuota o non riconosciuta: {nomi(ignote)}. Così possono essere ammessi solo "
+                     "verso meno azioni; le priorità riconosciute sono essenziale, importante, desiderabile e discrezionale.")
+    return testi
+
+
 # ── Uscite ──────────────────────────────────────────────────────────────────
 def _in_euro(x):
     """Importo per il JSON, a 2 decimali; la somma con zero toglie il segno a «-0.0»."""
@@ -356,7 +413,7 @@ def _aggiustamento_json(a):
     }
 
 
-def costruisci_json(glide, neutro, scarti, stato_gate, aggiustamento):
+def costruisci_json(glide, neutro, scarti, stato_gate, aggiustamento, varianti, testi_avvisi):
     totale = scarto_totale(scarti)
     return {
         "dati_esempio": glide["dati_esempio"],      # i due ingressi hanno lo stesso valore: lo pretende leggi_da
@@ -367,6 +424,9 @@ def costruisci_json(glide, neutro, scarti, stato_gate, aggiustamento):
                                for p in scarti]},
         "gate": stato_gate,
         "aggiustamento": _aggiustamento_json(aggiustamento),
+        "sensibilita": [{**r, "scarto": _in_euro(r["scarto"]),
+                         **{k: _in_quota(r[k]) for k in ("punti_prima_del_tetto", "punti")}} for r in varianti],
+        "avvisi": testi_avvisi,
         "validita": _VALIDITA,
         "disclaimer": _DISCLAIMER,
     }
@@ -431,8 +491,8 @@ def stampa_aggiustamento(a, totale, atterraggio):
             print(f"  {v['nome']:<{largo}}  {quota(v['quota_originale']):>16}  escluso, {v['motivo_esclusione']}")
     q = a["quota_complessiva"]
     riga("Portafoglio", pct(q["originale"]), pct(q["aggiustata"]), _punti(q["differenza"]), euro(a["euro_mossi"]))
-    print(f"  Target del calendario per l'anno {ANNO_PIANO}: {pct(q['calendario'])}; la differenza da applicarvi è di "
-          f"{_punti(q['differenza'])} punti, mai sotto 0% né sopra 100%.")
+    print(f"  Target del calendario per l'anno {ANNO_PIANO}: {pct(q['calendario'])}; con la differenza di "
+          f"{_punti(q['differenza'])} punti diventa {pct(min(1.0, max(0.0, q['calendario'] + q['differenza'])))}.")
 
     print(f"\nPUNTI E LIMITI\n  {euro(abs(totale))} di scarto su {euro(a['capitale_ammesso'])} ammessi: "
           f"{numero(a['punti_prima_del_tetto'] * 100, 1)} punti; dopo il tetto di {numero(a['tetto'] * 100, 1)}: "
@@ -447,10 +507,80 @@ def stampa_aggiustamento(a, totale, atterraggio):
     print(f"  Scarto che resta scoperto: {euro(a['euro_scoperti'])}.")
 
 
+def _paragrafo(testo, inizio="  ", seguito="  "):
+    """Testo lungo mandato a capo; i trattini non spezzano le parole."""
+    print(textwrap.fill(testo, width=112, initial_indent=inizio, subsequent_indent=seguito, break_on_hyphens=False,
+                        break_long_words=False))
+
+
+def stampa_avvisi(testi):
+    print("\nAVVISI")
+    for testo in testi:
+        _paragrafo(testo, "  - ", "    ")
+
+
+def stampa_sensibilita(varianti, totale, base):
+    """La tabella con il caso base in testa; una frase se una variante cambia verso o annulla lo scarto."""
+    nomi = {"meno_azioni": "meno azioni", "piu_azioni": "più azioni", "nessuno": "nessuno"}
+
+    def riga(nome, scarto, prima, punti):
+        if prima is None:
+            chiuso = not gate(verso(scarto), AGGIUSTA_IN_AUMENTO, 0)["aperto"]
+            coda = "verso chiuso, punti non mostrati" if chiuso else "nessun ammesso"
+        else:
+            coda = f"{numero(prima * 100, 1):>21}  {numero(punti * 100, 1):>5}"
+        print(f"  {nome:<22}  {euro(scarto):>11}  {nomi[verso(scarto)]:<11}  {coda}")
+    print("\nSENSIBILITÀ: la quota azionaria del lavoro spostata di 10 punti, una persona alla volta")
+    print(f"  {'':<22}  {'scarto':>11}  {'verso':<11}  {'punti prima del tetto':>21}  {'punti':>5}")
+    riga("caso base", totale, *base)
+    for r in varianti:
+        riga(f"persona {r['persona']}, {r['variante']}", r["scarto"], r["punti_prima_del_tetto"], r["punti"])
+    for r in varianti:
+        chi = f"Con la persona {r['persona']} a {r['variante']} lo scarto"
+        if r["verso"] == verso(totale):
+            continue
+        if r["verso"] == "nessuno":
+            _paragrafo(f"{chi} va a zero: è grande quanto l'incertezza dichiarata sulla quota del lavoro.")
+        elif verso(totale) == "nessuno":
+            _paragrafo(f"{chi} non è più zero: verso {nomi[r['verso']]}.")
+        else:
+            _paragrafo(f"{chi} cambia verso: {nomi[r['verso']]} invece di {nomi[verso(totale)]}.")
+
+
+def stampa_uso(aggiustamento, totale):
+    """Che cosa si ricopia, che cosa non si somma, che cosa costa, quando si rifà."""
+    print("\nCOME USARLO")
+    rifarlo = ("Alla prossima revisione si rifà, rigenerando insieme i due JSON (glidepath-obiettivi.py e capitale-umano.py) "
+               "dopo avere aggiornato già accantonato, dati della persona e ANNO_PIANO.")
+    if not aggiustamento:
+        _paragrafo("Nessuna differenza da applicare: valgono i target del piano.")
+        _paragrafo(rifarlo)
+        return
+    aumento = verso(totale) == "piu_azioni"
+    for i, testo in enumerate((
+            "Che cosa si ricopia, se si decide di farlo: la differenza in punti, applicata ai target del calendario che il "
+            "ribilanciamento usa, con le altre classi riproporzionate perché la somma resti 100%. Mai nelle quote dei profili "
+            "del pianificatore: al lancio successivo lo script partirebbe da una quota già aggiustata e la aggiusterebbe di "
+            "nuovo, senza potersene accorgere.",
+            "Non si somma alla «OPZIONE» del Monte Carlo: sono due modi di spostare la stessa quota."
+            + (" Verso più azioni guarda prima il Monte Carlo: se l'obiettivo è già in linea, più rischio non serve." if aumento else ""),
+            ("Che cosa costa: più azioni vuol dire un caso brutto più severo, e la probabilità di riuscita cambia." if aumento else
+             "Che cosa costa: meno azioni vuol dire un rendimento atteso più basso, quindi il versamento necessario sale e la "
+             "probabilità di riuscita cambia.")
+            + " L'effetto si guarda con il Monte Carlo su una copia del pianificatore, fatta solo per la prova. Ogni vendita è un "
+              "evento fiscale.",
+            rifarlo), 1):
+        _paragrafo(testo, f"  {i}. ", "     ")
+
+
 def main():
-    args = cli(" ".join(__doc__.strip().split("\n\n")[0].split("— ", 1)[1].split()), spazio=globals(), json="stdout",
+    # cli() vede solo le costanti: --set con il nome di una funzione o di un modulo è rifiutato come un refuso, prima di
+    # applicare qualsiasi valore
+    costanti = {nome: globals()[nome] for nome in costanti_sovrascrivibili(globals())}
+    args = cli(" ".join(__doc__.strip().split("\n\n")[0].split("— ", 1)[1].split()), spazio=costanti, json="stdout",
                argomenti=[(("--from",), {"dest": "da", "action": "append", "default": [], "metavar": "FILE",
                                          "help": "JSON di glidepath-obiettivi.py e di capitale-umano.py (servono entrambi)"})])
+    globals().update(costanti)
     glide, lente = leggi_da(args.da)
     valida_costanti(glide)
     neutro = quota_neutro()
@@ -458,7 +588,9 @@ def main():
     totale = scarto_totale(scarti)
     stato_gate = gate(verso(totale), AGGIUSTA_IN_AUMENTO, sum(p["HC"] for p in scarti))
     aggiustamento = aggiusta(glide, totale, ANNO_PIANO, TETTO_RIDUZIONE) if stato_gate["aperto"] else None
-    risultati = costruisci_json(glide, neutro, scarti, stato_gate, aggiustamento)
+    varianti = sensibilita(glide, lente, neutro, ANNO_PIANO, TETTO_RIDUZIONE, AGGIUSTA_IN_AUMENTO)
+    testi_avvisi = avvisi(glide, lente, ANNO_PIANO)
+    risultati = costruisci_json(glide, neutro, scarti, stato_gate, aggiustamento, varianti, testi_avvisi)
     if args.json == "-":
         print(json.dumps(risultati, ensure_ascii=False, indent=2))
         return
@@ -466,10 +598,15 @@ def main():
     stampa_testata(risultati["dati_esempio"])
     stampa_scarto(scarti, neutro)
     stampa_gate(stato_gate, totale)
+    if testi_avvisi:
+        stampa_avvisi(testi_avvisi)
     if aggiustamento:
         stampa_aggiustamento(aggiustamento, totale, glide["atterraggio"])
     elif stato_gate["aperto"] and verso(totale) != "nessuno":
         stampa_esclusi(glide, totale)
+    if varianti:
+        stampa_sensibilita(varianti, totale, punti_scarto(glide, totale, ANNO_PIANO, TETTO_RIDUZIONE, AGGIUSTA_IN_AUMENTO))
+    stampa_uso(aggiustamento, totale)
     print(f"\n{_DISCLAIMER}")
     if args.json:
         scrivi_json(args.json, risultati)

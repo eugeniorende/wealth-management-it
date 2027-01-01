@@ -2139,6 +2139,25 @@ CASI_AT = {"A": ("AB", ("privato_ciclico", 58, 0)), "finanza": ("AB", ("finanza"
 _INGRESSI_AT = {}
 
 
+def _persona_at(profilo, eta, datore, **persona):
+    """I dati di capitale-umano.py della persona degli esempi A e B; `persona` cambia altri suoi campi."""
+    d = _cu_esempio()
+    del d["persona"]["settore"]
+    d["persona"].update(profilo=profilo, eta=eta, override={}, quota_reddito_azioni_datore=datore, **persona)
+    for p, valore in zip(d["posizioni"], (150000, 100000)):
+        p["valore"] = valore
+    d["liquidita"] = 25000
+    return d
+
+
+def _lente_at(dati):
+    """Il JSON di capitale-umano.py su questi dati, come dizionario."""
+    with tempfile.TemporaryDirectory() as tmp:
+        rc, so, se = _cu("--dati", _scrivi_json(os.path.join(tmp, "persona.json"), dati), "--json", "-", cwd=tmp)
+    assert rc == 0, se[-400:]
+    return json.loads(so)
+
+
 def _ingressi_at(caso):
     """I percorsi dei due JSON della catena vera (glide path, capitale umano) di un esempio dell'aggiustamento, ciascuno
     scritto una volta sola per esecuzione della suite. I file sono condivisi: chi li modifica lavora su una copia."""
@@ -2163,16 +2182,9 @@ def _ingressi_at(caso):
         if persona == "nucleo":
             d = dict(_cu_nucleo(), risparmio_annuo=13000)
         else:
-            d = _cu_esempio()
+            d = _cu_esempio() if isinstance(persona, str) else _persona_at(*persona)
             if persona == "sviluppatore":
                 d["risparmio_annuo"] = 10000
-            elif persona != "esempio":
-                profilo, eta, datore = persona
-                del d["persona"]["settore"]
-                d["persona"].update(profilo=profilo, eta=eta, override={}, quota_reddito_azioni_datore=datore)
-                for p, valore in zip(d["posizioni"], (150000, 100000)):
-                    p["valore"] = valore
-                d["liquidita"] = 25000
         rc, so, se = _cu("--dati", _scrivi_json(os.path.join(cartella, "persona.json"), d), "--json", "cu.json", cwd=cartella)
         assert rc == 0, se[-400:]
         _INGRESSI_AT[persona] = os.path.join(cartella, "cu.json")
@@ -2230,7 +2242,8 @@ def t_o4_at_scarto():
             assert p["HC"] > 0 and (HC is None or vicino(p["HC"], HC)), (caso, p)
         # disclaimer in testa e in fondo, validità e scarto nel report
         assert out.count(d["disclaimer"]) == 2 and d["validita"] in out, out
-        assert f"{abs(round(scarto)):,}".replace(",", ".") in out and "-€0" not in out, (caso, out)
+        importo = ("-" if scarto < 0 else "") + "€" + f"{abs(round(scarto)):,}".replace(",", ".")
+        assert f"  Totale: {importo} (" in out and "-€0" not in out, (caso, importo, out)
     # l'ordine dei due file non conta; con --json - stdout è il solo JSON, anche con un --set
     glide, cu = _ingressi_at("A")
     dritto, _ = _at("A")
@@ -2322,6 +2335,7 @@ def t_o4_at_ingressi():
         for i, modifica in enumerate((lambda d: d.pop("persone"), lambda d: d.update(persone=[]), lambda d: d.update(persone=["x"]),
                                       lambda d: d.pop("dati_esempio"), lambda d: d.update(bilancio={}),
                                       lambda d: d["persone"][0].update(HC="molto"), lambda d: d["persone"][0].update(HC=float("nan")),
+                                      lambda d: d["persone"][0].update(HC=10 ** 400),
                                       lambda d: d["persone"][0].pop("s"), lambda d: d["persone"][0].update(profilo_usato=None))):
             nome = f"cu-vecchio-{i}.json"
             _at_errore(da(glide, variante(nome, testo_cu, modifica)), nome, *rigenera)
@@ -2329,7 +2343,7 @@ def t_o4_at_ingressi():
         _at_errore(da(glide, os.path.join(tmp, "manca.json")), "manca.json")
         _at_errore(da(glide, tmp), tmp)
         for nome, testo, encoding in (("vuoto.json", "", "utf-8"), ("troncato.json", testo_cu[:len(testo_cu) // 2], "utf-8"),
-                                      ("utf16.json", testo_cu, "utf-16")):
+                                      ("utf16.json", testo_cu, "utf-16"), ("annidato.json", "[" * 200000, "utf-8")):
             _at_errore(da(glide, scrivi(nome, testo, encoding)), nome)
         # con il BOM si legge
         rc, so, se = run_script_split(AT, *da(scrivi("bom.json", testo_glide, "utf-8-sig"), cu), "--json", "-", cwd=tmp)
@@ -2358,6 +2372,13 @@ def t_o4_at_set():
                          ("_TOLLERANZA", ("0",)), ("_DISCLAIMER", ("x",)), ("_VALIDITA", ("x",))):
         for valore in valori:
             _at_errore(["--from", glide, "--from", cu, "--set", f"{nome}={valore}"], nome)
+    # un nome dello script che non è una costante: lo stesso rifiuto di un refuso, prima di applicare qualunque --set
+    for nome in ("quota_neutro", "json", "errore", "main", "print", "TETTO"):
+        for prima in ((), ("--set", "ANNO_PIANO=1")):
+            args = ["--from", glide, "--from", cu, *prima, "--set", f"{nome}=0"]
+            _at_errore(args, f"--set: costante sconosciuta o malformata '{nome}=0'")
+    _at_errore(["--from", glide, "--from", cu, "--set", "TETTO_RIDUZIONE=1" + "0" * 400], "TETTO_RIDUZIONE")
+    _at_errore(["--from", glide, "--from", cu, "--set", "ANNO_PIANO=1" + "0" * 400], "ANNO_PIANO")
     for espressione in ("ANNO_PIANO=12", "TETTO_RIDUZIONE=0", "TETTO_RIDUZIONE=1", "AGGIUSTA_IN_AUMENTO=False"):
         d, _ = _at("A", "--set", espressione)
         assert d["anno_piano"] == (12 if espressione == "ANNO_PIANO=12" else 0), (espressione, d["anno_piano"])
@@ -2431,10 +2452,10 @@ def _glide_at(obiettivi, *args, finestra=None):
 
 
 def _at_su(glide, caso, *args):
-    """Come _at, ma con un glide path dato come dizionario e la lente di `caso`."""
+    """Come _at, ma con un glide path dato come dizionario e la lente di `caso` (o una data anch'essa come dizionario)."""
     with tempfile.TemporaryDirectory() as tmp:
-        rc, so, se = run_script_split(AT, "--from", _scrivi_json(os.path.join(tmp, "glide.json"), glide),
-                                      "--from", _ingressi_at(caso)[1], *args, "--json", "at.json", cwd=tmp)
+        cu = _ingressi_at(caso)[1] if isinstance(caso, str) else _scrivi_json(os.path.join(tmp, "cu.json"), caso)
+        rc, so, se = run_script_split(AT, "--from", _scrivi_json(os.path.join(tmp, "glide.json"), glide), "--from", cu, *args, "--json", "at.json", cwd=tmp)
         assert rc == 0, (caso, args, rc, se[-400:])
         with open(os.path.join(tmp, "at.json"), encoding="utf-8") as f:
             return json.load(f), so
@@ -2694,6 +2715,217 @@ def t_o4_at_invarianti():
         precedenti = quote
         viste.add(m.verso(scarto))
     assert viste == {"meno_azioni", "nessuno", "piu_azioni"}, viste
+
+
+@test("O4 aggiustamento: sensibilità a ±10 punti, una persona alla volta, con i punti prima del tetto")
+def t_o4_at_sensibilita():
+    acceso, chiuso = ("--set", "AGGIUSTA_IN_AUMENTO=True"), (None, None)
+    attese = [  # caso, parametri, [(persona, scarto, verso, prima del tetto, punti) per +10 e poi -10]
+        ("A", (), [(1, 67540.69, "meno_azioni", 0.2598, 0.20), (1, 13508.14, "meno_azioni", 0.0520, 0.0520)]),
+        ("C", (), [(1, 176259.00, "meno_azioni", 2.2597, 0.20), (1, 35251.80, "meno_azioni", 0.4519, 0.20)]),
+        ("B58", acceso, [(1, 0, "nessuno", 0, 0), (1, -44880.87, "piu_azioni", 0.2244, 0.10)]),
+        ("B58", (), [(1, 0, "nessuno", 0, 0), (1, -44880.87, "piu_azioni", *chiuso)]),
+        ("D", (), [(1, 110658.88, "meno_azioni", 1.4187, 0.20), (1, -30348.33, "piu_azioni", *chiuso),
+                   (2, 105755.40, "meno_azioni", 1.3558, 0.20), (2, 7355.21, "meno_azioni", 0.0943, 0.0943)]),
+        ("D", acceso, [(1, 110658.88, "meno_azioni", 1.4187, 0.20), (1, -30348.33, "piu_azioni", 0.4463, 0.10),
+                       (2, 105755.40, "meno_azioni", 1.3558, 0.20), (2, 7355.21, "meno_azioni", 0.0943, 0.0943)]),
+        ("stabile", acceso, [(1, 28480.47, "meno_azioni", 0.1095, 0.1095), (1, -28480.47, "piu_azioni", 0.1424, 0.10)])]
+    vicino = lambda a, b, entro: a is b is None or (None not in (a, b) and abs(a - b) <= entro + 1e-9)
+    for caso, parametri, righe in attese:
+        d, out = _at(caso, *parametri)
+        assert len(d["sensibilita"]) == len(righe), (caso, d["sensibilita"])
+        for i, (r, (persona, scarto, verso, prima, punti)) in enumerate(zip(d["sensibilita"], righe)):
+            assert set(r) == {"persona", "variante", "scarto", "verso", "punti_prima_del_tetto", "punti"}, sorted(r)
+            assert r["persona"] == persona and r["variante"] == ("+10 punti", "-10 punti")[i % 2] and r["verso"] == verso, (caso, r)
+            assert vicino(r["scarto"], scarto, 0.0101), (caso, parametri, r, scarto)
+            assert vicino(r["punti_prima_del_tetto"], prima, 0.0001) and vicino(r["punti"], punti, 0.0001), (caso, parametri, r)
+        assert "SENSIBILITÀ" in out and "-€0" not in out, (caso, out)
+    # a terminale: la variante che cambia verso e quella che porta lo scarto a zero sono frasi, non solo righe
+    frasi = lambda out: [r for r in out.splitlines() if r.startswith("  Con ")]
+    (cambia,), (zero,) = frasi(_at("D")[1]), frasi(_at("B58")[1])
+    assert "persona 1" in cambia and "-10 punti" in cambia and "cambia verso" in cambia, cambia
+    assert "persona 1" in zero and "+10 punti" in zero and "zero" in zero and "incertezza" in zero, zero
+    assert frasi(_at("A")[1]) == [], _at("A")[1]
+    # a verso chiuso la tabella non mostra i punti della variante, né quelli del caso base
+    tabella = _at("B58")[1].split("SENSIBILITÀ")[1].split("COME USARLO")[0]
+    assert "15,0" not in tabella and "22,4" not in tabella and tabella.count("verso chiuso") == 2, tabella
+    # interruttore acceso e nessun ammesso in aumento: null, non zero
+    piano = [("Integrazione della pensione", 300000, 11, "Crescita", 200000, "desiderabile", "terminante")]
+    d, out = _at_su(_glide_at(piano, finestra=12), "B58", *acceso)
+    assert [(r["punti_prima_del_tetto"], r["punti"]) for r in d["sensibilita"]] == [(0, 0), chiuso], d["sensibilita"]
+    assert "nessun ammesso" in out.split("SENSIBILITÀ")[1] and "verso chiuso" not in out, out
+    # la quota variata resta tra 0 e 1
+    m = _modulo_obiettivi("aggiustamento-target.py")
+    lente = {"persone": [{"persona": 1, "profilo_usato": {"nome": "x"}, "HC": 1000, "s": s} for s in (0.95, 0.04)]}
+    righe = m.sensibilita(_glide_sintetico_at((0.5, 100000)), lente, 0.15, 0, 0.20, False)
+    assert [round(r["scarto"], 6) for r in righe] == [740, 590, 790, 650], righe
+
+
+@test("O4 aggiustamento: avvisi su anno 0, somma dei già accantonato e priorità")
+def t_o4_at_avvisi():
+    m = _modulo_obiettivi("aggiustamento-target.py")
+
+    def prova(F=100000, anno=0, **modifiche):
+        g = {"nome": "Casa al mare", "priorita": "desiderabile", "orizzonte": 20, "gia": 100000, "target_oggi": None,
+             "permanente": False, "quota_azionaria": [0.5] * 21, **modifiche}
+        return m.avvisi({"finestra": 7, "atterraggio": 0.0, "obiettivi": [g]}, {"bilancio": {"F_portafoglio": F}}, anno)
+    assert prova() == []
+    # anno 0 e orizzonte sotto la finestra
+    (avviso,) = prova(orizzonte=6)
+    assert "Casa al mare" in avviso and "ANNO_PIANO" in avviso, avviso
+    for senza in (prova(orizzonte=6, anno=1), prova(orizzonte=7), prova(orizzonte=1, permanente=True)):
+        assert senza == [], senza
+    # somma dei già accantonato contro il portafoglio della lente
+    assert prova(gia=90000) == prova(gia=110000) == [], (prova(gia=90000), prova(gia=110000))
+    for gia in (89999, 110001):
+        (avviso,) = prova(gia=gia)
+        assert "fondo pensione" in avviso and "TFR" in avviso and "€100.000" in avviso, avviso
+        assert "€" + f"{gia:,}".replace(",", ".") in avviso, avviso
+    (avviso,) = prova(F=0)
+    assert "€0" in avviso, avviso
+    assert prova(F=0, gia=0) == []
+    # priorità fuori dal vocabolario
+    for priorita in ("", "boh"):
+        (avviso,) = prova(priorita=priorita)
+        assert "Casa al mare" in avviso and "priorità" in avviso and "meno azioni" in avviso, avviso
+        assert prova(priorita=priorita, permanente=True) == []
+    for priorita in ("importante", "discrezionale", "Discrezionale", "essenziale"):
+        assert prova(priorita=priorita) == [], priorita
+    # sulla catena vera; permanenti e conclusi contano nella somma
+    d, out = _at("A")
+    assert len(d["avvisi"]) == 1 and "Auto" in d["avvisi"][0] and "ANNO_PIANO" in d["avvisi"][0], d["avvisi"]
+    assert "AVVISI" in out and "Fondo di emergenza" not in d["avvisi"][0], out
+    d, out = _at("A", "--set", "ANNO_PIANO=1")
+    assert d["avvisi"] == [] and "AVVISI" not in out, d["avvisi"]
+    assert _at("C", "--set", "ANNO_PIANO=15")[0]["avvisi"] == []
+    d, out = _at("F")
+    assert len(d["avvisi"]) == 2 and "ANNO_PIANO" in d["avvisi"][0], d["avvisi"]
+    assert "€5.000" in d["avvisi"][1] and "€90.000" in d["avvisi"][1], d["avvisi"]
+    piatto = " ".join(out.split())
+    assert all(a in piatto for a in d["avvisi"]), out
+    # anche a gate chiuso e a scarto zero
+    for caso in ("B58", "stabile"):
+        assert len(_at(caso)[0]["avvisi"]) == 1, caso
+
+
+@test("O4 aggiustamento: nuclei particolari, pensionati e scarti che si annullano")
+def t_o4_at_nuclei():
+    nessuno = "Nessun reddito da lavoro futuro"
+    d, out = _at_su(_leggi_glide_at("A"), _lente_at(_persona_at("privato_ciclico", 70, 0, eta_pensione=67, netto_annuo=0, tfr_annuo=0)))
+    assert d["scarto"]["euro"] == 0 and d["aggiustamento"] is None and d["sensibilita"] == [], d
+    assert nessuno in out and "SENSIBILITÀ" not in out and "-€0" not in out, out
+    # una persona già in pensione nel nucleo: conta l'altra
+    nucleo = dict(_cu_nucleo(), risparmio_annuo=13000)
+    nucleo["persone"][1].update(eta=70, eta_pensione=67, netto_annuo=0, tfr_annuo=0)
+    d, out = _at_su(_leggi_glide_at("D"), _lente_at(nucleo))
+    assert abs(d["scarto"]["euro"] - 105755.40) < 0.0101 and d["scarto"]["persone"][1]["scarto"] == 0, d["scarto"]
+    assert [r["persona"] for r in d["sensibilita"]] == [1, 1] and nessuno not in out, d["sensibilita"]
+    # la forma `persone` con una voce sola dà lo stesso risultato di `persona`
+    una = _cu_come_persone(dict(_cu_esempio(), risparmio_annuo=10000))
+    assert _at_su(_leggi_glide_at("C"), _lente_at(una))[0] == _at("C")[0]
+    # due scarti opposti che si annullano
+    with open(_ingressi_at("D")[1], encoding="utf-8") as f:
+        lente = json.load(f)
+    for p, s in zip(lente["persone"], (0.25, 0.05)):
+        p.update(HC=100000, s=s)
+    d, out = _at_su(_leggi_glide_at("D"), lente)
+    assert d["scarto"]["verso"] == "nessuno" and d["scarto"]["euro"] == 0 and d["aggiustamento"] is None, d
+    assert "restano le tue" in out and "SENSIBILITÀ" in out and nessuno not in out, out
+    # la quota della persona 2 scende da 0,05 a zero, non sotto
+    assert [r["scarto"] for r in d["sensibilita"]] == [10000, -10000, 10000, -5000], d["sensibilita"]
+    assert "-€0" not in out and "−€0" not in out, out
+
+
+@test("O4 aggiustamento: il report dice come usarlo, che cosa costa e i limiti")
+def t_o4_at_report():
+    d, out = _at("A")
+    posti = [out.index(x) for x in (d["disclaimer"], d["validita"], "%", "SCARTO DAL LAVORO NEUTRO", "VERSO\n", "AVVISI", "OBIETTIVI",
+                                    "Portafoglio ", "PUNTI E LIMITI", "SENSIBILITÀ", "COME USARLO")] + [out.rindex(d["disclaimer"])]
+    posti[2], posti[3] = posti[3], posti[2]      # la prima quota è nella sezione dello scarto
+    assert posti == sorted(posti) and len(set(posti)) == len(posti), posti
+    uso = " ".join(out.split("COME USARLO")[1].split())
+    for atteso in ("differenza in punti", "se si decide", "resti 100%", "Mai nelle quote dei profili del pianificatore", "OPZIONE",
+                   "Monte Carlo", "versamento", "probabilità", "evento fiscale", "prossima revisione", "rigenerando insieme i due JSON"):
+        assert atteso in uso, (atteso, uso)
+    # verso più azioni: il Monte Carlo prima, e il caso brutto
+    uso = " ".join(_at("B58", "--set", "AGGIUSTA_IN_AUMENTO=True")[1].split("COME USARLO")[1].split())
+    assert "guarda prima il Monte Carlo" in uso and "caso brutto" in uso, uso
+    # senza aggiustamento non c'è niente da ricopiare
+    for caso in ("B58", "stabile"):
+        uso = " ".join(_at(caso)[1].split("COME USARLO")[1].split())
+        assert "Nessuna differenza da applicare" in uso and "prossima revisione" in uso and "OPZIONE" not in uso, (caso, uso)
+    # un piano già in corso: la differenza sul target del calendario, non il valore «dopo»
+    out = _at("C", "--set", "ANNO_PIANO=15")[1]
+    (riga,) = [r for r in out.splitlines() if "Target del calendario" in r]
+    assert all(x in riga for x in ("42,9%", "17,0 punti", "25,9%")) and "22,5%" not in riga, riga
+    assert [r.split()[0] for r in out.splitlines() if "22,5%" in r] == ["Portafoglio"], out
+    # il target del calendario con la differenza resta tra 0% e 100%
+    for caso, parametri, calendario, atteso in (("C", (), 0.05, "diventa 0,0%"),
+                                                ("B58", ("--set", "AGGIUSTA_IN_AUMENTO=True"), 0.99, "diventa 100,0%")):
+        glide = _leggi_glide_at(caso)
+        glide["portafoglio"][0] = calendario
+        assert atteso in _at_su(glide, caso, *parametri)[1], (caso, atteso)
+    # il tetto che decide
+    out = _at("C")[1]
+    assert "a decidere i punti è il tetto" in out and "€90.155" in out, out
+    tabella = out.split("SENSIBILITÀ")[1].split("COME USARLO")[0]
+    assert all(x in tabella for x in ("45,2", "135,6", "226,0")), tabella
+
+
+def _chiavi_di(x):
+    """Tutte le chiavi di un JSON, a ogni livello."""
+    if isinstance(x, dict):
+        return set(x).union(*map(_chiavi_di, x.values()))
+    return set().union(*map(_chiavi_di, x)) if isinstance(x, list) else set()
+
+
+@test("O4 aggiustamento: il JSON non passa per un calendario, e gli ingressi non si toccano")
+def t_o4_at_separazione():
+    for caso in ("A", "C"):
+        vietate = {"portafoglio", "anni", "posizioni", "target", "quota_azionaria"} & _chiavi_di(_at(caso)[0])
+        assert not vietate, (caso, vietate)
+    glide, cu = _ingressi_at("A")
+    xlsx = _excel_test(PIANO_AT)
+    tmp = os.path.dirname(xlsx)
+    try:
+        percorsi = [xlsx, shutil.copy(glide, tmp), shutil.copy(cu, tmp)]
+
+        def impronte():
+            contenuti = []
+            for p in percorsi:
+                with open(p, "rb") as f:
+                    contenuti.append(f.read())
+            return contenuti
+        prima, presenti = impronte(), sorted(os.listdir(tmp))
+        args = ("--from", percorsi[1], "--from", percorsi[2])
+        rc, so, se = run_script_split(AT, *args, "--json", "-", cwd=tmp)
+        assert rc == 0 and sorted(os.listdir(tmp)) == presenti, (rc, se[-300:], os.listdir(tmp))
+        rc, _, se = run_script_split(AT, *args, "--json", "esito.json", cwd=tmp)
+        assert rc == 0 and impronte() == prima, (rc, se[-300:])
+        esito = os.path.join(tmp, "esito.json")
+        with open(esito, encoding="utf-8") as f:
+            assert json.load(f) == json.loads(so)
+        rc, _, se = _cu("--from", esito, cwd=tmp)
+        assert rc == 1 and se.startswith("ERRORE:") and "Traceback" not in se, (rc, se[-400:])
+        rc, out = run_script(asset("it-revisione", "genera-cruscotto.py"), "--from", esito, cwd=tmp)
+        assert rc == 1 and "ERRORE" in out and "Traceback" not in out, (rc, out[-400:])
+        assert not os.path.exists(os.path.join(tmp, "cruscotto.html"))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+@test("igiene O4 aggiustamento: nessuna formula da raccomandazione, disclaimer a terminale e nel JSON")
+def t_o4_at_igiene():
+    with open(AT, encoding="utf-8") as f:
+        testi = {"sorgente": f.read()}
+    for caso, parametri in (("A", ()), ("B58", ()), ("B58", ("--set", "AGGIUSTA_IN_AUMENTO=True")), ("C", ())):
+        d, out = _at(caso, *parametri)
+        assert "non è consulenza" in out and "non è consulenza" in d["disclaimer"], (caso, d["disclaimer"])
+        testi[caso, parametri, "stdout"], testi[caso, parametri, "JSON"] = out, json.dumps(d, ensure_ascii=False)
+    for dove, testo in testi.items():
+        testo = " ".join(testo.lower().split())
+        trovate = [x for x in ("ti consigli", "ti conviene", "conviene", "compra", "vendi ", "raccomandiamo") if x in testo]
+        assert not trovate and not re.search(r"\bdevi\b", testo), (dove, trovate)
 
 
 @test("allocatore-capitale: invariante — la somma allocata è il capitale dato")
