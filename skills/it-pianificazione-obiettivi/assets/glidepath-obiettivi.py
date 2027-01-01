@@ -49,14 +49,18 @@ CURVATURA = 1.0          # forma della rampa: 1.0 = lineare; <1 tiene la quota a
                          #   (più crescita, de-risking tardivo); >1 de-riska prima e più dolce dopo
 
 # Posizioni note nel foglio (coerenti con build_obiettivi.py)
+MODELLO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pianificatore-obiettivi.xlsx")
 
 
 def leggi_excel(path):
     """Parametri, profili (rendimento, % azionario) e obiettivi dal lettore unico del motore: qui entrano
-    anche gli obiettivi senza target («il più possibile», marcati (max))."""
+    anche gli obiettivi senza target («il più possibile», marcati (max)). In coda, se i dati sono quelli
+    del modello del plugin, anche copiato altrove."""
     d = leggi_pianificatore(path)
+    # confronto qui, prima che main() aggiunga chiavi agli obiettivi; gli avvisi sul modello non si ripetono
+    esempio = d == leggi_pianificatore(MODELLO, avvisa=lambda *a: None)
     profili = {n: (p["rendimento"], p["azionario"]) for n, p in d["profili"].items()}
-    return d["inflazione"], d["finestra"], d["finestra_nel_foglio"], profili, d["obiettivi"]
+    return d["inflazione"], d["finestra"], d["finestra_nel_foglio"], profili, d["obiettivi"], esempio
 
 
 def rendimento_a_quota(quota, profili):
@@ -83,8 +87,8 @@ def main():
     args = cli("Calendario di de-risking anno per anno (glide path) per ogni obiettivo del pianificatore e per "
                "l'aggregato di portafoglio.", globals(), json=True, argomenti=(
                    (("excel",), {"nargs": "?", "help": "pianificatore-obiettivi.xlsx compilato (default: il modello del plugin)"}),))
-    path = args.excel or os.path.join(os.path.dirname(os.path.abspath(__file__)), "pianificatore-obiettivi.xlsx")
-    inflazione, finestra_foglio, nel_foglio, profili, obiettivi = leggi_excel(path)
+    path = args.excel or MODELLO
+    inflazione, finestra_foglio, nel_foglio, profili, obiettivi, dati_esempio = leggi_excel(path)
     if not obiettivi:
         errore("nessun obiettivo nel foglio: compila il pianificatore prima.")
     finestra = finestra_foglio if FINESTRA_DERISK is None else int(FINESTRA_DERISK)
@@ -201,6 +205,7 @@ def main():
 
     if args.json:
         scrivi_json(args.json, {
+            "dati_esempio": dati_esempio,
             "finestra": finestra, "atterraggio": ATTERRAGGIO_AZ, "curvatura": CURVATURA,
             "inflazione": inflazione, "scarti_dal_foglio": scarti,
             "anni": list(range(orizzonte_max + 1)),
@@ -209,7 +214,8 @@ def main():
                            "permanente": g["permanente"], "target_oggi": g["target_oggi"],
                            "gia": g["gia"], "versamento_mensile": round(g["pmt"], 2),
                            "quota_azionaria": calendario[g["nome"]],
-                           "capitale_proiettato": [round(c, 2) for c in g["cap"]]} for g in obiettivi],
+                           "capitale_proiettato": [round(c, 2) for c in g["cap"]],
+                           "priorita": g["priorita"]} for g in obiettivi],
         })
 
 

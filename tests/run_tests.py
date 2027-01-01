@@ -2083,6 +2083,44 @@ def t_lettore_pianificatore():
     shutil.rmtree(os.path.dirname(xlsx), ignore_errors=True)
 
 
+@test("O4 aggiustamento: il JSON del glide path porta priorità e dati d'esempio, e nient'altro di nuovo")
+def t_o4_at_glide_json():
+    gp = asset("it-pianificazione-obiettivi", "glidepath-obiettivi.py")
+    avviso = "Stai leggendo il pianificatore d'esempio"
+
+    def esegui(*excel):
+        with tempfile.TemporaryDirectory() as tmp:
+            dst = os.path.join(tmp, "g.json")
+            rc, out = run_script(gp, *excel, "--json", dst)
+            assert rc == 0, out[-400:]
+            with open(dst, encoding="utf-8") as f:
+                return json.load(f), out
+
+    def su_copia(modifica):
+        xlsx = _pianificatore_modificato(modifica)
+        try:
+            d, out = esegui(xlsx)
+        finally:
+            shutil.rmtree(os.path.dirname(xlsx), ignore_errors=True)
+        assert avviso not in out, "una copia fuori dal plugin non va segnalata"
+        return d
+
+    d, out = esegui()
+    assert d.get("dati_esempio") is True, f"default del plugin: dati_esempio {d.get('dati_esempio')!r}"
+    assert out.count(avviso) == 1, f"avviso sul modello atteso una volta sola, non {out.count(avviso)}"
+    assert [g.get("priorita") for g in d["obiettivi"]] == ["essenziale", "importante", "desiderabile"], d["obiettivi"]
+    assert set(d) == {"finestra", "atterraggio", "curvatura", "inflazione", "scarti_dal_foglio", "anni",
+                      "portafoglio", "obiettivi", "dati_esempio"}, sorted(d)
+    for g in d["obiettivi"]:
+        assert set(g) == {"nome", "profilo", "orizzonte", "permanente", "target_oggi", "gia", "versamento_mensile",
+                          "quota_azionaria", "capitale_proiettato", "priorita"}, sorted(g)
+    # conta il contenuto, non il percorso: la copia identica resta d'esempio, un euro in più no
+    assert su_copia(lambda wb: None)["dati_esempio"] is True
+    assert su_copia(lambda wb: wb["Obiettivi"].__setitem__("F6", 5001))["dati_esempio"] is False
+    casa = su_copia(lambda wb: wb["Obiettivi"].__setitem__("G6", None))["obiettivi"][1]
+    assert casa["nome"] == "Anticipo casa" and casa["priorita"] == "", casa
+
+
 @test("allocatore-capitale: invariante — la somma allocata è il capitale dato")
 def t_allocatore():
     xlsx = _excel_test([
