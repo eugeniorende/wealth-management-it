@@ -7,15 +7,58 @@
  "piani": [
   "docs/sviluppo/piani/2027-01-01-ondata-4-aggiustamento-target.md"
  ],
- "esecuzione": "sei task; i primi cinque con un esecutore e un revisore con contesto fresco per ciascuno; correzioni dopo le revisioni dei task nei commit 03ae17b e 781517c; il riesame delle correzioni va in «riesame_delle_correzioni», la revisione finale dell'intero branch in «revisione_finale»",
+ "esecuzione": "sei task, ognuno con un esecutore e un revisore con contesto fresco; correzioni dopo le revisioni dei task nei commit 03ae17b e 781517c, riesaminate in «riesame_delle_correzioni»; revisione finale dell'intero branch e correzioni in «revisione_finale»",
  "revisioni_dei_task": [
   "Task 1 e 2: conformi, con rilievi minori, corretti",
-  "Task 3, 4 e 5: conformi alla spec, qualità da correggere. Cifre stampate non fissate dai test (undici mutanti del report sopravvivevano, ora uccisi); «Come usarlo» ambiguo su quale differenza si ricopia; il test delle regole di condotta passava con una regola rovesciata; il template della revisione chiedeva i punti dopo il tetto invece di quelli prima"
+  "Task 3, 4 e 5: conformi alla spec, qualità da correggere. Cifre stampate non fissate dai test (undici mutanti del report sopravvivevano, ora uccisi); «Come usarlo» ambiguo su quale differenza si ricopia; il test delle regole di condotta passava con una regola rovesciata; il template della revisione chiedeva i punti dopo il tetto invece di quelli prima",
+  "Task 6: conforme e approvato; 31 mutanti rieseguiti dal revisore, tutti uccisi. Tre rilievi minori, corretti con quelli della revisione finale: «modifica» dei mutanti 2 e 27 non trovata alla lettera nello script; HANDOFF § 3.1, prima parte dell'ondata 3 detta «sul branch di lavoro»; HANDOFF § 3, l'aggiustamento tra le cose da decidere"
  ],
- "riesame_delle_correzioni": null,
- "revisione_finale": null,
- "non_verificati": null,
- "rimandati": null,
+ "riesame_delle_correzioni": {
+  "data": "2027-01-01",
+  "commit": [
+   "03ae17b",
+   "781517c"
+  ],
+  "esito": "rilievi delle revisioni dei Task 3, 4 e 5 tutti risolti; nessuna rottura nuova grave o importante. Due minori passati alla revisione finale: la frase «nessuna delle due» e il messaggio sugli importi oltre 1e15"
+ },
+ "revisione_finale": {
+  "data": "2027-01-01",
+  "intervallo": "3d27c2e..7e23065",
+  "verdetto": "Pronto dopo le correzioni",
+  "gravi": 0,
+  "importanti": [
+   "I1, pianificatore indietro: i punti si calcolano sul già accantonato, e ricopiati su un portafoglio più grande spostano più euro di quelli indicati, fino a superare lo scarto; il report non lo diceva. Ora lo dicono l'avviso sulla somma e il punto 1 di «Come usarlo», con il rimedio, e la reference; con un test",
+   "I2, dopo l'anno 0 «nessuna delle due è il target del calendario» usciva anche quando la prima quota coincideva: la frase ora dipende dalle cifre stampate, con un test per ogni caso",
+   "I3, questo verbale non era chiuso: compilato"
+  ],
+  "minori_corretti": [
+   "M1, glide path senza il modello del plugin accanto, o con un modello illeggibile: dati_esempio falso, nessun errore, con un test",
+   "M2, modello compilato dentro il plugin: il messaggio dice come uscirne. Copiarlo non basta, perché il confronto è sul contenuto: va anche ripristinato l'originale",
+   "M3, lente con s fuori da 0-1 o HC negativo: errore con il rimedio, con un test",
+   "M4, «orizzonti originali» anche nell'avviso sull'anno 0, in «Come usarlo» e nella skill",
+   "M5, i test tolgono le loro cartelle temporanee all'uscita",
+   "M6, foglio Excel passato a --from, --json uguale a un ingresso, maiuscola nell'--help, README «Coprono:»",
+   "m2, importi oltre 1e15: il messaggio dice che il valore è troppo grande e in quale campo",
+   "stringhe «modifica» dei mutanti 2 e 27, HANDOFF § 3 e § 3.1"
+  ],
+  "lasciati": [
+   "asserzioni su costanti nei test di --set e del gate: il comportamento è coperto da altri test, e restano come guardia sui valori"
+  ],
+  "correzioni": "codice e test nel commit a1c7ab4, documenti nel commit che lo segue",
+  "mutanti_delle_correzioni": "12 sulle righe nuove dei due script, su una copia: tutti uccisi dal gruppo «O4 aggiustamento»",
+  "riesame_delle_correzioni": "da compilare"
+ },
+ "non_verificati": [
+  "durata dei test nuovi su Windows: misurata solo su Linux (26 test in circa 45 secondi alla revisione finale; con le correzioni sono 30)",
+  "il codice nuovo su Windows (percorsi di --json confrontati con gli ingressi, pulizia delle cartelle temporanee): provato solo su Linux, lo dirà la CI della pull request"
+ ],
+ "rimandati": [
+  "gli altri script del plugin danno ancora un traceback con --set <nome di una funzione>=…: viene dal motore, c'era già, possibile seguito",
+  "il cruscotto non dichiara i dati d'esempio del glide path: escluso dalla spec",
+  "il report non dice con quali opzioni è stata prodotta la lente: la spec non lo chiede",
+  "prove a mano del proprietario",
+  "limite noto: un solo profilo verso più azioni (`pubblico`), con una differenza grande quanto l'incertezza dichiarata"
+ ],
  "scelte_in_esecuzione": [
   "le sei precisazioni del piano alla spec",
   "--set accetta solo le tre costanti dello script: il nome di una funzione o di un modulo è rifiutato; con altri script del plugin può dare un traceback, che c'era già e dipende dal motore",
@@ -26,8 +69,8 @@
   "a gate chiuso una riga della sensibilità che va verso meno azioni mostra i suoi punti (scelta 23 della spec)",
   "README: «Tutti i 19 script» corretto in 21"
  ],
- "suite": "320 test su 320, con browser e LibreOffice obbligatori, nessuno saltato; claude plugin validate . --strict superato",
- "mutanti_nota": "31 mutanti su una copia fuori dal repository, uno alla volta, ognuno con «python3 -B tests/run_tests.py --only \"O4 aggiustamento\"» (26 test): tutti uccisi, nessun test aggiunto per chiuderne uno. I nomi 1-9 sono i nove del piano, con le varianti 7b, 7c e 9b; 10-28 sono in più. L'elenco dei test caduti riguarda il solo gruppo «O4 aggiustamento».",
+ "suite": "324 test su 324, con browser e LibreOffice obbligatori, nessuno saltato; claude plugin validate . --strict superato",
+ "mutanti_nota": "31 mutanti su una copia fuori dal repository, uno alla volta, ognuno con «python3 -B tests/run_tests.py --only \"O4 aggiustamento\"» (26 test): tutti uccisi, nessun test aggiunto per chiuderne uno. I nomi 1-9 sono i nove del piano, con le varianti 7b, 7c e 9b; 10-28 sono in più. L'elenco dei test caduti riguarda il solo gruppo «O4 aggiustamento». Sono stati eseguiti prima delle correzioni della revisione finale, che hanno portato il gruppo a 30 test.",
  "mutanti": [
   {
    "nome": "1 segno dello scarto rovesciato",
@@ -59,7 +102,7 @@
    "file": [
     "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
    ],
-   "modifica": "`\"HC\": p[\"HC\"], \"s\": p[\"s\"], \"scarto\": (p[\"s\"] - neutro)` -> `\"HC\": p[\"HC\"], \"s\": p[\"s\"], \"scarto\": (p[\"profilo_usato\"][\"quota_azionaria_hc\"] - neutro)`",
+   "modifica": "`\"scarto\": (p[\"s\"] - neutro)` -> `\"scarto\": (p[\"profilo_usato\"][\"quota_azionaria_hc\"] - neutro)`",
    "test_che_fallisce": [
     "O4 aggiustamento: scarto dal lavoro neutro sulla catena vera, per persona e per nucleo",
     "O4 aggiustamento: gli esempi della spec sulla catena vera",
@@ -396,7 +439,7 @@
    "file": [
     "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
    ],
-   "modifica": "`if g[\"permanente\"]: motivo` -> `if False: motivo`",
+   "modifica": "`if g[\"permanente\"]:` -> `if False:`",
    "test_che_fallisce": [
     "O4 aggiustamento: ammissione nei due versi, una riga per condizione",
     "O4 aggiustamento: anno del piano ai bordi del calendario",
