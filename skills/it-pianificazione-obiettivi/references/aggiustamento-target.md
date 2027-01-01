@@ -83,7 +83,7 @@ L'asimmetria è voluta: ridurre è prudenziale, aumentare alza il rischio sulla 
 
 La riga 0 del calendario è sempre la quota piena del profilo, anche per un obiettivo già vicino. Per un piano in corso serve la riga giusta: `--set ANNO_PIANO=3` se è cominciato tre anni fa, con gli orizzonti originali nel pianificatore e il solo già accantonato aggiornato. Nell'anno di scadenza un obiettivo non si aggiusta ma pesa ancora nella quota del portafoglio; dall'anno dopo è concluso e ne esce.
 
-Il report stampa anche la quota del portafoglio prima e dopo, pesata sul già accantonato di **tutti** gli obiettivi non conclusi, anche quelli esclusi dall'aggiustamento. Il calendario pesa invece sul capitale proiettato, quindi dopo l'anno 0 le due quote possono essere diverse. Per questo si guarda la **differenza in punti**, da riferire al target del calendario, e non il valore «dopo».
+Il report stampa anche la quota del portafoglio prima e dopo, pesata sul già accantonato di **tutti** gli obiettivi non conclusi, anche quelli esclusi dall'aggiustamento. Il calendario pesa invece sul capitale proiettato, quindi dopo l'anno 0 le due quote possono essere diverse. Per questo si guarda la **differenza in punti** della riga «Portafoglio», da riferire al target del calendario, e non il valore «dopo». Dopo l'anno 0 il report lo ricorda con i numeri.
 
 Con gli ingressi dell'esempio C e `ANNO_PIANO=15` il calendario dice 42,9% e il report va dal 39,5% al 22,5%, cioè -17,0 punti. Il target del calendario diventa 25,9%. Ricopiare 22,5% toglierebbe 20,4 punti invece di 17.
 
@@ -91,11 +91,12 @@ L'aggiustamento vale **per l'anno in corso**. Non c'è un calendario aggiustato 
 
 ## Sensibilità e avvisi
 
-**La sensibilità** sposta di +10 e -10 punti la quota azionaria effettiva del lavoro, una persona alla volta. Ogni riga dà scarto, verso, punti prima del tetto e punti.
+**La sensibilità** sposta di +10 e -10 punti la quota azionaria effettiva del lavoro, una persona alla volta. Ogni riga dà scarto, verso, punti prima del tetto e punti dopo il tetto: questi due sono l'aggiustamento per obiettivo ammesso, non la quota del lavoro.
 
 - I **punti prima del tetto** sono la colonna da leggere: con il tetto raggiunto quella dopo è sempre uguale e fa sembrare stabile un risultato che non lo è (esempio C).
 - Ogni riga segue le regole del **proprio** verso. Con il gate chiuso, o con lo scarto a zero, una riga che va verso meno azioni mostra quindi i suoi punti; una che va verso più azioni senza l'interruttore mostra solo scarto e verso.
 - Se una variante cambia verso o annulla lo scarto, il report lo scrive in una frase.
+- La quota variata resta tra 0 e 100%: con `pubblico`, al 5%, la riga -10 punti ne sposta solo 5, e una nota lo dice.
 - Chi non ha capitale umano, per esempio chi è già in pensione, non ha righe.
 
 **Gli avvisi** riguardano gli ingressi e non dipendono dal verso:
@@ -147,7 +148,7 @@ Profilo `privato_ciclico`: capitale umano €270.163, quota azionaria 30%. Scart
 
 Restano scoperti €559: l'Auto parte dal 10% e si ferma alla quota di atterraggio, 0%.
 
-| Quota azionaria del lavoro | Scarto | Punti prima del tetto | Punti |
+| Quota azionaria del lavoro | Scarto | Punti prima del tetto | Punti dopo il tetto |
 |---|---|---|---|
 | caso base | €40.524 | 15,6 | 15,6 |
 | +10 punti | €67.541 | 26,0 | 20,0 |
@@ -173,16 +174,18 @@ Profilo `pubblico`: capitale umano €299.206, quota azionaria 5%. Scarto: (0,05
 
 Restano scoperti €9.921. Con 62 anni invece di 58 il capitale umano è più piccolo e il tetto non scatta:
 
-| Età | Capitale umano | Scarto | Punti prima del tetto | Punti | Integrazione della pensione | Portafoglio | Scoperti |
+| Età | Capitale umano | Scarto | Punti prima del tetto | Punti dopo il tetto | Integrazione della pensione | Portafoglio | Scoperti |
 |---|---|---|---|---|---|---|---|
 | 58 | €299.206 | -€29.921 | 15,0 | 10,0 | 75,0% | 62,2% | €9.921 |
 | 62 | €169.495 | -€16.949 | 8,5 | 8,5 | 73,5% | 61,1% | €0 |
 
-| Quota azionaria del lavoro (58 anni) | Scarto | Punti prima del tetto | Punti |
+| Quota azionaria del lavoro (58 anni) | Scarto | Punti prima del tetto | Punti dopo il tetto |
 |---|---|---|---|
 | caso base | -€29.921 | 15,0 | 10,0 |
 | +10 punti | €0 | 0,0 | 0,0 |
 | -10 punti | -€44.881 | 22,4 | 10,0 |
+
+Nella riga -10 punti la quota del lavoro passa dal 5% a 0%, cioè si sposta solo di 5 punti.
 
 **Con la quota a +10 punti lo scarto è zero.** Vale per ogni `pubblico` senza azioni del datore, a qualunque età: 5% più 10 punti è la quota del neutro. `pubblico` è l'unico profilo sotto il neutro, quindi il verso «più azioni» poggia quasi sempre su una differenza grande quanto l'incertezza dichiarata.
 
@@ -201,7 +204,7 @@ Capitale umano €705.036, scarto €105.755: più dell'intero portafoglio, che 
 
 Restano scoperti €90.155.
 
-| Quota azionaria del lavoro | Scarto | Punti prima del tetto | Punti |
+| Quota azionaria del lavoro | Scarto | Punti prima del tetto | Punti dopo il tetto |
 |---|---|---|---|
 | caso base | €105.755 | 135,6 | 20,0 |
 | +10 punti | €176.259 | 226,0 | 20,0 |
@@ -226,10 +229,11 @@ Fino a circa 53 anni, in questo esempio, l'opzione mostra sempre la riduzione ma
 
 ## Che cosa fare del risultato
 
-1. **Che cosa si ricopia, se si decide di farlo.** La differenza in punti, applicata ai target del calendario che `it-rebalance` usa, con le altre classi riproporzionate perché la somma resti 100%. Lo fa l'utente a mano. **Mai nelle quote dei profili del pianificatore**: al lancio successivo lo script partirebbe da una quota già aggiustata e la aggiusterebbe di nuovo, senza potersene accorgere.
-2. **Non si somma** alla «OPZIONE» del Monte Carlo (`monte-carlo.md`): sono due modi di spostare la stessa quota. Verso più azioni si guarda prima il Monte Carlo: se l'obiettivo è già in linea, più rischio non serve.
-3. **Che cosa costa.** Meno azioni vuol dire rendimento atteso più basso: il versamento necessario sale e la probabilità di riuscita cambia. Più azioni vuol dire un caso brutto più severo. I due effetti si guardano con il Monte Carlo su una copia del pianificatore, fatta solo per la prova. Ogni vendita è un evento fiscale (`it-tax-optimization`).
-4. **Si rifà a ogni revisione annuale**, rigenerando insieme i due JSON dopo avere aggiornato già accantonato, dati della persona e `ANNO_PIANO`.
+1. **Che cosa si ricopia, se si decide di farlo.** La differenza in punti, con le altre classi riproporzionate perché la somma resti 100%. Per tutto il portafoglio sono i punti della riga «Portafoglio», applicati al target del calendario che `it-rebalance` usa; i punti di un obiettivo valgono solo per il capitale di quell'obiettivo. Nell'esempio B sono +7,3 sul portafoglio e +10,0 sulla sola Integrazione della pensione. Le percentuali «con l'aggiustamento» non si ricopiano. Lo fa l'utente a mano.
+2. **Mai nelle quote dei profili del pianificatore**: al lancio successivo lo script partirebbe da una quota già aggiustata e la aggiusterebbe di nuovo, senza potersene accorgere.
+3. **Non si somma** alla «OPZIONE» del Monte Carlo (`monte-carlo.md`): sono due modi di spostare la stessa quota. Verso più azioni si guarda prima il Monte Carlo: se l'obiettivo è già in linea, più rischio non serve.
+4. **Che cosa costa.** Meno azioni vuol dire rendimento atteso più basso: il versamento necessario sale e la probabilità di riuscita cambia. Più azioni vuol dire un caso brutto più severo. I due effetti si guardano con il Monte Carlo su una copia del pianificatore, fatta solo per la prova. Ogni vendita è un evento fiscale (`it-tax-optimization`).
+5. **Si rifà a ogni revisione annuale**, rigenerando insieme i due JSON dopo avere aggiornato già accantonato, dati della persona e `ANNO_PIANO`.
 
 **Un ordine di grandezza del costo.** Sull'obiettivo d'esempio da €100.000 a 20 anni, senza nulla di accantonato, scendere dal 65% al 45% di azioni per tutta la durata porta il rendimento atteso dal 5,5% al 4,3% (interpolato tra i profili Moderato e Crescita) e il versamento da €384 a €425 al mese, +11%. È un limite superiore, perché l'aggiustamento si rifà ogni anno e lo scarto cala con l'età.
 

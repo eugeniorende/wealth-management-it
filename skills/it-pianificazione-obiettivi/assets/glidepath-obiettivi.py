@@ -48,8 +48,10 @@ CURVATURA = 1.0          # forma della rampa: 1.0 = lineare; <1 tiene la quota a
                          #   più alta all'inizio della finestra e scende ripida vicino alla scadenza
                          #   (più crescita, de-risking tardivo); >1 de-riska prima e più dolce dopo
 
-# Posizioni note nel foglio (coerenti con build_obiettivi.py)
+# Il pianificatore d'esempio del plugin: si legge senza argomenti, e da qui si riconoscono i dati d'esempio
 MODELLO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pianificatore-obiettivi.xlsx")
+
+# Posizioni note nel foglio (coerenti con build_obiettivi.py)
 
 
 def leggi_excel(path):

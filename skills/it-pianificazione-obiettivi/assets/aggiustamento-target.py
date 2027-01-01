@@ -39,7 +39,6 @@ profilo neutro è un giudizio dichiarato, non una stima.
 """
 import importlib.util
 import json
-import math
 import os
 import textwrap
 
@@ -55,6 +54,7 @@ _TETTO_AUMENTO = 0.10         # verso più azioni, massimo spostamento: metà de
 _ORIZZONTE_MINIMO = 10        # verso più azioni, anni che devono mancare almeno alla scadenza
 _PROFILO_NEUTRO = "privato_stabile"   # la sua quota azionaria si legge dal CSV dei profili
 _TOLLERANZA = 1.0             # euro: sotto, uno scarto vale zero
+_MASSIMO = 1e15               # un importo più grande è un errore nei dati, e le somme restano numeri finiti
 _SCATTO = 1e-9                # un limite scatta solo se toglie più di così: sotto è arrotondamento
 _VARIAZIONE = 0.10            # sensibilità: spostamento della quota azionaria del lavoro, come nella lente
 _SCOSTAMENTO = 0.10           # oltre ±10% tra già accantonato e portafoglio della lente esce un avviso
@@ -98,12 +98,8 @@ _FIRMA_LENTE = ("bilancio", "proiezione")
 
 
 def _numero(valore):
-    if not isinstance(valore, (int, float)) or isinstance(valore, bool):
-        return False
-    try:
-        return math.isfinite(valore)
-    except OverflowError:      # un intero troppo grande per un float
-        return False
+    """Un numero vero entro _MASSIMO in valore assoluto: fuori anche NaN, infinito e gli interi senza fine."""
+    return isinstance(valore, (int, float)) and not isinstance(valore, bool) and abs(valore) <= _MASSIMO
 
 
 def _intero(valore):
@@ -350,6 +346,15 @@ def punti_scarto(glide, scarto, anno, tetto_riduzione, in_aumento):
     return (a["punti_prima_del_tetto"], a["punti"]) if a else (None, None)
 
 
+def quota_variata(s, segno):
+    """La quota azionaria del lavoro spostata di ±10 punti, ferma a 0 e a 1."""
+    return min(1.0, max(0.0, s + segno * _VARIAZIONE))
+
+
+def nome_variante(segno):
+    return f"{numero(segno * _VARIAZIONE * 100, segno=True)} punti"
+
+
 def sensibilita(glide, lente, neutro, anno, tetto_riduzione, in_aumento):
     """Lo scarto e i punti con la quota azionaria del lavoro spostata di ±10 punti, una persona alla volta, non arrotondati.
     Ogni variante segue le regole del proprio verso. Chi non ha capitale umano non ha righe: la variazione non muove nulla."""
@@ -358,10 +363,10 @@ def sensibilita(glide, lente, neutro, anno, tetto_riduzione, in_aumento):
         if p["HC"] <= 0:
             continue
         for segno in (1, -1):
-            variata = {**p, "s": min(1.0, max(0.0, p["s"] + segno * _VARIAZIONE))}
+            variata = {**p, "s": quota_variata(p["s"], segno)}
             scarto = scarto_totale(scarti_persone([*lente["persone"][:i], variata, *lente["persone"][i + 1:]], neutro))
             prima, punti = punti_scarto(glide, scarto, anno, tetto_riduzione, in_aumento)
-            righe.append({"persona": p["persona"], "variante": f"{numero(segno * _VARIAZIONE * 100, segno=True)} punti",
+            righe.append({"persona": p["persona"], "variante": nome_variante(segno),
                           "scarto": scarto, "verso": verso(scarto), "punti_prima_del_tetto": prima, "punti": punti})
     return righe
 
@@ -493,9 +498,10 @@ def stampa_aggiustamento(a, totale, atterraggio):
     riga("Portafoglio", pct(q["originale"]), pct(q["aggiustata"]), _punti(q["differenza"]), euro(a["euro_mossi"]))
     print(f"  Target del calendario per l'anno {ANNO_PIANO}: {pct(q['calendario'])}; con la differenza di "
           f"{_punti(q['differenza'])} punti diventa {pct(min(1.0, max(0.0, q['calendario'] + q['differenza'])))}.")
+    print("  Percentuali e punti sono arrotondati: una sottrazione a mano può differire di 0,1.")
 
     print(f"\nPUNTI E LIMITI\n  {euro(abs(totale))} di scarto su {euro(a['capitale_ammesso'])} ammessi: "
-          f"{numero(a['punti_prima_del_tetto'] * 100, 1)} punti; dopo il tetto di {numero(a['tetto'] * 100, 1)}: "
+          f"{numero(a['punti_prima_del_tetto'] * 100, 1)} punti per obiettivo ammesso; dopo il tetto di {numero(a['tetto'] * 100, 1)}: "
           f"{numero(a['punti'] * 100, 1)}.")
     frasi = {"tetto": "a decidere i punti è il tetto, non lo scarto",
              "atterraggio": f"almeno un obiettivo è fermo alla quota di atterraggio ({pct(atterraggio)})",
@@ -519,8 +525,10 @@ def stampa_avvisi(testi):
         _paragrafo(testo, "  - ", "    ")
 
 
-def stampa_sensibilita(varianti, totale, base):
-    """La tabella con il caso base in testa; una frase se una variante cambia verso o annulla lo scarto."""
+def stampa_sensibilita(varianti, scarti, base):
+    """La tabella con il caso base in testa; una frase se una variante cambia verso, annulla lo scarto o si ferma prima
+    dei 10 punti."""
+    totale = scarto_totale(scarti)
     nomi = {"meno_azioni": "meno azioni", "piu_azioni": "più azioni", "nessuno": "nessuno"}
 
     def riga(nome, scarto, prima, punti):
@@ -528,13 +536,20 @@ def stampa_sensibilita(varianti, totale, base):
             chiuso = not gate(verso(scarto), AGGIUSTA_IN_AUMENTO, 0)["aperto"]
             coda = "verso chiuso, punti non mostrati" if chiuso else "nessun ammesso"
         else:
-            coda = f"{numero(prima * 100, 1):>21}  {numero(punti * 100, 1):>5}"
+            coda = f"{numero(prima * 100, 1):>21}  {numero(punti * 100, 1):>20}"
         print(f"  {nome:<22}  {euro(scarto):>11}  {nomi[verso(scarto)]:<11}  {coda}")
     print("\nSENSIBILITÀ: la quota azionaria del lavoro spostata di 10 punti, una persona alla volta")
-    print(f"  {'':<22}  {'scarto':>11}  {'verso':<11}  {'punti prima del tetto':>21}  {'punti':>5}")
+    print("  Le due colonne dei punti sono l'aggiustamento per obiettivo ammesso, non la quota del lavoro.")
+    print(f"  {'':<22}  {'scarto':>11}  {'verso':<11}  {'punti prima del tetto':>21}  {'punti dopo il tetto':>20}")
     riga("caso base", totale, *base)
     for r in varianti:
         riga(f"persona {r['persona']}, {r['variante']}", r["scarto"], r["punti_prima_del_tetto"], r["punti"])
+    for p in scarti:
+        for segno in (1, -1):
+            s = quota_variata(p["s"], segno)
+            if p["HC"] > 0 and abs(s - p["s"]) < _VARIAZIONE - _SCATTO:
+                _paragrafo(f"Persona {p['persona']}, {nome_variante(segno)}: la quota azionaria del lavoro è {pct(p['s'])} e si "
+                           f"ferma a {pct(s, 0)}, quindi si sposta solo di {numero(abs(s - p['s']) * 100, 1)} punti.")
     for r in varianti:
         chi = f"Con la persona {r['persona']} a {r['variante']} lo scarto"
         if r["verso"] == verso(totale):
@@ -556,12 +571,17 @@ def stampa_uso(aggiustamento, totale):
         _paragrafo("Nessuna differenza da applicare: valgono i target del piano.")
         _paragrafo(rifarlo)
         return
-    aumento = verso(totale) == "piu_azioni"
+    aumento, q = verso(totale) == "piu_azioni", aggiustamento["quota_complessiva"]
+    in_corso = (f" Dopo l'anno 0 le percentuali della riga «Portafoglio» ({pct(q['originale'])} e {pct(q['aggiustata'])}) sono "
+                "pesate sul già accantonato: nessuna delle due è il target del calendario, che è "
+                f"{pct(q['calendario'])}.") if ANNO_PIANO else ""
     for i, testo in enumerate((
-            "Che cosa si ricopia, se si decide di farlo: la differenza in punti, applicata ai target del calendario che il "
-            "ribilanciamento usa, con le altre classi riproporzionate perché la somma resti 100%. Mai nelle quote dei profili "
-            "del pianificatore: al lancio successivo lo script partirebbe da una quota già aggiustata e la aggiusterebbe di "
-            "nuovo, senza potersene accorgere.",
+            "Che cosa si ricopia, se si decide di farlo: la differenza in punti. Per tutto il portafoglio sono i punti della "
+            f"riga «Portafoglio» ({_punti(q['differenza'])}), applicati al target del calendario che il ribilanciamento usa; i punti "
+            "di un obiettivo valgono solo per il capitale di quell'obiettivo. Le altre classi si riproporzionano perché la somma "
+            f"resti 100%. Le percentuali «con l'aggiustamento» non si ricopiano.{in_corso}",
+            "Mai nelle quote dei profili del pianificatore: al lancio successivo lo script partirebbe da una quota già aggiustata "
+            "e la aggiusterebbe di nuovo, senza potersene accorgere.",
             "Non si somma alla «OPZIONE» del Monte Carlo: sono due modi di spostare la stessa quota."
             + (" Verso più azioni guarda prima il Monte Carlo: se l'obiettivo è già in linea, più rischio non serve." if aumento else ""),
             ("Che cosa costa: più azioni vuol dire un caso brutto più severo, e la probabilità di riuscita cambia." if aumento else
@@ -605,7 +625,7 @@ def main():
     elif stato_gate["aperto"] and verso(totale) != "nessuno":
         stampa_esclusi(glide, totale)
     if varianti:
-        stampa_sensibilita(varianti, totale, punti_scarto(glide, totale, ANNO_PIANO, TETTO_RIDUZIONE, AGGIUSTA_IN_AUMENTO))
+        stampa_sensibilita(varianti, scarti, punti_scarto(glide, totale, ANNO_PIANO, TETTO_RIDUZIONE, AGGIUSTA_IN_AUMENTO))
     stampa_uso(aggiustamento, totale)
     print(f"\n{_DISCLAIMER}")
     if args.json:

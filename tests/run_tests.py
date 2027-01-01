@@ -2120,6 +2120,7 @@ def t_o4_at_glide_json():
     # conta il contenuto, non il percorso: la copia identica resta d'esempio, un euro in più no
     assert su_copia(lambda wb: None)["dati_esempio"] is True
     assert su_copia(lambda wb: wb["Obiettivi"].__setitem__("F6", 5001))["dati_esempio"] is False
+    assert su_copia(lambda wb: wb["Parametri"].__setitem__("B5", 1201))["dati_esempio"] is False      # il risparmio mensile
     casa = su_copia(lambda wb: wb["Obiettivi"].__setitem__("G6", None))["obiettivi"][1]
     assert casa["nome"] == "Anticipo casa" and casa["priorita"] == "", casa
 
@@ -2327,7 +2328,8 @@ def t_o4_at_ingressi():
         for i, modifica in enumerate((lambda d: d["obiettivi"][2].pop("priorita"), lambda d: d.pop("dati_esempio"),
                                       lambda d: d.update(dati_esempio="no"), lambda d: d.update(anni=[]),
                                       lambda d: d.update(obiettivi=[]), lambda d: d.update(obiettivi=[1]),
-                                      lambda d: d["obiettivi"][1].update(gia=None), lambda d: d["obiettivi"][1].update(quota_azionaria=[0.1]),
+                                      lambda d: d["obiettivi"][1].update(gia=None),
+                                      lambda d: [g.update(gia=1.7e308) for g in d["obiettivi"]], lambda d: d["obiettivi"][1].update(quota_azionaria=[0.1]),
                                       lambda d: d["portafoglio"].pop(), lambda d: d.pop("atterraggio"))):
             nome = f"glide-vecchio-{i}.json"
             _at_errore(da(variante(nome, testo_glide, modifica), cu), nome, *rigenera)
@@ -2336,6 +2338,7 @@ def t_o4_at_ingressi():
                                       lambda d: d.pop("dati_esempio"), lambda d: d.update(bilancio={}),
                                       lambda d: d["persone"][0].update(HC="molto"), lambda d: d["persone"][0].update(HC=float("nan")),
                                       lambda d: d["persone"][0].update(HC=10 ** 400),
+                                      lambda d: d.update(persone=[dict(d["persone"][0], HC=1.7e308)] * 2),
                                       lambda d: d["persone"][0].pop("s"), lambda d: d["persone"][0].update(profilo_usato=None))):
             nome = f"cu-vecchio-{i}.json"
             _at_errore(da(glide, variante(nome, testo_cu, modifica)), nome, *rigenera)
@@ -2618,6 +2621,12 @@ def t_o4_at_gate():
     assert d["gate"] == {"aperto": False, "motivo": motivi["aumento_non_richiesto"]} and d["aggiustamento"] is None, d
     assert "€29.921" in out and "AGGIUSTA_IN_AUMENTO=True" in out and motivi["aumento_non_richiesto"] in out, out
     assert "75,0%" not in out and "con l'aggiustamento" not in out.lower(), out
+    # dopo il verso nessuna percentuale e nessun numero di punti, tolta la nota sulla quota del lavoro che si ferma a zero
+    dopo = " ".join(out.split("\nVERSO\n")[1].split())
+    nota = "Persona 1, -10 punti: la quota azionaria del lavoro è 5,0% e si ferma a 0%, quindi si sposta solo di 5,0 punti."
+    assert dopo.count(nota) == 1, dopo
+    dopo = dopo.replace(nota, "")
+    assert "%" not in dopo and set(re.findall(r"([-+]?\d[\d.,]*) punti", dopo)) == {"10", "+10", "-10"}, dopo
     # verso meno azioni l'interruttore non cambia niente, e il report lo dice
     spento, out_spento = _at("A")
     acceso, out_acceso = _at("A", "--set", "AGGIUSTA_IN_AUMENTO=True")
@@ -2649,6 +2658,15 @@ def t_o4_at_limiti():
     # punti pari al tetto, o quota che arriva giusta al pavimento: nessun limite scattato
     a = m.aggiusta(_glide_sintetico_at((0.20, 100000)), 20000, 0, 0.20)
     assert a["limiti_scattati"] == [] and a["euro_scoperti"] == 0 and a["voci"][0]["quota_aggiustata"] == 0, a
+    # anche lo scoperto ha la tolleranza di 1 euro
+    for scarto, scoperti in ((20000.5, 0), (20001, 1)):
+        a = m.aggiusta(_glide_sintetico_at((0.5, 100000)), scarto, 0, 0.20)
+        assert a["euro_scoperti"] == scoperti, (scarto, a["euro_scoperti"])
+    # le frasi dei limiti sul singolo obiettivo
+    assert "Limite scattato: almeno un obiettivo è fermo alla quota di atterraggio (0,0%)." in _at("A")[1]
+    glide = _leggi_glide_at("B58")
+    glide["obiettivi"][2]["quota_azionaria"][0] = 0.95
+    assert "Limite scattato: almeno un obiettivo è fermo al 100% di azioni." in _at_su(glide, "B58", "--set", "AGGIUSTA_IN_AUMENTO=True")[1]
     # senza scarto o senza capitale ammesso non c'è aggiustamento
     assert m.aggiusta(_glide_sintetico_at((0.5, 1000)), 0.5, 0, 0.20) is None
     assert m.aggiusta(_glide_sintetico_at((0.5, 0)), 5000, 0, 0.20) is None
@@ -2695,7 +2713,10 @@ def t_o4_at_anno():
 def t_o4_at_invarianti():
     for riga, glide, d, _ in _righe_at():
         a, anno = d["aggiustamento"], d["anno_piano"]
-        assert abs(a["euro_mossi"] + a["euro_scoperti"] - abs(d["scarto"]["euro"])) <= 1 and a["euro_scoperti"] >= 0, (riga[:2], a)
+        assert abs(a["euro_mossi"] + a["euro_scoperti"] - abs(d["scarto"]["euro"])) <= 1, (riga[:2], a)
+        # mai più euro mossi dello scarto, e il totale è la somma degli obiettivi
+        assert a["euro_mossi"] <= abs(d["scarto"]["euro"]) + 0.01, (riga[:2], a)
+        assert abs(a["euro_mossi"] - sum(v["euro"] for v in a["voci"])) <= 0.02, (riga[:2], a)
         if anno == 0:
             assert abs(a["quota_complessiva"]["originale"] - glide["portafoglio"][0]) <= 0.0001, (riga[:2], a["quota_complessiva"])
         for v, g in zip(a["voci"], glide["obiettivi"]):
@@ -2858,7 +2879,19 @@ def t_o4_at_report():
     out = _at("C", "--set", "ANNO_PIANO=15")[1]
     (riga,) = [r for r in out.splitlines() if "Target del calendario" in r]
     assert all(x in riga for x in ("42,9%", "17,0 punti", "25,9%")) and "22,5%" not in riga, riga
-    assert [r.split()[0] for r in out.splitlines() if "22,5%" in r] == ["Portafoglio"], out
+    # 22,5% è nella riga del portafoglio e nella frase che dice di non ricopiarlo, e in nessun altro posto
+    assert [r.split()[0] for r in out.split("COME USARLO")[0].splitlines() if "22,5%" in r] == ["Portafoglio"], out
+    # quale differenza si ricopia: quella della riga «Portafoglio», non i punti di un obiettivo né una percentuale
+    in_corso = ("Dopo l'anno 0 le percentuali della riga «Portafoglio» (39,5% e 22,5%) sono pesate sul già accantonato: nessuna "
+                "delle due è il target del calendario, che è 42,9%.")
+    for caso, parametri, punti, frase in (("C", (), "-17,3", None), ("B58", ("--set", "AGGIUSTA_IN_AUMENTO=True"), "+7,3", None),
+                                          ("E", ("--set", "ANNO_PIANO=15"), "-17,0", in_corso)):
+        uso = " ".join(_at(caso, *parametri)[1].split("COME USARLO")[1].split())
+        for atteso in (f"Per tutto il portafoglio sono i punti della riga «Portafoglio» ({punti}), applicati al target del calendario",
+                       "i punti di un obiettivo valgono solo per il capitale di quell'obiettivo",
+                       "Le percentuali «con l'aggiustamento» non si ricopiano"):
+            assert atteso in uso, (caso, atteso, uso)
+        assert (frase in uso) if frase else "Dopo l'anno 0" not in uso, (caso, uso)
     # il target del calendario con la differenza resta tra 0% e 100%
     for caso, parametri, calendario, atteso in (("C", (), 0.05, "diventa 0,0%"),
                                                 ("B58", ("--set", "AGGIUSTA_IN_AUMENTO=True"), 0.99, "diventa 100,0%")):
@@ -2870,6 +2903,75 @@ def t_o4_at_report():
     assert "a decidere i punti è il tetto" in out and "€90.155" in out, out
     tabella = out.split("SENSIBILITÀ")[1].split("COME USARLO")[0]
     assert all(x in tabella for x in ("45,2", "135,6", "226,0")), tabella
+
+
+@test("O4 aggiustamento: le righe stampate, per intero e nell'ordine")
+def t_o4_at_righe():
+    interruttore = ("--set", "AGGIUSTA_IN_AUMENTO=True")
+    permanente = "Fondo di emergenza 0,0% escluso, permanente: è una riserva, senza una scadenza"
+    priorita = "escluso, verso più azioni contano solo gli obiettivi desiderabili"
+    intestazione = "target del piano con l'aggiustamento punti da applicare euro mossi"
+    arrotondati = "Percentuali e punti sono arrotondati: una sottrazione a mano può differire di 0,1."
+    colonne = ("Le due colonne dei punti sono l'aggiustamento per obiettivo ammesso, non la quota del lavoro.",
+               "scarto verso punti prima del tetto punti dopo il tetto")
+    attese = {
+        ("A", ()): [
+            "persona 1, privato_ciclico: capitale umano €270.163, quota azionaria 30,0%, scarto €40.524",
+            "Totale: €40.524 (più azionario del neutro, verso meno azioni nel portafoglio)",
+            intestazione, permanente,
+            "Auto 10,0% 0,0% -10,0 €1.000",
+            "Integrazione della pensione 65,0% 49,4% -15,6 €31.173",
+            "Aiuto ai figli 40,0% 24,4% -15,6 €7.793",
+            "Portafoglio 54,9% 40,4% -14,5 €39.966",
+            "Target del calendario per l'anno 0: 54,9%; con la differenza di -14,5 punti diventa 40,4%.", arrotondati,
+            "€40.524 di scarto su €260.000 ammessi: 15,6 punti per obiettivo ammesso; dopo il tetto di 20,0: 15,6.",
+            "Scarto che resta scoperto: €559.", *colonne,
+            "caso base €40.524 meno azioni 15,6 15,6",
+            "persona 1, +10 punti €67.541 meno azioni 26,0 20,0",
+            "persona 1, -10 punti €13.508 meno azioni 5,2 5,2"],
+        ("B58", interruttore): [
+            "persona 1, pubblico: capitale umano €299.206, quota azionaria 5,0%, scarto -€29.921",
+            "Totale: -€29.921 (più obbligazionario del neutro, verso più azioni nel portafoglio)",
+            intestazione, permanente, f"Auto 10,0% {priorita}",
+            "Integrazione della pensione 65,0% 75,0% +10,0 €20.000", f"Aiuto ai figli 40,0% {priorita}",
+            "Portafoglio 54,9% 62,2% +7,3 €20.000",
+            "€29.921 di scarto su €200.000 ammessi: 15,0 punti per obiettivo ammesso; dopo il tetto di 10,0: 10,0.",
+            "Scarto che resta scoperto: €9.921.", *colonne,
+            "caso base -€29.921 più azioni 15,0 10,0",
+            "persona 1, +10 punti €0 nessuno 0,0 0,0",
+            "persona 1, -10 punti -€44.881 più azioni 22,4 10,0"],
+        ("C", ()): [
+            "Anticipo casa 40,0% 20,0% -20,0 €2.000", "Lungo termine / libertà 65,0% 45,0% -20,0 €13.600",
+            "Portafoglio 53,6% 36,2% -17,3 €15.600",
+            "€105.755 di scarto su €78.000 ammessi: 135,6 punti per obiettivo ammesso; dopo il tetto di 20,0: 20,0.",
+            "Scarto che resta scoperto: €90.155."],
+        ("D", interruttore): [
+            "persona 1, privato_ciclico: capitale umano €705.036, quota azionaria 30,0%, scarto €105.755",
+            "persona 2, pubblico: capitale umano €656.001, quota azionaria 5,0%, scarto -€65.600",
+            "Totale: €40.155 (più azionario del neutro, verso meno azioni nel portafoglio)",
+            "caso base €40.155 meno azioni 51,5 20,0",
+            "persona 1, +10 punti €110.659 meno azioni 141,9 20,0",
+            "persona 1, -10 punti -€30.348 più azioni 44,6 10,0",
+            "persona 2, +10 punti €105.755 meno azioni 135,6 20,0",
+            "persona 2, -10 punti €7.355 meno azioni 9,4 9,4"],
+        ("E", ("--set", "ANNO_PIANO=15")): [
+            "Anticipo casa concluso escluso, già concluso prima dell'anno del piano",
+            "Lungo termine / libertà 46,4% 26,4% -20,0 €13.600", "Portafoglio 39,5% 22,5% -17,0 €13.600",
+            "Target del calendario per l'anno 15: 42,9%; con la differenza di -17,0 punti diventa 25,9%."]}
+    for (caso, parametri), righe in attese.items():
+        stampate = [" ".join(r.split()) for r in _at(caso, *parametri)[1].splitlines()]
+        posti = [stampate.index(r) if stampate.count(r) == 1 else None for r in righe]
+        assert None not in posti, (caso, [r for r, posto in zip(righe, posti) if posto is None], stampate)
+        assert posti == sorted(posti), (caso, posti)
+    # la nota sulla quota che si ferma a un bordo esce solo quando succede, per la persona giusta
+    assert "si ferma a" not in _at("A")[1] and "si ferma a" not in _at("C")[1]
+    (nota,) = [r for r in _at("D")[1].splitlines() if "si ferma a" in r]
+    assert nota.strip().startswith("Persona 2, -10 punti: la quota azionaria del lavoro è 5,0% e si ferma a 0%"), nota
+    with open(_ingressi_at("A")[1], encoding="utf-8") as f:
+        lente = json.load(f)
+    lente["persone"][0]["s"] = 0.97
+    piatto = " ".join(_at_su(_leggi_glide_at("A"), lente)[1].split())
+    assert "Persona 1, +10 punti: la quota azionaria del lavoro è 97,0% e si ferma a 100%, quindi si sposta solo di 3,0 punti." in piatto, piatto
 
 
 def _chiavi_di(x):
@@ -2979,6 +3081,9 @@ def t_o4_at_reference():
     for atteso in (quota(q["originale"]), quota(q["aggiustata"]), punti(q["differenza"]), quota(q["calendario"]),
                    quota(q["calendario"] + q["differenza"])):
         assert atteso in uso, f"anno 15: manca «{atteso}»"
+
+    fare = ref.split("\n## Che cosa fare del risultato\n")[1].split("\n## ")[0]
+    assert "riga «Portafoglio»" in fare and "non si ricopiano" in fare and "+7,3" in fare and "+10,0" in fare, fare
 
     # il tetto per età, dalla proiezione dell'esempio del plugin
     proiezione = {r["eta"]: r for r in _lente_at(_cu_esempio())["proiezione"]}
