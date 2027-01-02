@@ -2,7 +2,7 @@
 name: it-pianificazione-autonomi
 description: "Pianificazione pensionistica per lavoratori autonomi e partite IVA italiane (forfettario e ordinario), iscritti alla Gestione Separata INPS o a una cassa professionale (Inarcassa, Cassa Forense, ENPAM, CNPADC, ENPAP, CIPAG, ecc.). Usa questa skill quando un libero professionista o freelance con P.IVA parla di pensione da autonomo, Gestione Separata, contributo soggettivo e integrativo, minimali e massimale, deducibilità dei contributi, coefficiente di redditività, imposta sostitutiva 15% o 5%, fondo pensione per autonomi («conviene se sono forfettario?»), gap previdenziale, forfettario vs ordinario ai fini previdenziali. ATTENZIONE: per i forfettari il contributo volontario al fondo pensione NON è deducibile (imposta sostitutiva, non IRPEF), i contributi obbligatori sì: la logica dei dipendenti si inverte. NON copre dipendenti privati (`it-pianificazione`), dipendenti pubblici, né artigiani e commercianti delle gestioni IVS INPS. NON sostituisce un commercialista o un consulente previdenziale."
 metadata:
-  version: "0.6"
+  version: "0.7"
 ---
 
 # it-pianificazione-autonomi
