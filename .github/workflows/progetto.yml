@@ -29,4 +29,8 @@ jobs:
           GH_TOKEN: ${{ secrets.PROJECT_TOKEN }}
           PROJECT_NUMBER: ${{ vars.PROJECT_NUMBER }}
           URL: ${{ github.event.issue.html_url || github.event.pull_request.html_url }}
-        run: gh project item-add "$PROJECT_NUMBER" --owner "${{ github.repository_owner }}" --url "$URL"
+        # «@me» è il titolare del token: evita la ricerca del tipo di proprietario, che con un token
+        # senza i permessi giusti falliva con il messaggio fuorviante «unknown owner type».
+        run: |
+          gh api user --jq '"token di: " + .login'
+          gh project item-add "$PROJECT_NUMBER" --owner "@me" --url "$URL"
