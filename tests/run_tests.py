@@ -3436,6 +3436,79 @@ def t_o4_at_testi():
     assert "come lente e non come target" in flusso and "aggiustamento" in flusso, flusso
 
 
+@test("allocatore-capitale: la tabella resta allineata con nomi di obiettivo più lunghi della colonna")
+def t_allocatore_nomi_lunghi():
+    # Dalla prima revisione su dati veri: un nome oltre i 22 caratteri spingeva a destra profilo e importi della sua riga.
+    lungo = "Riserva per la ristrutturazione della cucina nuova"
+    xlsx = _excel_test([
+        (lungo, 10000, 5, "Preservazione", 0, "essenziale", "permanente"),
+        ("Casa", 40000, 12, "Moderato", 0, "importante", "terminante"),
+    ])
+    try:
+        rc, out = run_script(asset("it-pianificazione-obiettivi", "allocatore-capitale.py"), xlsx)
+        assert rc == 0, out[-400:]
+        righe = out.split("RIPARTIZIONE PER OBIETTIVO")[1].split("\n\n")[0].splitlines()[1:]
+        testa = righe[0]
+        col = testa.index("Profilo")
+        assert col == 2 + len(lungo) + 2, (col, testa)
+        dati = [r for r in righe[1:] if r.strip() and not r.strip().startswith("(")]
+        assert len(dati) >= 3, righe                       # i due obiettivi e almeno una riga di capitale libero
+        for r in dati:
+            assert r[col - 1] == " " and r[col] != " ", (col, r)          # il profilo comincia sotto «Profilo»
+        fine = testa.index("Allocato") + len("Allocato")
+        for r in dati:
+            assert r[fine - 1].isdigit() and r[fine] == " ", (fine, r)    # gli importi finiscono sotto «Allocato»
+        for r in righe[1:]:
+            if r.strip().startswith("("):
+                assert r.index("(") == col, (col, r)
+    finally:
+        shutil.rmtree(os.path.dirname(xlsx), ignore_errors=True)
+    # con nomi corti la colonna resta larga 22, come prima
+    xlsx = _excel_test([("Emergenza", 10000, 5, "Preservazione", 0, "essenziale", "permanente"),
+                        ("Casa", 40000, 12, "Moderato", 0, "importante", "terminante")])
+    try:
+        rc, out = run_script(asset("it-pianificazione-obiettivi", "allocatore-capitale.py"), xlsx,
+                             "--set", "CAPITALE_LIBERO_SPLIT=[]")
+        assert rc == 0 and f"  {'Obiettivo':<22}{'Profilo':<16}{'Richiesto oggi':>16}{'Allocato':>12}  Stato\n" in out, out[:900]
+        assert f"  {'Casa':<22}{'Moderato':<16}" in out, out[:1200]
+    finally:
+        shutil.rmtree(os.path.dirname(xlsx), ignore_errors=True)
+    # l'esempio del plugin ha un nome di 23 caratteri («Lungo termine / libertà»): anche lì la riga ora è allineata
+    rc, out = run_script(asset("it-pianificazione-obiettivi", "allocatore-capitale.py"))
+    assert rc == 0 and f"  {'Lungo termine / libertà':<25}{'Crescita':<16}" in out, out[:1200]
+
+
+@test("Monte Carlo obiettivi: una riserva permanente già piena è dichiarata coperta, i numeri della simulazione restano")
+def t_mc_riserva_coperta():
+    # Dalla prima revisione su dati veri: un fondo di emergenza già pieno usciva con «probabilità di successo 49%»,
+    # cioè la probabilità di restare al passo con l'inflazione con pochi euro al mese, letta come un fondo a rischio.
+    OB = "it-pianificazione-obiettivi"
+    casi = {"piena": ("permanente", 10000), "vuota": ("permanente", 0), "terminante": ("terminante", 10000)}
+    esiti = {}
+    for caso, (tipo, gia) in casi.items():
+        xlsx = _excel_test([("Riserva", 10000, 2, "Preservazione", gia, "essenziale", tipo),
+                            ("Casa", 40000, 12, "Moderato", 0, "importante", "terminante")])
+        try:
+            j = os.path.join(os.path.dirname(xlsx), "mc.json")
+            rc, out = run_script(asset(OB, "montecarlo-obiettivi.py"), xlsx, "--json", j)
+            assert rc == 0, out[-400:]
+            with open(j, encoding="utf-8") as f:
+                esiti[caso] = (json.load(f)["obiettivi"], out.split("▸ Riserva")[1].split("▸ Casa")[0])
+        finally:
+            shutil.rmtree(os.path.dirname(xlsx), ignore_errors=True)
+    ob, testo = esiti["piena"]
+    assert ob[0]["coperto_oggi"] is True and ob[1]["coperto_oggi"] is False, ob
+    assert "✓ Già coperta oggi: l'accantonato (€10.000) copre il target di oggi (€10.000)." in testo, testo
+    assert "Probabilità di successo" not in testo and "Versamento deterministico" not in testo, testo
+    assert "Per restare al passo con l'inflazione" in testo and "probabilità di restarci con questo versamento" in testo, testo
+    # la simulazione non cambia: stessi numeri, solo letti per quello che sono
+    assert 0.3 < ob[0]["probabilita_successo"] < 0.7 and ob[0]["versamento_deterministico"] > 0, ob[0]
+    for caso in ("vuota", "terminante"):
+        ob, testo = esiti[caso]
+        assert ob[0]["coperto_oggi"] is False, (caso, ob[0])
+        assert "Già coperta oggi" not in testo and "→ Probabilità di successo con questo versamento" in testo, (caso, testo)
+
+
 @test("allocatore-capitale: invariante — la somma allocata è il capitale dato")
 def t_allocatore():
     xlsx = _excel_test([
@@ -10066,7 +10139,7 @@ def t_ce_documentazione():
     step8 = skill.split("Step 8")[1]
     assert "${CLAUDE_SKILL_DIR}/assets/importa-composizione-etf.py" in step8 and "--strumento" in step8
     assert step8.index("importa-composizione-etf.py") < step8.index("capitale-umano.py\" --dati"), step8[:600]
-    assert "references/composizione-etf.md" in skill and 'version: "0.31"' in skill
+    assert "references/composizione-etf.md" in skill and 'version: "0.32"' in skill
     ref = open(os.path.join(ob, "references", "composizione-etf.md"), encoding="utf-8").read()
     for parola in ("iShares", "Xtrackers", "Vanguard", "Amundi", "SPDR", "ICB", "da confermare", "non si ridistribuisc",
                    "${CLAUDE_SKILL_DIR}/assets/importa-composizione-etf.py"):
@@ -11992,6 +12065,43 @@ def _base_votata(valori):
     return min(c for c, n in voti.items() if n == m)
 
 
+@test("T17 cruscotto: una riserva già coperta non entra nella probabilità minima degli essenziali, e la pagina lo dice")
+def t_t17_riserva_coperta():
+    # Dalla prima revisione su dati veri: l'indicatore mostrava il 49% di un fondo di emergenza già pieno.
+    es = _json_esempio()
+    mco = json.load(open(es["mco.json"], encoding="utf-8"))
+    assert mco["obiettivi"][0]["coperto_oggi"] is False and "essenz" in mco["obiettivi"][0]["priorita"]
+    def coperta(d):
+        d["obiettivi"][0]["coperto_oggi"] = True
+    def coperta_e_altro(d):
+        coperta(d)
+        d["obiettivi"][1]["priorita"] = "essenziale"
+    def di_prima(d):
+        for o in d["obiettivi"]:
+            del o["coperto_oggi"]
+    def rotta(d):
+        d["obiettivi"][0]["coperto_oggi"] = "si"
+    # l'unico essenziale è coperto: l'indicatore non c'è, la sezione lo dichiara
+    rc, so, se, b, html = _cruscotto(_json_variante("mco.json", coperta, prefisso="coperta-"))
+    assert rc == 0, se[-300:]
+    assert b["obiettivi"]["obiettivi"][0]["coperto_oggi"] is True and b["obiettivi"]["obiettivi"][1]["coperto_oggi"] is False
+    assert "probabilita_essenziali" not in [i["id"] for i in b["indicatori"]], b["indicatori"]
+    # un altro essenziale non coperto: l'indicatore è il suo
+    rc, so, se, b, _ = _cruscotto(_json_variante("mco.json", coperta_e_altro, prefisso="coperta2-"))
+    assert rc == 0, se[-300:]
+    ind = {i["id"]: i for i in b["indicatori"]}["probabilita_essenziali"]
+    assert ind["nota"] == mco["obiettivi"][1]["nome"] and ind["valore"] == mco["obiettivi"][1]["probabilita_successo"], ind
+    # un JSON scritto prima di questa versione non ha il campo: vale come non coperto, l'indicatore è quello di sempre
+    rc, so, se, b, _ = _cruscotto(_json_variante("mco.json", di_prima, prefisso="prima-"))
+    assert rc == 0, se[-300:]
+    assert [o["coperto_oggi"] for o in b["obiettivi"]["obiettivi"]] == [False] * len(mco["obiettivi"])
+    assert {i["id"]: i for i in b["indicatori"]}["probabilita_essenziali"]["nota"] == mco["obiettivi"][0]["nome"]
+    rc, so, se, b, _ = _cruscotto(_json_variante("mco.json", rotta, prefisso="rotta-"))
+    assert rc == 1 and "coperto_oggi" in se and "Traceback" not in se, se[-300:]
+    pagina = open(asset("it-revisione", "cruscotto.html"), encoding="utf-8").read()
+    assert "ob.coperto_oggi" in pagina and "già coperta oggi" in pagina
+
+
 @test("T17 cruscotto: versione anonimizzata con i numeri alla precisione della pagina, da cui la base dell'indice non si ricava")
 def t_t17_anonimo_precisione():
     import copy
@@ -13190,13 +13300,13 @@ def t_lt_documentazione():
     skill = open(os.path.join(ob, "SKILL.md"), encoding="utf-8").read()
     step8 = skill.split("Step 8")[1]
     assert "${CLAUDE_SKILL_DIR}/assets/look-through-portafoglio.py" in step8 and "--posizioni" in step8 and "--isin" in step8
-    assert 'version: "0.31"' in skill and "look-through-portafoglio.py" in skill.split("## Riferimenti")[1]
+    assert 'version: "0.32"' in skill and "look-through-portafoglio.py" in skill.split("## Riferimenti")[1]
     ref = open(os.path.join(ob, "references", "composizione-etf.md"), encoding="utf-8").read()
     for parola in ("look-through", "titolo", "ISIN", "a mano", "copertura", "minimo"):
         assert parola in ref, parola
     assert "isin" in open(os.path.join(ob, "references", "capitale-umano.md"), encoding="utf-8").read()
     rev = open(os.path.join(SKILLS, "it-revisione", "SKILL.md"), encoding="utf-8").read()
-    assert 'version: "0.15"' in rev
+    assert 'version: "0.16"' in rev
     contratto = rev.split("### Contratto di input")[1].split("\n## ")[0]
     assert "look-through-portafoglio.py" in contratto and "senza_composizione" in contratto
     for parola in ("regioni", "M49", "Taiwan", "strumento;dimensione;voce;peso;isin", "valuta", "--copertura", "Cambio", "ISO 4217"):

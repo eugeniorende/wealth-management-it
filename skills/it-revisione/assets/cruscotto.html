@@ -756,7 +756,8 @@ footer .fonti { color: var(--muto); }
       var r = el("div", { class: "riga" });
       r.appendChild(riga(ob.nome, el("span", { class: "valori" },
         cifra(pct(ob.probabilita_successo), { "data-valore": "prob-" + i }), " di probabilità · confidenza " + pct(ob.confidenza, 0))));
-      r.appendChild(el("div", { class: "valori", testo: frasi([S(ob.priorita), S(ob.profilo), anni(ob.anni) + " anni"], " · ") }));
+      r.appendChild(el("div", { class: "valori", testo: frasi([S(ob.priorita), S(ob.profilo), anni(ob.anni) + " anni",
+        ob.coperto_oggi ? "già coperta oggi: la probabilità dice solo se resta al passo con l'inflazione" : ""], " · ") }));
       r.appendChild(trackQuota(ob.probabilita_successo, ob.confidenza,
                                ob.probabilita_successo >= ob.confidenza ? "var(--s1)" : "var(--serio)",
                                "Probabilità " + pct(ob.probabilita_successo) + " contro confidenza " + pct(ob.confidenza, 0)));

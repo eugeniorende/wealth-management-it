@@ -240,6 +240,12 @@ def _obiettivi(mco):
     for i, o in enumerate(lista_di(d, "obiettivi", f)):
         riga = estrai(o, chiavi, f, f"obiettivi[{i}]")
         riga["capitale_finale"] = percentili(o, "capitale_finale", f, dove=f"obiettivi[{i}].")
+        # una riserva permanente già piena (montecarlo-obiettivi.py): la sua probabilità dice solo se resta al passo con
+        # l'inflazione. Un JSON di prima non ha il campo: vale come non coperta
+        coperto = o.get("coperto_oggi", False)
+        if not isinstance(coperto, bool):
+            raise ErroreDati(f"«{f}»: obiettivi[{i}].coperto_oggi deve essere vero o falso")
+        riga["coperto_oggi"] = coperto
         obiettivi.append(riga)
     return {"modello": campo(d, "modello", f), "n_sim": numero_di(d, "n_sim", f), "obiettivi": obiettivi,
             "totale_versamento_deterministico": numero_di(d, "totale_versamento_deterministico", f),
@@ -461,7 +467,9 @@ def _indicatori(b):
                     "valore": b["fiscalita"]["totali"]["totale_valore"], "formato": "euro", "fonte": "estratto del broker", "nota": ""})
     if b["obiettivi"]:
         # la regola degli script a monte e della versione anonimizzata: «essenz» nel testo, senza maiuscole
-        essenziali = [o for o in b["obiettivi"]["obiettivi"] if priorita_del_plugin(o["priorita"]) == "essenziale"]
+        # fuori le riserve già coperte oggi: la loro probabilità non misura se l'obiettivo è a rischio
+        essenziali = [o for o in b["obiettivi"]["obiettivi"]
+                      if priorita_del_plugin(o["priorita"]) == "essenziale" and not o.get("coperto_oggi")]
         if essenziali:
             peggiore = min(essenziali, key=lambda o: o["probabilita_successo"])
             ind.append({"id": "probabilita_essenziali", "etichetta": "Probabilità minima degli obiettivi essenziali",
