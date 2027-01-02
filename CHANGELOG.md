@@ -4,7 +4,7 @@ Le versioni del plugin `wealth-management-it`, dalla più recente. Le modifiche 
 
 Ogni skill ha anche una versione propria (`metadata.version` nel frontmatter di `SKILL.md`): la sua storia è in fondo, in «Storia delle skill».
 
-## Non rilasciato
+## v0.15.1 (02/01/2027)
 
 Due difetti emersi dalla prima revisione fatta con la 0.15.0 su dati veri.
 
@@ -539,7 +539,7 @@ Le note di ogni iterazione, fino alla 0.10.0 tenute in fondo a ciascun `SKILL.md
 
 ### it-pianificazione-obiettivi
 
-#### v0.32
+#### v0.32 (plugin 0.15.1)
 - `allocatore-capitale.py`: tabella allineata anche con nomi di obiettivo lunghi.
 - `montecarlo-obiettivi.py`: una riserva permanente già piena è dichiarata coperta; `coperto_oggi` nel JSON.
 
@@ -829,7 +829,7 @@ Roadmap:
 
 ### it-revisione
 
-#### v0.16
+#### v0.16 (plugin 0.15.1)
 - Cruscotto: le riserve già coperte (`coperto_oggi` nel JSON del Monte Carlo degli obiettivi) restano fuori dalla probabilità minima degli essenziali, e la pagina lo dice.
 
 #### v0.15 (plugin 0.15.0)
