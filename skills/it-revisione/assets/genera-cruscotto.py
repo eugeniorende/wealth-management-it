@@ -5,7 +5,7 @@ genera-cruscotto.py — il cruscotto grafico del piano, in un file HTML autosuff
 
 Legge i JSON che gli script del plugin scrivono con --json (allocatore, look-through del portafoglio,
 glide path, Monte Carlo degli obiettivi, catena della pensione con ponte e riscatto della laurea, capitale
-umano, importatore dei broker, ribilanciamento),
+umano, fabbisogno di protezione, importatore dei broker, ribilanciamento),
 ne riconosce il tipo dalle chiavi, ne estrae solo i campi che la pagina mostra (il «bundle») e li
 incorpora nel template cruscotto.html accanto a questo script. La pagina disegna i grafici nel
 browser, senza librerie né risorse esterne: si apre dal disco, offline, e si può pubblicare come
@@ -25,14 +25,15 @@ Versione anonimizzata: --anonimo scrive (di default in cruscotto-anonimo.html) u
 importi in euro (diventano un indice, un solo fattore per tutta la pagina), senza nomi di obiettivi, broker e file, senza
 grandezze lorde della pensione e senza avvisi, note e motivi; priorità, profili ed etichette degli scenari tornano al
 vocabolario del plugin, mentre i nomi delle classi restano come li ha scritti l'utente; indici e quote hanno solo le cifre
-che la pagina mostra (vedi anonimizza()). Rifiuta il piano di ribilanciamento e il capitale umano d'esempio, i cui importi
-sono pubblici. Non si usa con --archivia: l'archivio serve al confronto e tiene gli importi veri.
+che la pagina mostra (vedi anonimizza()). Rifiuta il piano di ribilanciamento, il capitale umano e il fabbisogno di
+protezione d'esempio, i cui importi sono pubblici. Non si usa con --archivia: l'archivio serve al confronto e tiene gli importi veri.
 
 ONESTÀ METODOLOGICA
 - Il cruscotto disegna i numeri degli script, non ne calcola di nuovi: ogni valore della pagina
   è un campo di un JSON di origine, e la testata elenca i file da cui viene.
 - Un JSON non riconosciuto, incompleto o doppio ferma lo script: meglio nessun grafico che un
-  grafico sbagliato.
+  grafico sbagliato. Lo ferma anche un JSON con `serie_storica`, cioè ottenuto con una serie storica
+  propria: è una prova di robustezza, non un numero del piano.
 - Le singole posizioni dell'estratto (ISIN, descrizioni, quantità) non entrano nella pagina:
   dalla fiscalità passano gli aggregati per broker e le righe dello zainetto.
 Questo strumento è educativo e non costituisce consulenza finanziaria o fiscale.
@@ -89,6 +90,7 @@ FIRME = [
     ("ponte",           lambda d: _ha(d, "anni_ponte", "capitale_ponte")),
     ("riscatto",        lambda d: _ha(d, "onere_riscatto", "anni_riscatto")),
     ("capitale_umano",  lambda d: _ha(d, "bilancio", "proiezione", "esposizione_totale")),
+    ("protezione",      lambda d: _ha(d, "perimetro", "persone", "fisco", "disclaimer")),
     ("broker",          lambda d: _ha(d, "posizioni", "zainetto", "analisi") and _ha(d["analisi"], "per_broker")),
     ("ribilanciamento", lambda d: _ha(d, "drift", "risultante", "ordini")),
 ]
@@ -325,6 +327,82 @@ def _n_persone(d, f):
     return n
 
 
+# Gli elenchi chiusi di fabbisogno-protezione.py, copiati (lo script resta autosufficiente; un test li lega alla fonte):
+# MOTIVI_GATE e ANDAMENTI arrivano così come sono nella pagina anonimizzata, quindi un testo diverso ferma tutto.
+MOTIVI_GATE = ("dati d'esempio", "nessuna persona a carico", "fabbisogno sotto la soglia")
+ANDAMENTI = ("nessuno", "decrescente", "crescente poi decrescente", "irregolare")
+
+
+def _nell_elenco(valore, elenco, file, campo_):
+    """`valore` se è uno dell'elenco chiuso; altrimenti ErroreDati con il campo, senza ripetere il testo."""
+    if valore not in elenco:
+        raise ErroreDati(f"«{file}»: {campo_} non è tra i valori che scrive fabbisogno-protezione.py: rigenera il JSON")
+    return valore
+
+
+def _protezione(pr):
+    """Il fabbisogno di protezione: solo numeri, età, eventi e stati del gate. Avvisi, letture e motivi del conto fiscale
+    sono testi e restano fuori: passa il numero degli avvisi e quello dei premi non ammessi."""
+    if not pr:
+        return None
+    f, d = pr
+
+    def evento(persona, nome, dove):
+        e = campo(persona, nome, f, dove)
+        if e is None:
+            return None
+        dove = f"{dove}{nome}."
+        bisogni = campo(e, "oggi.bisogni", f, dove)
+        serie = campo(e, "serie", f, dove)
+        if not isinstance(serie, list):
+            raise ErroreDati(f"«{f}»: {dove}serie non è una lista")
+        motivi = campo(e, "gate.motivi", f, dove)
+        if not isinstance(motivi, list):
+            raise ErroreDati(f"«{f}»: {dove}gate.motivi non è una lista")
+        return {
+            "oggi": numero_di(e, "oggi.reddito_perso.fabbisogno", f, dove=dove),
+            "oggi_bisogni": None if bisogni is None else numero_di(e, "oggi.bisogni.fabbisogno", f, dove=dove),
+            "picco": numero_di(e, "forma.picco", f, dove=dove),
+            "eta_picco": numero_di(e, "forma.eta_picco", f, dove=dove),
+            "eta_esaurimento": numero_di(e, "forma.eta_esaurimento", f, nullo=True, dove=dove),
+            "andamento": _nell_elenco(campo(e, "forma.andamento", f, dove), ANDAMENTI, f, f"{dove}forma.andamento"),
+            "costante": campo(e, "forma.costante", f, dove) is True,
+            "gate_aperto": campo(e, "gate.aperto", f, dove) is True,
+            "motivi_gate": [_nell_elenco(m, MOTIVI_GATE, f, f"{dove}gate.motivi") for m in motivi],
+            "serie": [{k: numero_di(r, k, f, dove=f"{dove}serie[{j}].") for k in ("eta", "fabbisogno", "coperto")}
+                      for j, r in enumerate(serie)],
+        }
+
+    persone = []
+    for i, p in enumerate(lista_di(d, "persone", f)):
+        dove = f"persone[{i}]."
+        persone.append({"persona": numero_di(p, "persona", f, dove=dove), "eta": numero_di(p, "eta", f, dove=dove),
+                        "morte": evento(p, "morte", dove), "invalidita": evento(p, "invalidita", dove)})
+    fisco = []
+    for i, c in enumerate(lista_di(d, "fisco.contribuenti", f)):
+        dove = f"fisco.contribuenti[{i}]."
+        premi = campo(c, "premi", f, dove)
+        if not isinstance(premi, list):
+            raise ErroreDati(f"«{f}»: {dove}premi non è una lista")
+        riga = {"persona": numero_di(c, "persona", f, dove=dove)}
+        # null se il reddito non è dichiarato: resta null
+        riga.update({k: numero_di(c, k, f, nullo=True, dove=dove) for k in (
+            "premio_pagato", "premio_nel_tetto", "detrazione", "detrazione_utilizzabile", "premio_netto", "tetto_residuo")})
+        riga["n_premi_non_ammessi"] = sum(1 for j, x in enumerate(premi)
+                                          if campo(x, "ammesso", f, f"{dove}premi[{j}].") is False)
+        fisco.append(riga)
+    return {
+        "dati_esempio": campo(d, "dati_esempio", f) is True,
+        "legame": campo(d, "perimetro.legame", f),
+        "n_a_carico": numero_di(d, "perimetro.a_carico", f),
+        "prestazioni_inps": campo(d, "perimetro.prestazioni_inps", f) is True,
+        "persone": persone,
+        "fisco": fisco,
+        "avvisi_omessi": len(lista_di(d, "avvisi", f)),
+        "disclaimer": str(campo(d, "disclaimer", f)),
+    }
+
+
 def _fiscalita(br):
     if not br:
         return None
@@ -430,12 +508,17 @@ def componi_bundle(sorgenti, data, versione_plugin):
       [{eta, F (patrimonio finanziario), HC (capitale umano), esposizione, p10, p90}], eta_sorpasso, stato_sorpasso, settore {settore, quota_settore_fin,
       peso_mondo, sovrappeso} | None, dati_esempio (il capitale umano gira sull'esempio dello script), n_persone (1 o 2:
       con 2 i valori sono la somma del nucleo, le voci portano «(persona N)» e l'asse delle età è quello della persona 1);
+    - protezione: dati_esempio, legame, n_a_carico, prestazioni_inps, persone [{persona, eta, morte e invalidita: None o
+      {oggi, oggi_bisogni, picco, eta_picco, eta_esaurimento, andamento, costante, gate_aperto, motivi_gate, serie [{eta,
+      fabbisogno, coperto}]}}], fisco [{persona, premio_pagato, premio_nel_tetto, detrazione, detrazione_utilizzabile,
+      premio_netto, tetto_residuo, n_premi_non_ammessi}] (None nella versione anonimizzata), avvisi_omessi, disclaimer;
     - fiscalita: totali, per_broker, zainetto [{broker, anno, scade_il, stato, importo_26_equivalente}], avvisi
       (solo quelli di zainetto e broker), avvisi_omessi (quanti nominavano una posizione);
     - ribilanciamento: totale, totale_post, imposta, prelievo, drift {classe: {peso, target, drift, tight, wide,
       fuori_banda, esito, motivo}}, risultante, zainetto, ordini [{broker, operazione, classe,
       categoria_fiscale, importo_eur, imposta_eur, nota}], dati_esempio (il piano gira sull'esempio dello script).
-    - confronto: None, o con --precedente {data_precedente, plugin_precedente, versioni_diverse, nucleo_cambiato, voci [{sezione, id,
+    - confronto: None, o con --precedente {data_precedente, plugin_precedente, versioni_diverse, nucleo_cambiato,
+      protezione_cambiata, voci [{sezione, id,
       etichetta, formato, prima, ora, delta, delta_rel}], obiettivi [{nome, stato, probabilita, gia, versamento}]}
       (vedi confronta());
     - anonimo: None, o nella versione anonimizzata {base, obiettivi, broker}: l'etichetta della base dell'indice (None se la
@@ -453,6 +536,7 @@ def componi_bundle(sorgenti, data, versione_plugin):
         "glide_path": _glide_path(s("glide_path")),
         "pensione": _pensione(s("inps"), s("mc_pensione"), s("netto_pensione"), s("ponte"), s("riscatto")),
         "capitale_umano": _capitale_umano(s("capitale_umano")),
+        "protezione": _protezione(s("protezione")),
         "fiscalita": _fiscalita(s("broker")),
         "ribilanciamento": _ribilanciamento(s("ribilanciamento")),
         "confronto": None,
@@ -511,8 +595,8 @@ def _scenario_mediana(b):
 
 
 # Le grandezze scalari del confronto (spec §7.1): (sezione, id, etichetta, formato, estrai(bundle) -> numero | None).
-# Le famiglie che dipendono dai dati (i cinque indicatori, il peso di ogni classe, i primi tre settori) le genera
-# _confronti_generati(). L'ordine della tabella è l'ordine delle sezioni nel bundle di confronto.
+# Le famiglie che dipendono dai dati (i cinque indicatori, il peso di ogni classe, i primi tre settori, il picco del
+# fabbisogno di protezione per persona ed evento) le genera _confronti_generati(). L'ordine della tabella è l'ordine delle sezioni nel bundle di confronto.
 CONFRONTI = [
     ("allocazione", "target_azioni", "Quota azionaria del target", "percento", _quota_azioni),
     ("glide_path", "quota_azionaria_anno_0", "Quota azionaria del glide path, oggi", "percento", _glide_anno_0),
@@ -539,12 +623,14 @@ CONFRONTI = [
     ("look_through", "quota_primi_titoli", "Quota dei primi titoli", "percento",
      lambda b: _via(b, "look_through", "quota_primi_titoli")),
 ]
-ORDINE_SEZIONI_CONFRONTO = ("indicatori", "allocazione", "glide_path", "pensione", "capitale_umano", "fiscalita", "look_through")
+ORDINE_SEZIONI_CONFRONTO = ("indicatori", "allocazione", "glide_path", "pensione", "capitale_umano", "protezione",
+                            "fiscalita", "look_through")
 
 
 def _confronti_generati(prima, ora):
     """Le righe che dipendono dai dati, nel formato di CONFRONTI: i cinque indicatori (per id), il peso di ogni
-    classe presente in entrambe le revisioni, i primi tre settori del look-through di oggi."""
+    classe presente in entrambe le revisioni, i primi tre settori del look-through di oggi, il picco del fabbisogno di
+    protezione per ogni persona di oggi ed evento."""
     righe = []
     for ind in _lista(ora, "indicatori"):
         if isinstance(ind, dict) and isinstance(ind.get("id"), str):
@@ -560,6 +646,13 @@ def _confronti_generati(prima, ora):
         if isinstance(s, dict) and isinstance(s.get("nome"), str):
             righe.append(("look_through", f"settore_{s['nome']}", f"Settore {s['nome']}", "percento",
                           lambda b, n=s["nome"]: _da_lista(b, ("look_through", "settori"), "nome", n, "peso")))
+    for p in _lista(ora, "protezione", "persone"):
+        if isinstance(p, dict) and _e_numero(p.get("persona")):
+            for evento, nome in (("morte", "morte"), ("invalidita", "invalidità")):
+                righe.append(("protezione", f"protezione_picco_{evento}_{p['persona']}",
+                              f"Fabbisogno in caso di {nome}, persona {p['persona']} (picco)", "euro",
+                              lambda b, n=p["persona"], e=evento:
+                                  _via({"e": _da_lista(b, ("protezione", "persone"), "persona", n, e)}, "e", "picco")))
     return righe
 
 
@@ -610,17 +703,36 @@ NUCLEO_NON_CONFRONTATO = ("Capitale umano: non confrontato, perché tra le due r
                           "del nucleo.")
 
 
+def _protezione_cambiata(prima, ora):
+    """Vero se tutti e due i bundle hanno la protezione e il perimetro è diverso: legame, numero delle persone a carico,
+    prestazioni INPS o numero delle persone. Due perimetri diversi non sono grandezze confrontabili; un archivio senza la
+    sezione non ha un perimetro da confrontare."""
+    p, o = prima.get("protezione"), ora.get("protezione")
+    if not (isinstance(p, dict) and isinstance(o, dict)):
+        return False
+    return any(p.get(k) != o.get(k) for k in ("legame", "n_a_carico", "prestazioni_inps")) or \
+        len(_lista(p, "persone")) != len(_lista(o, "persone"))
+
+
+PROTEZIONE_NON_CONFRONTATA = ("Protezione: non confrontata, perché tra le due revisioni è cambiato il perimetro (legame, "
+                              "persone a carico, numero delle persone o prestazioni INPS).")
+
+
 def confronta(prima, ora):
     """Il confronto tra due bundle (la revisione precedente e quella di oggi, di versione 1 o 2), con le sole
     grandezze che sono un numero in entrambi: una sezione assente, a None o di un tipo sbagliato (una lista che non è una
     lista) in uno dei due lascia fuori le sue righe, senza errori. Ritorna {data_precedente, plugin_precedente, versioni_diverse,
-    nucleo_cambiato, voci, obiettivi}; una voce è
+    nucleo_cambiato, protezione_cambiata, voci, obiettivi}; una voce è
     {sezione, id, etichetta, formato, prima, ora, delta, delta_rel}: gli importi hanno delta in euro e delta_rel la
     variazione relativa (None se «prima» è zero), le quote hanno delta in frazione e delta_rel None. Con nucleo_cambiato
     (il numero dei redditi del capitale umano è diverso, vedi _nucleo_cambiato()) le righe del capitale umano non entrano
-    in voci: così nemmeno la versione anonimizzata ne ricalcola la differenza."""
+    in voci: così nemmeno la versione anonimizzata ne ricalcola la differenza. Lo stesso vale per le righe della protezione
+    con protezione_cambiata (vedi _protezione_cambiata())."""
     nucleo_cambiato = _nucleo_cambiato(prima, ora)
-    righe = [r for r in [*_confronti_generati(prima, ora), *CONFRONTI] if not (nucleo_cambiato and r[0] == "capitale_umano")]
+    protezione_cambiata = _protezione_cambiata(prima, ora)
+    fuori = {sezione for sezione, cambiata in (("capitale_umano", nucleo_cambiato), ("protezione", protezione_cambiata))
+             if cambiata}
+    righe = [r for r in [*_confronti_generati(prima, ora), *CONFRONTI] if r[0] not in fuori]
     righe.sort(key=lambda r: ORDINE_SEZIONI_CONFRONTO.index(r[0]))      # stabile: dentro la sezione, l'ordine di generazione
     voci = []
     for sezione, id_, etichetta, formato, estrai_valore in righe:
@@ -632,7 +744,8 @@ def confronta(prima, ora):
                      "delta": delta, "delta_rel": delta / v_prima if formato == "euro" and v_prima != 0 else None})
     plugin_prima, plugin_ora = str(prima.get("plugin", "?")), str(ora.get("plugin", "?"))
     return {"data_precedente": str(prima["generato_il"]), "plugin_precedente": plugin_prima,
-            "versioni_diverse": plugin_prima != plugin_ora, "nucleo_cambiato": nucleo_cambiato, "voci": voci,
+            "versioni_diverse": plugin_prima != plugin_ora, "nucleo_cambiato": nucleo_cambiato,
+            "protezione_cambiata": protezione_cambiata, "voci": voci,
             "obiettivi": _confronta_obiettivi(prima, ora)}
 
 
@@ -677,6 +790,13 @@ CAMPI_EURO = frozenset({
     "pensione.riscatto.onere_agevolato", "pensione.riscatto.onere_ordinario", "pensione.riscatto.costo_netto",
     "pensione.riscatto.rata_mensile", "pensione.riscatto.delta_pensione_lorda_annua",
     "capitale_umano.voci[].valore", "capitale_umano.proiezione[].F", "capitale_umano.proiezione[].HC",
+    "protezione.persone[].morte.oggi", "protezione.persone[].morte.oggi_bisogni", "protezione.persone[].morte.picco",
+    "protezione.persone[].morte.serie[].fabbisogno", "protezione.persone[].morte.serie[].coperto",
+    "protezione.persone[].invalidita.oggi", "protezione.persone[].invalidita.oggi_bisogni",
+    "protezione.persone[].invalidita.picco", "protezione.persone[].invalidita.serie[].fabbisogno",
+    "protezione.persone[].invalidita.serie[].coperto",
+    "protezione.fisco[].premio_pagato", "protezione.fisco[].premio_nel_tetto", "protezione.fisco[].detrazione",
+    "protezione.fisco[].detrazione_utilizzabile", "protezione.fisco[].premio_netto", "protezione.fisco[].tetto_residuo",
     "fiscalita.totali.totale_valore", "fiscalita.totali.zainetto_26_equivalente", "fiscalita.totali.zainetto_in_scadenza",
     "fiscalita.totali.zainetto_scaduto", "fiscalita.totali.plus_latenti_compensabili",
     "fiscalita.totali.plus_realizzabili_a_costo_zero", "fiscalita.totali.imposta_risparmiabile",
@@ -716,6 +836,11 @@ CAMPI_NON_EURO = frozenset({
     "capitale_umano.proiezione[].eta", "capitale_umano.proiezione[].esposizione", "capitale_umano.proiezione[].p10",
     "capitale_umano.proiezione[].p90", "capitale_umano.settore.quota_settore_fin", "capitale_umano.settore.peso_mondo",
     "capitale_umano.n_persone",
+    "protezione.n_a_carico", "protezione.avvisi_omessi", "protezione.persone[].persona", "protezione.persone[].eta",
+    "protezione.persone[].morte.eta_picco", "protezione.persone[].morte.eta_esaurimento",
+    "protezione.persone[].morte.serie[].eta", "protezione.persone[].invalidita.eta_picco",
+    "protezione.persone[].invalidita.eta_esaurimento", "protezione.persone[].invalidita.serie[].eta",
+    "protezione.fisco[].persona", "protezione.fisco[].n_premi_non_ammessi",
     "fiscalita.zainetto[].anno", "fiscalita.avvisi_omessi",
     "ribilanciamento.drift.{}.peso", "ribilanciamento.drift.{}.target", "ribilanciamento.drift.{}.drift",
     "ribilanciamento.drift.{}.tight", "ribilanciamento.drift.{}.wide", "ribilanciamento.risultante.{}",
@@ -816,6 +941,9 @@ CAMPI_TESTO = frozenset({
     "obiettivi.modello", "pensione.riscatto.modalita",
     "capitale_umano.voci[].nome", "capitale_umano.stato_sorpasso", "capitale_umano.settore.settore",
     "fiscalita.zainetto[].scade_il", "fiscalita.zainetto[].stato",
+    "protezione.legame", "protezione.disclaimer",
+    "protezione.persone[].morte.andamento", "protezione.persone[].morte.motivi_gate[]",
+    "protezione.persone[].invalidita.andamento", "protezione.persone[].invalidita.motivi_gate[]",
     "ribilanciamento.drift.{}.esito", "ribilanciamento.ordini[].operazione", "ribilanciamento.ordini[].classe",
     "ribilanciamento.ordini[].categoria_fiscale",
     "indicatori[].id", "indicatori[].etichetta", "indicatori[].formato", "indicatori[].fonte",
@@ -900,12 +1028,24 @@ def _elementi(b, *percorso):
     return [x for x in elenco if isinstance(x, dict)] if isinstance(elenco, list) else []
 
 
+def _rifiuta_precedente_d_esempio(bundle):
+    """La versione anonimizzata rifiuta, come per il bundle di oggi, anche una revisione precedente con una sezione calcolata
+    sui dati d'esempio: la colonna «prima» del confronto porterebbe in indice importi pubblici."""
+    for sezione, nome in (("ribilanciamento", "il piano di ribilanciamento"), ("capitale_umano", "il capitale umano"),
+                          ("protezione", "il fabbisogno di protezione")):
+        if _via(bundle, sezione, "dati_esempio") is True:
+            raise ErroreDati(f"la revisione precedente è stata fatta sui dati d'esempio ({nome}, {sezione}.dati_esempio): in "
+                             "indice i suoi importi pubblici rivelerebbero il fattore, cioè tutti gli altri importi. Togli "
+                             "--precedente o indica una foto fatta sui tuoi dati")
+
+
 def anonimizza(bundle):
     """Una copia del bundle per la versione anonimizzata (spec §7.2, da cui si scosta togliendo anche i tassi lordi della
     pensione); l'argomento non cambia.
-    - Rifiuta il piano di ribilanciamento e il capitale umano d'esempio (ribilanciamento.dati_esempio,
-      capitale_umano.dati_esempio veri): i loro importi sono costanti pubbliche degli script e accanto all'indice
-      rivelerebbero il fattore. ErroreDati.
+    - Rifiuta il piano di ribilanciamento, il capitale umano e il fabbisogno di protezione d'esempio
+      (ribilanciamento.dati_esempio, capitale_umano.dati_esempio, protezione.dati_esempio veri): i loro importi sono
+      costanti pubbliche degli script e accanto all'indice rivelerebbero il fattore. ErroreDati.
+    - protezione.fisco diventa None: con i tetti di legge noti, premio e detrazione ridarebbero la scala in euro.
     - Ogni importo in euro diventa un indice: importo × 100 / base, un solo fattore per tutta la pagina (la base la
       sceglie base_indice(), dichiarata in anonimo.base); senza importi la base è None e nulla cambia.
     - Azzerati (None): nessuna grandezza lorda della pensione, né importo né tasso (CAMPI_LORDI: importi lordi della
@@ -931,7 +1071,7 @@ def anonimizza(bundle):
       a quattro per le quote; delta_rel = delta / prima a quattro, None come prima). A piena precisione ogni indice/100
       sarebbe la frazione esatta importo/base tra centesimi, e il denominatore comune restituirebbe la base.
     Il resto (percentuali, probabilità, tassi di sostituzione netti, anni, età, date, conteggi, esiti, i booleani come
-    confronto.versioni_diverse e confronto.nucleo_cambiato, capitale_umano.n_persone, aggregati del look-through, i nomi delle classi e le chiavi di CHIAVI_CLASSI come li ha scritti l'utente) resta, con le cifre che
+    confronto.versioni_diverse, confronto.nucleo_cambiato e confronto.protezione_cambiata, capitale_umano.n_persone, aggregati del look-through, i nomi delle classi e le chiavi di CHIAVI_CLASSI come li ha scritti l'utente) resta, con le cifre che
     la pagina mostra. Il bundle scritto con --json è lo stesso oggetto incorporato nella pagina.
     anonimo = {base, obiettivi, broker}: l'etichetta della base e quanti nomi sono stati sostituiti."""
     if _via(bundle, "ribilanciamento", "dati_esempio") is True:
@@ -942,7 +1082,13 @@ def anonimizza(bundle):
         raise ErroreDati("il capitale umano è quello d'esempio dello script (dati_esempio): i suoi importi sono pubblici e, "
                          "accanto all'indice, rivelerebbero il fattore, cioè tutti gli altri importi. Togli quel JSON dai --from, "
                          "o rigenera il capitale umano dai tuoi dati con capitale-umano.py --dati")
+    if _via(bundle, "protezione", "dati_esempio") is True:
+        raise ErroreDati("il fabbisogno di protezione è quello d'esempio dello script (dati_esempio): i suoi importi sono "
+                         "pubblici e, accanto all'indice, rivelerebbero il fattore, cioè tutti gli altri importi. Togli quel "
+                         "JSON dai --from, o rigeneralo dai tuoi dati con fabbisogno-protezione.py --from e --dati")
     b = copy.deepcopy(bundle)
+    if isinstance(b.get("protezione"), dict):
+        b["protezione"]["fisco"] = None       # prima di scegliere la base: l'indice non lo vede
     # 0. fallisce chiuso: un numero che non è dichiarato non entra nella pagina
     for percorso, _, contenitore, chiave in list(_percorre(b)):
         if classifica(percorso) is None:
@@ -1265,10 +1411,15 @@ def leggi_sorgenti(percorsi):
             raise ErroreDati(f"«{nome}» non è un output riconosciuto. Tipi accettati: {', '.join(ORDINE)} "
                              "(i --json di allocatore, look-through del portafoglio, glide path, Monte Carlo degli "
                              "obiettivi, proiezione INPS, Monte Carlo e netto della pensione, ponte pensione, riscatto della "
-                             "laurea, capitale umano, importatore dei broker, ribilanciamento)")
+                             "laurea, capitale umano, fabbisogno di protezione, importatore dei broker, ribilanciamento)")
         if tipo.startswith("ignorato:"):
             ignorati.append((nome, tipo.split(":", 1)[1]))
             continue
+        if "serie_storica" in dati:      # la scrivono Monte Carlo e ponte con una serie propria, e chi li legge con --from
+            raise ErroreDati(f"«{nome}» è stato ottenuto con una serie storica propria (chiave serie_storica): quei risultati sono "
+                             "prove di robustezza e non vanno nel cruscotto, dove sembrerebbero quelli del piano. Rilancia il "
+                             "Monte Carlo o il ponte con la serie di default, cioè senza --set FILE_STORICO, rigenera anche i "
+                             "JSON che leggono quel file con --from (netto e ponte della pensione), e passa quelli")
         if tipo in sorgenti:
             raise ErroreDati(f"«{sorgenti[tipo][0]}» e «{nome}» sono dello stesso tipo ({tipo}): passane uno solo, "
                              "il cruscotto non sceglie al posto tuo")
@@ -1334,6 +1485,9 @@ def main(argv=None):
     if not args.solo_dati and not args.output:
         args.output = "cruscotto-anonimo.html" if args.anonimo else "cruscotto.html"
     try:
+        for opzione, valore in (("-o", args.output), ("--json", args.json)):
+            if valore == "-":
+                raise ErroreDati(f"{opzione} -: questo script non scrive su stdout, serve il nome di un file")
         data = datetime.date.today().isoformat()
         if args.data:
             try:
@@ -1344,6 +1498,8 @@ def main(argv=None):
         if not sorgenti:
             raise ErroreDati("nessun JSON che il cruscotto sappia disegnare tra quelli passati")
         precedente = leggi_precedente(args.precedente, data) if args.precedente else None   # letta per intero prima di scrivere
+        if args.anonimo and precedente:
+            _rifiuta_precedente_d_esempio(precedente[1])
         bundle = componi_bundle(sorgenti, data, versione_plugin())
         tutto_uguale = False
         if precedente:
@@ -1393,7 +1549,7 @@ def main(argv=None):
             print(f"  ℹ {script} ignorato: il cruscotto non lo usa" if args.anonimo else
                   f"  ℹ {nome} ({script}) ignorato: il cruscotto non lo usa")
     sezioni = [k for k in ("allocazione", "look_through", "obiettivi", "glide_path", "pensione", "capitale_umano",
-                           "fiscalita", "ribilanciamento") if bundle[k]]
+                           "protezione", "fiscalita", "ribilanciamento") if bundle[k]]
     print(f"Sezioni: {', '.join(sezioni)}")
     for ind in bundle["indicatori"]:
         nota = f" ({ind['nota']})" if ind["nota"] else ""
@@ -1413,6 +1569,8 @@ def main(argv=None):
                   f"{bundle['plugin']}: parte delle differenze può venire da dati normativi e metodi aggiornati (vedi CHANGELOG).")
         if c.get("nucleo_cambiato"):
             print(f"  ⚠️  {NUCLEO_NON_CONFRONTATO}")
+        if c.get("protezione_cambiata"):
+            print(f"  ⚠️  {PROTEZIONE_NON_CONFRONTATA}")
     if args.anonimo:
         a = bundle["anonimo"]
         indice = f"importi come indice (base 100 = {a['base']})" if a["base"] else "nessun importo in euro nella pagina, quindi nessun indice"

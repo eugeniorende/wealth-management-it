@@ -51,7 +51,9 @@ reversion sono quelle storiche e non quelle lisce di una Normale. Di default del
 la media viene **ricentrata** sul rendimento atteso reale del comparto che imposti tu, che fissa il
 *livello* (idealmente non USA-centrico). Con `RICENTRA_MEDIA = False` la serie si deflaziona anno per
 anno con l'inflazione USA e resta in termini reali. Il ponte (`ponte-pensione.py`) non ricentra la media, e per
-questo deflaziona la serie anno per anno con l'inflazione USA. La mediana del montante simulato sta sotto il valore deterministico calcolato col
+questo deflaziona la serie anno per anno con l'inflazione USA. Tutti e due leggono anche una serie non USA, con
+`--set FILE_STORICO=…`: come importarla e i suoi limiti sono in `mercati-e-correlazione.md` della skill
+`it-pianificazione-obiettivi`, «Una serie non USA». La mediana del montante simulato sta sotto il valore deterministico calcolato col
 rendimento medio: è il **volatility drag**, ed è giusto che ci sia.
 
 ## Cosa resta fuori (e perché)

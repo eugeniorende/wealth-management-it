@@ -1,0 +1,461 @@
+{
+ "branch": "claude/dazzling-fermi-p2llx1",
+ "data": "2027-01-01",
+ "tema": "ondata 4: aggiustamento dei target dal capitale umano, opzione con gate asimmetrico",
+ "issue": 74,
+ "spec": "docs/sviluppo/specs/2027-01-01-ondata-4-aggiustamento-target-design.md",
+ "piani": [
+  "docs/sviluppo/piani/2027-01-01-ondata-4-aggiustamento-target.md"
+ ],
+ "esecuzione": "sei task, ognuno con un esecutore e un revisore con contesto fresco; correzioni dopo le revisioni dei task nei commit 03ae17b e 781517c, riesaminate in «riesame_delle_correzioni»; revisione finale dell'intero branch e correzioni in «revisione_finale»",
+ "revisioni_dei_task": [
+  "Task 1 e 2: conformi, con rilievi minori, corretti",
+  "Task 3, 4 e 5: conformi alla spec, qualità da correggere. Cifre stampate non fissate dai test (undici mutanti del report sopravvivevano, ora uccisi); «Come usarlo» ambiguo su quale differenza si ricopia; il test delle regole di condotta passava con una regola rovesciata; il template della revisione chiedeva i punti dopo il tetto invece di quelli prima",
+  "Task 6: conforme e approvato; 31 mutanti rieseguiti dal revisore, tutti uccisi. Tre rilievi minori, corretti con quelli della revisione finale: «modifica» dei mutanti 2 e 27 non trovata alla lettera nello script; HANDOFF § 3.1, prima parte dell'ondata 3 detta «sul branch di lavoro»; HANDOFF § 3, l'aggiustamento tra le cose da decidere"
+ ],
+ "riesame_delle_correzioni": {
+  "data": "2027-01-01",
+  "commit": [
+   "03ae17b",
+   "781517c"
+  ],
+  "esito": "rilievi delle revisioni dei Task 3, 4 e 5 tutti risolti; nessuna rottura nuova grave o importante. Due minori passati alla revisione finale: la frase «nessuna delle due» e il messaggio sugli importi oltre 1e15"
+ },
+ "revisione_finale": {
+  "data": "2027-01-01",
+  "intervallo": "3d27c2e..7e23065",
+  "verdetto": "Pronto dopo le correzioni",
+  "gravi": 0,
+  "importanti": [
+   "I1, pianificatore indietro: i punti si calcolano sul già accantonato, e ricopiati su un portafoglio più grande spostano più euro di quelli indicati, fino a superare lo scarto; il report non lo diceva. Ora lo dicono l'avviso sulla somma e il punto 1 di «Come usarlo», con il rimedio, e la reference; con un test",
+   "I2, dopo l'anno 0 «nessuna delle due è il target del calendario» usciva anche quando la prima quota coincideva: la frase ora dipende dalle cifre stampate, con un test per ogni caso",
+   "I3, questo verbale non era chiuso: compilato"
+  ],
+  "minori_corretti": [
+   "M1, glide path senza il modello del plugin accanto, o con un modello illeggibile: dati_esempio falso, nessun errore, con un test",
+   "M2, modello compilato dentro il plugin: il messaggio dice come uscirne. Copiarlo non basta, perché il confronto è sul contenuto: va anche ripristinato l'originale",
+   "M3, lente con s fuori da 0-1 o HC negativo: errore con il rimedio, con un test",
+   "M4, «orizzonti originali» anche nell'avviso sull'anno 0, in «Come usarlo» e nella skill",
+   "M5, i test tolgono le loro cartelle temporanee all'uscita",
+   "M6, foglio Excel passato a --from, --json uguale a un ingresso, maiuscola nell'--help, README «Coprono:»",
+   "m2, importi oltre 1e15: il messaggio dice che il valore è troppo grande e in quale campo",
+   "stringhe «modifica» dei mutanti 2 e 27, HANDOFF § 3 e § 3.1"
+  ],
+  "lasciati": [
+   "asserzioni su costanti nei test di --set e del gate: il comportamento è coperto da altri test, e restano come guardia sui valori"
+  ],
+  "correzioni": "codice e test nel commit a1c7ab4, documenti nel commit che lo segue",
+  "mutanti_delle_correzioni": "12 sulle righe nuove dei due script, su una copia: tutti uccisi dal gruppo «O4 aggiustamento»",
+  "riesame_delle_correzioni": "fatto l'1/1/2027 sui commit a1c7ab4 e 615fc98: rilievi tutti risolti e riprodotti uno per uno, nessuna rottura nuova grave o importante, nessuna asserzione rimossa, nessun valore chiuso cambiato. Tre residui minori: la frase sul pianificatore non aggiornato non è tra le cose da riferire nella Condotta della skill (il report la stampa comunque); lo stesso avviso esce anche quando il report non mostra punti da applicare; un JSON modificato a mano con «già accantonato» o portafoglio negativi è ancora accettato. Rimandati. Suite completa rilanciata sul commit 615fc98: 324 su 324"
+ },
+ "non_verificati": [
+  "durata dei test nuovi su Windows: misurata solo su Linux (26 test in circa 45 secondi alla revisione finale; con le correzioni sono 30)",
+  "il codice nuovo su Windows (percorsi di --json confrontati con gli ingressi, pulizia delle cartelle temporanee): provato solo su Linux, lo dirà la CI della pull request"
+ ],
+ "rimandati": [
+  "gli altri script del plugin danno ancora un traceback con --set <nome di una funzione>=…: viene dal motore, c'era già, possibile seguito",
+  "il cruscotto non dichiara i dati d'esempio del glide path: escluso dalla spec",
+  "il report non dice con quali opzioni è stata prodotta la lente: la spec non lo chiede",
+  "prove a mano del proprietario",
+  "limite noto: un solo profilo verso più azioni (`pubblico`), con una differenza grande quanto l'incertezza dichiarata"
+ ],
+ "scelte_in_esecuzione": [
+  "le sei precisazioni del piano alla spec",
+  "--set accetta solo le tre costanti dello script: il nome di una funzione o di un modulo è rifiutato; con altri script del plugin può dare un traceback, che c'era già e dipende dal motore",
+  "ogni numero in ingresso ha un limite di 1e15",
+  "il disclaimer dice «non è consulenza finanziaria»",
+  "«Come usarlo» ha cinque punti invece dei quattro della spec",
+  "gli avvisi escono dopo la sezione «Verso» e prima della tabella degli obiettivi",
+  "a gate chiuso una riga della sensibilità che va verso meno azioni mostra i suoi punti (scelta 23 della spec)",
+  "README: «Tutti i 19 script» corretto in 21"
+ ],
+ "suite": "324 test su 324, con browser e LibreOffice obbligatori, nessuno saltato; claude plugin validate . --strict superato",
+ "mutanti_nota": "31 mutanti su una copia fuori dal repository, uno alla volta, ognuno con «python3 -B tests/run_tests.py --only \"O4 aggiustamento\"» (26 test): tutti uccisi, nessun test aggiunto per chiuderne uno. I nomi 1-9 sono i nove del piano, con le varianti 7b, 7c e 9b; 10-28 sono in più. L'elenco dei test caduti riguarda il solo gruppo «O4 aggiustamento». Sono stati eseguiti prima delle correzioni della revisione finale, che hanno portato il gruppo a 30 test.",
+ "mutanti": [
+  {
+   "nome": "1 segno dello scarto rovesciato",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`\"scarto\": (p[\"s\"] - neutro) * p[\"HC\"]` -> `\"scarto\": (neutro - p[\"s\"]) * p[\"HC\"]`",
+   "test_che_fallisce": [
+    "O4 aggiustamento: scarto dal lavoro neutro sulla catena vera, per persona e per nucleo",
+    "O4 aggiustamento: scarto sotto un euro, capitale umano nullo e scarti opposti valgono zero",
+    "O4 aggiustamento: la quota del neutro viene dal CSV dei profili",
+    "O4 aggiustamento: gli esempi della spec sulla catena vera",
+    "O4 aggiustamento: un obiettivo che parte sotto l'atterraggio non sale fino al pavimento",
+    "O4 aggiustamento: foglio con target vuoto, priorità «Discrezionale» o vuota",
+    "O4 aggiustamento: finestra di 12 anni nel foglio, un obiettivo a 11 resta fuori dall'aumento",
+    "O4 aggiustamento: verso più azioni il gate è chiuso senza interruttore",
+    "O4 aggiustamento: limiti dei due versi sulle funzioni",
+    "O4 aggiustamento: anno del piano ai bordi del calendario",
+    "O4 aggiustamento: invarianti",
+    "O4 aggiustamento: sensibilità a ±10 punti, una persona alla volta, con i punti prima del tetto",
+    "O4 aggiustamento: nuclei particolari, pensionati e scarti che si annullano",
+    "O4 aggiustamento: il report dice come usarlo, che cosa costa e i limiti",
+    "O4 aggiustamento: le righe stampate, per intero e nell'ordine",
+    "O4 aggiustamento: gli esempi della reference sono quelli dello script"
+   ]
+  },
+  {
+   "nome": "2 quota azionaria del profilo al posto di quella effettiva della persona",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`\"scarto\": (p[\"s\"] - neutro)` -> `\"scarto\": (p[\"profilo_usato\"][\"quota_azionaria_hc\"] - neutro)`",
+   "test_che_fallisce": [
+    "O4 aggiustamento: scarto dal lavoro neutro sulla catena vera, per persona e per nucleo",
+    "O4 aggiustamento: gli esempi della spec sulla catena vera",
+    "O4 aggiustamento: invarianti",
+    "O4 aggiustamento: sensibilità a ±10 punti, una persona alla volta, con i punti prima del tetto",
+    "O4 aggiustamento: nuclei particolari, pensionati e scarti che si annullano",
+    "O4 aggiustamento: il report dice come usarlo, che cosa costa e i limiti",
+    "O4 aggiustamento: le righe stampate, per intero e nell'ordine",
+    "O4 aggiustamento: gli esempi della reference sono quelli dello script"
+   ]
+  },
+  {
+   "nome": "3 capitale di tutti gli obiettivi al posto degli ammessi",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`zip(glide[\"obiettivi\"], motivi) if motivo is None)` -> `zip(glide[\"obiettivi\"], motivi))`",
+   "test_che_fallisce": [
+    "O4 aggiustamento: gli esempi della spec sulla catena vera",
+    "O4 aggiustamento: finestra di 12 anni nel foglio, un obiettivo a 11 resta fuori dall'aumento",
+    "O4 aggiustamento: limiti dei due versi sulle funzioni",
+    "O4 aggiustamento: anno del piano ai bordi del calendario",
+    "O4 aggiustamento: sensibilità a ±10 punti, una persona alla volta, con i punti prima del tetto",
+    "O4 aggiustamento: il report dice come usarlo, che cosa costa e i limiti",
+    "O4 aggiustamento: le righe stampate, per intero e nell'ordine",
+    "O4 aggiustamento: gli esempi della reference sono quelli dello script"
+   ]
+  },
+  {
+   "nome": "4 i due tetti scambiati",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`tetto = tetto_riduzione if dove == \"meno_azioni\" else _TETTO_AUMENTO` -> `tetto = _TETTO_AUMENTO if dove == \"meno_azioni\" else tetto_riduzione`",
+   "test_che_fallisce": [
+    "O4 aggiustamento: gli esempi della spec sulla catena vera",
+    "O4 aggiustamento: finestra di 12 anni nel foglio, un obiettivo a 11 resta fuori dall'aumento",
+    "O4 aggiustamento: limiti dei due versi sulle funzioni",
+    "O4 aggiustamento: sensibilità a ±10 punti, una persona alla volta, con i punti prima del tetto",
+    "O4 aggiustamento: il report dice come usarlo, che cosa costa e i limiti",
+    "O4 aggiustamento: le righe stampate, per intero e nell'ordine",
+    "O4 aggiustamento: gli esempi della reference sono quelli dello script"
+   ]
+  },
+  {
+   "nome": "5 pavimento dell'atterraggio tolto",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`nuova = max(glide[\"atterraggio\"], libera) if dove` -> `nuova = libera if dove`",
+   "test_che_fallisce": [
+    "O4 aggiustamento: gli esempi della spec sulla catena vera",
+    "O4 aggiustamento: limiti dei due versi sulle funzioni",
+    "O4 aggiustamento: anno del piano ai bordi del calendario",
+    "O4 aggiustamento: le righe stampate, per intero e nell'ordine",
+    "O4 aggiustamento: gli esempi della reference sono quelli dello script"
+   ]
+  },
+  {
+   "nome": "6 «importante» ammesso verso più azioni",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`for k in (\"desider\", \"discrez\"))` -> `for k in (\"importan\", \"desider\", \"discrez\"))`",
+   "test_che_fallisce": [
+    "O4 aggiustamento: gli esempi della spec sulla catena vera",
+    "O4 aggiustamento: ammissione nei due versi, una riga per condizione",
+    "O4 aggiustamento: sensibilità a ±10 punti, una persona alla volta, con i punti prima del tetto",
+    "O4 aggiustamento: il report dice come usarlo, che cosa costa e i limiti",
+    "O4 aggiustamento: le righe stampate, per intero e nell'ordine",
+    "O4 aggiustamento: gli esempi della reference sono quelli dello script"
+   ]
+  },
+  {
+   "nome": "7 riga 0 del calendario al posto di ANNO_PIANO: quota dell'obiettivo",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`quota = nuova = g[\"quota_azionaria\"][anno]` -> `quota = nuova = g[\"quota_azionaria\"][0]`",
+   "test_che_fallisce": [
+    "O4 aggiustamento: gli esempi della spec sulla catena vera",
+    "O4 aggiustamento: anno del piano ai bordi del calendario",
+    "O4 aggiustamento: invarianti",
+    "O4 aggiustamento: il report dice come usarlo, che cosa costa e i limiti",
+    "O4 aggiustamento: le righe stampate, per intero e nell'ordine",
+    "O4 aggiustamento: gli esempi della reference sono quelli dello script"
+   ]
+  },
+  {
+   "nome": "7b riga 0 del calendario al posto di ANNO_PIANO: ammissione",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`quota, residuo = g[\"quota_azionaria\"][anno],` -> `quota, residuo = g[\"quota_azionaria\"][0],`",
+   "test_che_fallisce": [
+    "O4 aggiustamento: anno del piano ai bordi del calendario",
+    "O4 aggiustamento: le righe stampate, per intero e nell'ordine"
+   ]
+  },
+  {
+   "nome": "7c riga 0 del calendario al posto di ANNO_PIANO: target del portafoglio",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`glide[\"portafoglio\"][anno]` -> `glide[\"portafoglio\"][0]`",
+   "test_che_fallisce": [
+    "O4 aggiustamento: gli esempi della spec sulla catena vera",
+    "O4 aggiustamento: anno del piano ai bordi del calendario",
+    "O4 aggiustamento: il report dice come usarlo, che cosa costa e i limiti",
+    "O4 aggiustamento: le righe stampate, per intero e nell'ordine",
+    "O4 aggiustamento: gli esempi della reference sono quelli dello script"
+   ]
+  },
+  {
+   "nome": "8 finestra di de-risking confrontata per eccesso (>= invece di > sull'orizzonte che resta)",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`residuo <= finestra)` -> `residuo < finestra)`",
+   "test_che_fallisce": [
+    "O4 aggiustamento: ammissione nei due versi, una riga per condizione"
+   ]
+  },
+  {
+   "nome": "9 sensibilità con ammessi e tetto del verso del caso base in ogni riga",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`prima, punti = punti_scarto(glide, scarto, anno, tetto_riduzione, in_aumento)` -> `base = scarto_totale(scarti_persone(lente[\"persone\"], neutro)) prima, punti = punti_scarto(glide, abs(scarto) * (1 if base > 0 else -1), anno, tetto_riduzione, in_aumento)`",
+   "test_che_fallisce": [
+    "O4 aggiustamento: sensibilità a ±10 punti, una persona alla volta, con i punti prima del tetto",
+    "O4 aggiustamento: le righe stampate, per intero e nell'ordine"
+   ]
+  },
+  {
+   "nome": "9b sensibilità con il verso del caso base scritto in ogni riga",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`\"scarto\": scarto, \"verso\": verso(scarto),` -> `\"scarto\": scarto, \"verso\": verso(scarto_totale(scarti_persone(lente[\"persone\"], neutro))),`",
+   "test_che_fallisce": [
+    "O4 aggiustamento: sensibilità a ±10 punti, una persona alla volta, con i punti prima del tetto"
+   ]
+  },
+  {
+   "nome": "10 gate sempre aperto",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`\"aperto\": motivo != \"aumento_non_richiesto\"` -> `\"aperto\": True`",
+   "test_che_fallisce": [
+    "O4 aggiustamento: verso più azioni il gate è chiuso senza interruttore",
+    "O4 aggiustamento: sensibilità a ±10 punti, una persona alla volta, con i punti prima del tetto",
+    "O4 aggiustamento: il report dice come usarlo, che cosa costa e i limiti",
+    "O4 aggiustamento: gli esempi della reference sono quelli dello script"
+   ]
+  },
+  {
+   "nome": "11 quota del neutro scritta nello script",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`return profili[_PROFILO_NEUTRO][\"quota_azionaria_hc\"]` -> `return 0.15`",
+   "test_che_fallisce": [
+    "O4 aggiustamento: la quota del neutro viene dal CSV dei profili"
+   ]
+  },
+  {
+   "nome": "12 tolleranza di 1 euro sullo scoperto tolta",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`scoperti if scoperti >= _TOLLERANZA else 0.0` -> `scoperti`",
+   "test_che_fallisce": [
+    "O4 aggiustamento: limiti dei due versi sulle funzioni"
+   ]
+  },
+  {
+   "nome": "13 limite del 100% di azioni tolto",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`else min(1.0, libera)` -> `else libera`",
+   "test_che_fallisce": [
+    "O4 aggiustamento: limiti dei due versi sulle funzioni"
+   ]
+  },
+  {
+   "nome": "14 obiettivo coperto ammesso verso più azioni",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`g[\"gia\"] >= g[\"target_oggi\"]` -> `False`",
+   "test_che_fallisce": [
+    "O4 aggiustamento: ammissione nei due versi, una riga per condizione"
+   ]
+  },
+  {
+   "nome": "15 coperto solo oltre il target, non alla pari",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`g[\"gia\"] >= g[\"target_oggi\"]` -> `g[\"gia\"] > g[\"target_oggi\"]`",
+   "test_che_fallisce": [
+    "O4 aggiustamento: ammissione nei due versi, una riga per condizione"
+   ]
+  },
+  {
+   "nome": "16 orizzonte di 10 anni esatti escluso",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`residuo < _ORIZZONTE_MINIMO` -> `residuo <= _ORIZZONTE_MINIMO`",
+   "test_che_fallisce": [
+    "O4 aggiustamento: ammissione nei due versi, una riga per condizione"
+   ]
+  },
+  {
+   "nome": "17 obiettivo ammesso nell'anno di scadenza",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`elif residuo <= 0:` -> `elif residuo < 0:`",
+   "test_che_fallisce": [
+    "O4 aggiustamento: ammissione nei due versi, una riga per condizione",
+    "O4 aggiustamento: anno del piano ai bordi del calendario"
+   ]
+  },
+  {
+   "nome": "18 quota pari all'atterraggio ammessa",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`elif quota <= atterraggio:` -> `elif quota < atterraggio:`",
+   "test_che_fallisce": [
+    "O4 aggiustamento: ammissione nei due versi, una riga per condizione"
+   ]
+  },
+  {
+   "nome": "19 obiettivo senza nulla di accantonato ammesso",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`elif g[\"gia\"] <= 0:` -> `elif g[\"gia\"] < 0:`",
+   "test_che_fallisce": [
+    "O4 aggiustamento: gli esempi della spec sulla catena vera",
+    "O4 aggiustamento: ammissione nei due versi, una riga per condizione"
+   ]
+  },
+  {
+   "nome": "20 obiettivo già al 100% di azioni ammesso",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`elif aumento and quota >= 1:` -> `elif aumento and quota > 1:`",
+   "test_che_fallisce": [
+    "O4 aggiustamento: ammissione nei due versi, una riga per condizione"
+   ]
+  },
+  {
+   "nome": "21 target e quota aggiustata scambiati nelle righe degli obiettivi",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`quota(v[\"quota_originale\"]), quota(v[\"quota_aggiustata\"]), _punti` -> `quota(v[\"quota_aggiustata\"]), quota(v[\"quota_originale\"]), _punti`",
+   "test_che_fallisce": [
+    "O4 aggiustamento: le righe stampate, per intero e nell'ordine"
+   ]
+  },
+  {
+   "nome": "22 segno dei punti nella riga «Portafoglio»",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`pct(q[\"aggiustata\"]), _punti(q[\"differenza\"])` -> `pct(q[\"aggiustata\"]), _punti(-q[\"differenza\"])`",
+   "test_che_fallisce": [
+    "O4 aggiustamento: le righe stampate, per intero e nell'ordine"
+   ]
+  },
+  {
+   "nome": "23 punti prima e dopo il tetto scambiati nella sensibilità",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`{numero(prima * 100, 1):>21}  {numero(punti * 100, 1):>20}` -> `{numero(punti * 100, 1):>21}  {numero(prima * 100, 1):>20}`",
+   "test_che_fallisce": [
+    "O4 aggiustamento: le righe stampate, per intero e nell'ordine"
+   ]
+  },
+  {
+   "nome": "24 «Come usarlo» nomina i punti per obiettivo al posto di quelli del portafoglio",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`f\"riga «Portafoglio» ({_punti(q['differenza'])})` -> `f\"riga «Portafoglio» ({_punti(aggiustamento['punti'])})`",
+   "test_che_fallisce": [
+    "O4 aggiustamento: il report dice come usarlo, che cosa costa e i limiti"
+   ]
+  },
+  {
+   "nome": "25 limite sugli importi in ingresso tolto",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`_MASSIMO = 1e15 ` -> `_MASSIMO = float(\"inf\") `",
+   "test_che_fallisce": [
+    "O4 aggiustamento: ingressi mancanti, doppi, vecchi o illeggibili sono errori con il rimedio"
+   ]
+  },
+  {
+   "nome": "26 --set applicato a ogni nome dello script",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`spazio=costanti, json=\"stdout\"` -> `spazio=globals(), json=\"stdout\"`",
+   "test_che_fallisce": [
+    "O4 aggiustamento: valori di --set controllati, un gate non si apre per un refuso",
+    "O4 aggiustamento: gli esempi della spec sulla catena vera",
+    "O4 aggiustamento: foglio con target vuoto, priorità «Discrezionale» o vuota",
+    "O4 aggiustamento: finestra di 12 anni nel foglio, un obiettivo a 11 resta fuori dall'aumento",
+    "O4 aggiustamento: verso più azioni il gate è chiuso senza interruttore",
+    "O4 aggiustamento: limiti dei due versi sulle funzioni",
+    "O4 aggiustamento: anno del piano ai bordi del calendario",
+    "O4 aggiustamento: invarianti",
+    "O4 aggiustamento: sensibilità a ±10 punti, una persona alla volta, con i punti prima del tetto",
+    "O4 aggiustamento: avvisi su anno 0, somma dei già accantonato e priorità",
+    "O4 aggiustamento: il report dice come usarlo, che cosa costa e i limiti",
+    "O4 aggiustamento: le righe stampate, per intero e nell'ordine",
+    "O4 aggiustamento: gli esempi della reference sono quelli dello script"
+   ]
+  },
+  {
+   "nome": "27 obiettivo permanente ammesso",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`if g[\"permanente\"]:` -> `if False:`",
+   "test_che_fallisce": [
+    "O4 aggiustamento: ammissione nei due versi, una riga per condizione",
+    "O4 aggiustamento: anno del piano ai bordi del calendario",
+    "O4 aggiustamento: le righe stampate, per intero e nell'ordine",
+    "O4 aggiustamento: gli esempi della reference sono quelli dello script"
+   ]
+  },
+  {
+   "nome": "28 un solo ingresso d'esempio accettato",
+   "file": [
+    "skills/it-pianificazione-obiettivi/assets/aggiustamento-target.py"
+   ],
+   "modifica": "`if glide[\"dati_esempio\"] != lente[\"dati_esempio\"]:` -> `if False:`",
+   "test_che_fallisce": [
+    "O4 aggiustamento: un solo ingresso d'esempio è un errore, due si dichiarano"
+   ]
+  }
+ ]
+}

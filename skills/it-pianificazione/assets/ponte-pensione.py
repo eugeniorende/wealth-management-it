@@ -26,7 +26,7 @@ Uso:
     python ponte-pensione.py --set ETA_USCITA=60 --set SPESA_ANNUA_PONTE=22000
 
 ONESTÀ METODOLOGICA
-- Tutto in termini REALI (€ di oggi). La serie storica (S&P 500 e T-Bond USA 1928-2025,
+- Tutto in termini REALI (€ di oggi). La serie storica di default (S&P 500 e T-Bond USA 1928-2025,
   Damodaran) è NOMINALE in dollari: si deflaziona anno per anno con l'inflazione USA dello
   stesso anno (CPI, colonna del CSV), come in decumulo-obiettivi.py, così gli anni '70 restano
   quello che erano per chi spende in termini reali. La RITA è modellata a rate costanti
@@ -56,8 +56,8 @@ Questo strumento è educativo e non costituisce consulenza finanziaria o previde
 
 import numpy as np
 
-from motore_bootstrap import (blocchi_bootstrap, carica_inflazione, carica_storico, cli, deflaziona, errore, numero,
-                              pct, pctl, scrivi_json)
+from motore_bootstrap import (blocchi_bootstrap, carica_storico, cli, deflaziona, errore, inflazione_serie, numero,
+                              pct, pctl, riga_serie_a_monte, righe_serie_propria, scrivi_json, serie_propria)
 
 # ============================== PARAMETRI ==============================
 
@@ -111,13 +111,7 @@ def aliquota_rita(anni_iscrizione):
 def inflazione_usata():
     """Inflazione per deflazionare la serie: l'array storico, o una costante (INFLAZIONE o il
     ripiego se la serie non ha la colonna). Ritorna (inflazione, descrizione)."""
-    if INFLAZIONE is not None:
-        return INFLAZIONE, f"inflazione costante {numero(INFLAZIONE*100, 1)}%"
-    storica = carica_inflazione(FILE_STORICO)
-    if storica is None:
-        return INFLAZIONE_RIPIEGO, (f"inflazione costante {numero(INFLAZIONE_RIPIEGO*100, 1)}% "
-                                    "(la serie non ha la colonna inflazione)")
-    return storica, "inflazione USA storica anno per anno (CPI dicembre su dicembre)"
+    return inflazione_serie(FILE_STORICO, INFLAZIONE, INFLAZIONE_RIPIEGO)
 
 
 def rendimenti_reali_ponte():
@@ -180,6 +174,8 @@ def main():
     anni_ponte = int(round(ETA_PENSIONE_VECCHIAIA - ETA_USCITA))
     if anni_ponte <= 0:
         errore("ETA_PENSIONE_VECCHIAIA deve superare ETA_USCITA.")
+    propria = serie_propria(FILE_STORICO)       # None con la serie di default
+    a_monte = args.serie_da_json.get("MONTANTE_FP_ALL_USCITA")   # quella del Monte Carlo che ha dato il montante, o None
 
     # ── RITA ──
     if RITA_ATTIVA:
@@ -209,6 +205,8 @@ def main():
     print(f"PONTE PENSIONISTICO — uscita a {ETA_USCITA:.0f}, copertura da {ETA_PENSIONE_VECCHIAIA:.0f} "
           f"({anni_ponte} anni da finanziare)")
     print("=" * 74)
+    if a_monte:
+        print(riga_serie_a_monte(a_monte, "Montante del fondo"))
     print(f"Spesa annua nel ponte (netta, reale): € {numero(SPESA_ANNUA_PONTE)}")
     if RITA_ATTIVA and anni_rita > 0:
         print(f"\nRITA: dal compimento dei {eta_inizio_rita:.0f} anni ({anni_rita} anni), "
@@ -226,7 +224,12 @@ def main():
 
     print(f"\nMONTE CARLO ({numero(N_SIM)} percorsi, {pct(PESO_AZIONARIO_PONTE, 0)} azioni, "
           f"drag fiscale {pct(DRAG_FISCALE_ANNUO)}):")
-    print(f"  serie storica USA nominale in dollari, deflazionata con {inflazione_usata()[1]}")
+    if propria:
+        for riga in righe_serie_propria(propria):
+            print(f"  {riga}")
+        print(f"  {propria['file']}, nominale, deflazionata con {inflazione_usata()[1]}")
+    else:
+        print(f"  serie storica USA nominale in dollari, deflazionata con {inflazione_usata()[1]}")
     print(f"  capitale-ponte disponibile: € {numero(CAPITALE_PONTE)}")
     print(f"  → PROBABILITÀ di coprire il ponte: {pct(prob)}")
     if prob > 0:
@@ -277,6 +280,7 @@ def main():
                      "rata_lorda": round(rata_lorda, 2), "rata_netta": round(rata_netta, 2),
                      "aliquota": aliq},
             "costo_permanente_lordo_annuo": round(tot, 2),
+            **({"serie_storica": propria or a_monte} if propria or a_monte else {}),
         })
 
 

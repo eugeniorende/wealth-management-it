@@ -44,8 +44,9 @@ import sys
 import os
 import numpy as np
 
-from motore_bootstrap import (blocchi_bootstrap, carica_storico, cli, errore, euro, frazioni_glide, indici_bootstrap,
-                              leggi_pianificatore, numero, pmt_glide, scarti_dal_foglio, scrivi_json)
+from motore_bootstrap import (blocchi_bootstrap, carica_storico, cli, e_serie_default, errore, euro, frazioni_glide,
+                              indici_bootstrap, leggi_pianificatore, numero, percorso_serie, pmt_glide,
+                              righe_serie_propria, scarti_dal_foglio, scrivi_json, serie_propria)
 
 # ---- Parametri della simulazione ----
 N_SIM = 20000              # numero di percorsi simulati
@@ -278,15 +279,19 @@ def main():
 
     # carica la serie storica se il modello è bootstrap
     global _AZ_HIST, _OB_HIST
+    propria = None               # la serie propria letta: resta None col default e quando la serie non si usa
     if MODELLO == "bootstrap":
-        here = os.path.dirname(os.path.abspath(__file__))
-        csv_path = FILE_STORICO if os.path.isabs(FILE_STORICO) else os.path.join(here, FILE_STORICO)
+        csv_path = percorso_serie(FILE_STORICO)      # un valore che non è testo: ERRORE
         if not os.path.exists(csv_path):
             print(f"⚠️  MODELLO='bootstrap' ma serie storica non trovata: {csv_path}")
             print("    Reimposto MODELLO='normale'.")
             globals()["MODELLO"] = "normale"
         else:
+            propria = serie_propria(FILE_STORICO)
             _AZ_HIST, _OB_HIST = carica_storico(csv_path)
+    elif not e_serie_default(FILE_STORICO):
+        print("⚠️  FILE_STORICO non è usato: il modello normale non legge la serie storica, che si usa solo con "
+              "--set MODELLO=bootstrap.")
 
     print("=" * 78)
     print("MONTE CARLO — PIANIFICATORE OBIETTIVI")
@@ -297,6 +302,9 @@ def main():
     if MODELLO == "bootstrap":
         ric = "media ricentrata sul profilo" if RICENTRA_MEDIA else "media storica grezza"
         print(f"Modello rendimenti: BOOTSTRAP storico ({len(_AZ_HIST)} anni, blocchi da {BLOCCO_BOOTSTRAP}, {ric})")
+        if propria:
+            for riga in righe_serie_propria(propria):
+                print(riga)
     else:
         print(f"Modello rendimenti: Normale i.i.d.")
     if GLIDE:
@@ -448,8 +456,12 @@ def main():
     print("quindi un versamento più alto del deterministico. Vedi monte-carlo.md.")
     print("NON è consulenza di investimento.")
     if MODELLO == "bootstrap":
-        print("Modello: BOOTSTRAP a blocchi dalla serie storica USA (S&P 500 e T-Bond, nominali in")
-        print("dollari): code grasse e correlazioni azionario/obbligazionario della storia. Media")
+        if propria:
+            print(f"Modello: BOOTSTRAP a blocchi dalla serie {propria['file']}: code e correlazioni")
+            print("azionario/obbligazionario di quel periodo, non della serie storica del plugin. Media")
+        else:
+            print("Modello: BOOTSTRAP a blocchi dalla serie storica USA (S&P 500 e T-Bond, nominali in")
+            print("dollari): code grasse e correlazioni azionario/obbligazionario della storia. Media")
         print("calibrata sul profilo; il passato non predice il futuro. Limiti in monte-carlo.md.")
     else:
         print("Modello a rendimenti normali i.i.d., con i limiti descritti in monte-carlo.md")
@@ -504,6 +516,7 @@ def main():
             "totale_versamento_deterministico": round(totale_pmt_det, 2),
             "totale_versamento_confidenza": round(totale_pmt_conf, 2),
             "rischio_sistemico": sistemico,
+            **({"serie_storica": propria} if propria else {}),
         })
 
 

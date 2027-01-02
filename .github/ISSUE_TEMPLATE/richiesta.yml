@@ -1,0 +1,20 @@
+name: Richiesta (funzione o voce di roadmap)
+description: Una funzione nuova o un miglioramento.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problema
+    attributes:
+      label: Problema da risolvere
+    validations:
+      required: true
+  - type: textarea
+    id: proposta
+    attributes:
+      label: Proposta
+      description: Cosa cambia per chi usa il plugin. Se tocca regole o dati normativi, indica dove vanno propagati (skills/, commands/, README).
+  - type: textarea
+    id: fatto
+    attributes:
+      label: Fatto quando
+      description: Il criterio verificabile, di preferenza un test con valori chiusi o invarianti.

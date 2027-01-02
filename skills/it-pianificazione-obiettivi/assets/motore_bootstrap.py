@@ -14,6 +14,11 @@ Contenuto:
     obbligazionario); un percorso relativo si risolve rispetto a questa cartella, non alla cwd
   - carica_inflazione(path_csv) / deflaziona(rendimenti, inflazione): inflazione USA
     storica (CPI-U dicembre su dicembre) e rendimenti reali anno per anno
+  - inflazione_serie(path_csv, costante, ripiego): l'inflazione per deflazionare la serie e la sua descrizione
+  - e_serie_default(path_csv): se la serie è quella del plugin, anche copiata altrove (contano i dati)
+  - serie_propria(path_csv) / righe_serie_propria(info): nome, anni e periodo di una serie diversa da
+    quella del plugin, e le righe del report che la dichiarano (None e nessuna riga sulla serie del plugin);
+    riga_serie_a_monte(info, che_cosa): lo stesso, quando la serie l'ha letta il Monte Carlo a monte (--from)
   - indici_bootstrap(n_hist, n_sim, anni, blocco): campionamento a blocchi circolari
   - blocchi_bootstrap(port, n_sim, anni, blocco): rendimenti di portafoglio campionati
   - pctl(a, p): percentile come float
@@ -23,7 +28,8 @@ Contenuto:
     (la catena --json → --from; --set prevale su --from, che prevale sui default)
   - numero / euro / pct: numeri in formato italiano (punto per le migliaia, virgola per i decimali)
   - applica_override(spazio): override '--set NOME=VALORE' delle costanti da riga di comando
-  - scrivi_json: i risultati chiave su file JSON (il flag --json lo dà cli())
+  - scrivi_json: i risultati chiave su file JSON (il flag --json lo dà cli()); verifica_destinazione(path, opzione):
+    il controllo da fare prima, per gli script che scrivono anche un altro file
   - verifica_intestazioni_obiettivi(ws): guardia sul layout del pianificatore Excel
   - leggi_pianificatore(path): l'unico lettore del pianificatore compilato (parametri, profili,
     obiettivi), con le stesse regole per i quattro script degli obiettivi
@@ -51,8 +57,10 @@ Le funzioni del glide path non usano numeri casuali: non toccano l'invariante so
 
 import argparse
 import ast
+import math
 import os
 import sys
+import types
 
 import numpy as np
 
@@ -91,13 +99,15 @@ def costanti_sovrascrivibili(spazio):
 _MANCA = object()
 
 
-def carica_da_json(spazio, path, mappa):
+def carica_da_json(spazio, path, mappa, serie=None):
     """Costanti dal JSON scritto a monte da un altro script con --json (il flag --from).
 
     `mappa`: {chiave del JSON (anche annidata, «montante_fp.mediana»): COSTANTE, oppure (COSTANTE, trasforma)}.
     Le chiavi assenti dal file si saltano, perché il JSON di uno script a monte non le ha tutte; se nessuna
     chiave attesa è nel file è un errore (rc 1): quasi certamente è il JSON di un altro script. Le costanti
     applicate vengono stampate, come gli override; --set, applicato dopo, prevale.
+    `serie`, se dato, è un dizionario che riceve per ogni costante applicata la chiave serie_storica del file (None
+    se non c'è): così chi dipende da un Monte Carlo sa se è stato fatto con una serie propria.
     """
     import json as _json
     if not os.path.exists(path):
@@ -121,10 +131,15 @@ def carica_da_json(spazio, path, mappa):
             raise KeyError(f"carica_da_json: {nome} non è una costante dello script")
         spazio[nome] = trasforma(valore) if trasforma else valore
         applicati.append(f"{nome}={spazio[nome]!r}")
+        if serie is not None:
+            serie[nome] = dati.get("serie_storica")
     if not applicati:
         errore(f"--from: in {path} nessuna delle chiavi attese ({', '.join(mappa)}): è il JSON di un altro script?")
     print(f"[from] {os.path.basename(path)}: " + ", ".join(applicati))
     return applicati
+
+
+_NO_STDOUT = "--json -: questo script non scrive il JSON su stdout, serve il nome di un file"
 
 
 def cli(descrizione, spazio=None, argomenti=(), json=False, da_json=None, argv=None, epilogo=None):
@@ -135,9 +150,11 @@ def cli(descrizione, spazio=None, argomenti=(), json=False, da_json=None, argv=N
       (("excel",), {"nargs": "?", "help": "pianificatore compilato"})
     - `spazio` (di norma globals()): abilita `--set NOME=VALORE`, ripetibile, applicato con applica_override
       (refuso → rc 1); gli override applicati vengono stampati
-    - `json=True`: aggiunge `--json FILE`; il percorso è in `.json` (None se assente)
+    - `json=True`: aggiunge `--json FILE`; il percorso è in `.json` (None se assente). `--json -` è un errore, rc 1:
+      lo accetta solo chi passa json="stdout", e allora è lo script a stampare il solo JSON su stdout
     - `da_json`: la mappa di carica_da_json; abilita `--from FILE`, ripetibile, letto prima di --set
-      (precedenza: --set > --from > default)
+      (precedenza: --set > --from > default). `.serie_da_json` dà, per ogni costante che viene da --from, la
+      serie_storica di quel file (None se non c'è); chi usa numeri di un Monte Carlo la riporta nel suo JSON
     - argomento o flag non riconosciuto → usage su stderr e rc 2 (argparse)
     Ritorna il Namespace di argparse, con `.parser` per segnalare errori d'uso (`args.parser.error(...)`).
     Chiama configura_stdout(), quindi va invocata prima di qualsiasi stampa.
@@ -163,13 +180,17 @@ def cli(descrizione, spazio=None, argomenti=(), json=False, da_json=None, argv=N
         ap.add_argument("--json", metavar="FILE", help="scrive i risultati chiave anche in un file JSON")
     args = ap.parse_args(argv)
     args.parser = ap
+    if json and json != "stdout" and args.json == "-":
+        errore(_NO_STDOUT)
+    args.serie_da_json = {}
     if da_json:
         for percorso in args.da:
-            carica_da_json(spazio, percorso, da_json)
+            carica_da_json(spazio, percorso, da_json, args.serie_da_json)
     if spazio is not None:
         finti_argv = [ap.prog]
         for espr in args.set:
             finti_argv += ["--set", espr]
+            args.serie_da_json.pop(espr.partition("=")[0].strip(), None)   # il valore non viene più da quel file
         # con --json - stdout è il JSON: l'elenco degli override va su stderr
         applica_override(spazio, finti_argv, sys.stderr if json and args.json == "-" else None)
     return args
@@ -195,23 +216,70 @@ def pct(frazione, decimali=1, segno=False):
     return numero(frazione * 100, decimali, segno) + "%"
 
 
-def _righe_storico(path_csv):
-    """Righe di dati del CSV (commenti e intestazione esclusi), già divise sulle virgole.
+def percorso_serie(path_csv):
+    """Percorso del CSV di una serie: un percorso relativo si risolve rispetto alla cartella del motore, dove stanno
+    anche gli script e rendimenti-storici.csv, così gli script funzionano lanciati dalla cartella di lavoro
+    dell'utente. Per una serie propria, passare un percorso assoluto. Un valore che non è testo → ERRORE (rc 1)."""
+    if not isinstance(path_csv, str):
+        raise SystemExit(f"ERRORE: FILE_STORICO={path_csv!r} non è un percorso: serve il percorso assoluto di un file CSV "
+                         f"con le colonne anno,azionario,obbligazionario[,inflazione]")
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), path_csv)   # un percorso assoluto resta com'è
 
-    Un percorso relativo si risolve rispetto alla cartella del motore, dove stanno anche gli
-    script e rendimenti-storici.csv: così gli script funzionano lanciati dalla cartella di
-    lavoro dell'utente. Per una serie propria, passare un percorso assoluto.
+
+def _decimale_col_punto(cella):
+    try:
+        return "." in cella and math.isfinite(float(cella))
+    except ValueError:
+        return False
+
+
+def _leggi_serie(path_csv):
+    """Righe di dati del CSV (commenti e intestazione esclusi): (numero della riga nel file, testo com'è nel file,
+    celle con il punto decimale).
+
+    Il separatore lo dice la prima riga che non è un commento: la virgola (la serie del plugin e quelle di
+    importa-rendimenti.py, con il punto decimale) oppure il punto e virgola di un Excel italiano, con la virgola
+    decimale (vale anche il punto, se è lo stesso in tutto il file). Convenzioni mescolate → ValueError: indovinare
+    darebbe numeri sbagliati in silenzio. Con la virgola come separatore il segno di una virgola anche decimale sono le
+    colonne in più, se nessun numero del file ha il punto: «1991,9,45,3» in quattro colonne non si può riconoscere.
+    utf-8-sig: il «CSV UTF-8» di Excel comincia con un BOM. errors="replace": il «CSV» semplice di Excel non è UTF-8,
+    ma gli accenti stanno solo nei commenti; un carattere illeggibile tra i dati resta una riga non valida.
     """
-    if not os.path.isabs(path_csv):
-        path_csv = os.path.join(os.path.dirname(os.path.abspath(__file__)), path_csv)
-    righe = []
-    with open(path_csv, encoding="utf-8") as f:
-        for riga in f:
-            riga = riga.strip()
-            if not riga or riga.startswith("#") or riga.lower().startswith("anno"):
-                continue
-            righe.append(riga.split(","))
-    return righe
+    with open(percorso_serie(path_csv), encoding="utf-8-sig", errors="replace") as f:
+        testo = f.read()
+    if "\0" in testo:
+        raise ValueError("non è un file di testo (un foglio Excel va prima salvato come CSV)")
+    # Excel mette tra virgolette un commento che contiene il separatore
+    righe = [(n, r) for n, r in enumerate((riga.strip() for riga in testo.split("\n")), 1)
+             if r and not r.lstrip('"').startswith("#")]
+    prima = righe[0][1] if righe else ""
+    separatore = ";" if ";" in prima else ","
+    for n, riga in righe:
+        if (";" in riga) != (separatore == ";"):
+            raise ValueError(f"il separatore non è lo stesso in tutto il file: la prima riga usa «{separatore}», non così "
+                             f"la riga {n}: {riga!r}")
+    colonne = len(prima.split(separatore)) if prima.lower().startswith("anno") else 4
+    dati = [(n, riga, riga.split(separatore)) for n, riga in righe if not riga.lower().startswith("anno")]
+    if separatore == ",":
+        if any(_decimale_col_punto(c) for _, _, celle in dati for c in celle):
+            return dati
+        for n, riga, celle in dati:
+            if any(c.strip() for c in celle[colonne:]):
+                raise ValueError(f"la riga {n} ha più colonne del previsto: {riga!r}. Se la virgola fa sia da "
+                                 f"separatore sia da decimale i numeri non si distinguono: usa il punto decimale, oppure "
+                                 f"il punto e virgola come separatore")
+        return dati
+    dati = [d for d in dati if any(c.strip() for c in d[2])]   # Excel riempie di «;» le righe vuote
+    segni = {s for _, _, celle in dati for c in celle[1:4] for s in ",." if s in c}
+    if len(segni) > 1:
+        raise ValueError("i decimali sono scritti in parte con la virgola e in parte con il punto (o con il punto delle "
+                         "migliaia): usa solo la virgola o solo il punto")
+    return [(n, riga, celle[:1] + [c.replace(",", ".") for c in celle[1:4]] + celle[4:]) for n, riga, celle in dati]
+
+
+def _righe_storico(path_csv):
+    """Le sole celle di _leggi_serie."""
+    return [celle for _, _, celle in _leggi_serie(path_csv)]
 
 
 def carica_storico(path_csv):
@@ -234,10 +302,101 @@ def carica_inflazione(path_csv):
     return np.array([float(p[3]) / 100.0 for p in righe])
 
 
+SERIE_DEFAULT = "rendimenti-storici.csv"   # la serie del plugin, il default di FILE_STORICO nei quattro script
+SOGLIA_SERIE_CORTA = 50                    # sotto questi anni il report avvisa che la serie è corta
+
+
+def _numeri_serie(path_csv):
+    return [[float(c) if c.strip() else None for c in celle[:4]] for celle in _righe_storico(path_csv)]
+
+
+def e_serie_default(path_csv):
+    """Vero se FILE_STORICO è la serie del plugin: il valore di default, oppure un altro percorso o una copia con gli
+    stessi dati (contano i numeri, non i commenti né il separatore). È l'unico punto che lo decide, per tutti gli script.
+    Un file che non si legge non è la serie del plugin: l'errore lo dà serie_propria."""
+    if path_csv == SERIE_DEFAULT:
+        return True
+    if not isinstance(path_csv, str):
+        return False
+    try:
+        return _numeri_serie(path_csv) == _numeri_serie(SERIE_DEFAULT)
+    except (OSError, ValueError):
+        return False
+
+
+def serie_propria(path_csv):
+    """Che serie si sta leggendo, quando FILE_STORICO non è quella del plugin (sulla serie del plugin, anche copiata: None).
+
+    Ritorna {"file": nome senza cartella, "anni", "primo", "ultimo"}: il nome senza cartella perché finisce
+    nel report e nel JSON, che si condividono. Controlla ogni riga prima delle simulazioni: file che non si
+    legge, senza righe o con valori che non sono numeri → ERRORE (rc 1) invece di un traceback a metà report.
+    Gli anni devono essere consecutivi e in ordine: un anno ripetuto, mancante o fuori posto falserebbe i blocchi.
+    """
+    if e_serie_default(path_csv):
+        return None
+    try:
+        righe = _leggi_serie(path_csv)
+    except (OSError, ValueError) as e:   # inesistente, cartella, non testo, separatori mescolati
+        raise SystemExit(f"ERRORE: la serie storica {path_csv} non si legge ({getattr(e, 'strerror', None) or e}). "
+                         f"FILE_STORICO vuole il percorso assoluto di un CSV anno,azionario,obbligazionario[,inflazione]")
+    if not righe:
+        raise SystemExit(f"ERRORE: la serie storica {path_csv} non ha righe di dati "
+                         f"(anno,azionario,obbligazionario[,inflazione])")
+    anni = []
+    for n, riga, celle in righe:
+        try:
+            anni.append(int(celle[0]))
+            valori = [float(celle[1]), float(celle[2])] + [float(c) for c in celle[3:4] if c.strip()]
+            valida = all(math.isfinite(v) for v in valori)
+        except (IndexError, ValueError):
+            valida = False
+        if not valida:
+            raise SystemExit(f"ERRORE: riga non valida nella serie storica {path_csv}, riga {n}: {riga!r} "
+                             f"(attesi anno,azionario,obbligazionario[,inflazione], in numeri)")
+    for prima, anno in zip(anni, anni[1:]):
+        if anno != prima + 1:
+            raise SystemExit(f"ERRORE: anni non consecutivi nella serie storica {path_csv}: dopo il {prima} viene il "
+                             f"{anno}, atteso il {prima + 1} (una riga per anno, in ordine e senza buchi)")
+    return {"file": os.path.basename(path_csv), "anni": len(anni), "primo": min(anni), "ultimo": max(anni)}
+
+
+def righe_serie_propria(info):
+    """Le righe del report per una serie propria: la dichiarazione e, sotto SOGLIA_SERIE_CORTA anni, un avviso.
+    Dei decenni con le code peggiori della serie di default l'avviso nomina quelli che il periodo non tocca."""
+    righe = [f"Serie storica: {info['file']} ({info['anni']} anni, {info['primo']}-{info['ultimo']}), serie propria"]
+    if info["anni"] < SOGLIA_SERIE_CORTA:
+        avviso = f"⚠️  Solo {info['anni']} anni: pochi blocchi indipendenti per il bootstrap."
+        mancano = [f"gli anni '{d % 100}" for d in (1930, 1970) if info["ultimo"] < d or info["primo"] > d + 9]
+        if mancano:
+            avviso += (f" Il periodo non contiene {' né '.join(mancano)}: code di norma meno severe di quelle "
+                       f"della serie di default.")
+        righe.append(avviso)
+    return righe
+
+
+def riga_serie_a_monte(info, che_cosa):
+    """La riga del report quando `che_cosa` viene, con --from, da un Monte Carlo fatto con una serie propria."""
+    return (f"⚠️  {che_cosa} da un Monte Carlo con una serie storica propria ({info['file']}, {info['anni']} anni, "
+            f"{info['primo']}-{info['ultimo']}): prova di robustezza, non un numero del piano.")
+
+
 def deflaziona(rendimenti, inflazione):
     """Rendimenti reali anno per anno: (1 + nominale) / (1 + inflazione) − 1.
     `inflazione` è un array allineato alla serie (storica) o una costante."""
     return (1.0 + np.asarray(rendimenti)) / (1.0 + np.asarray(inflazione)) - 1.0
+
+
+def inflazione_serie(path_csv, costante, ripiego):
+    """Inflazione con cui deflazionare la serie, per gli script che la usano grezza (decumulo e ponte): `costante` se non
+    è None, altrimenti la colonna del CSV, o `ripiego` se la serie non la ha. Ritorna (inflazione, descrizione)."""
+    if costante is not None:
+        return costante, f"inflazione costante {numero(costante*100, 1)}%"
+    storica = carica_inflazione(path_csv)
+    if storica is None:
+        return ripiego, f"inflazione costante {numero(ripiego*100, 1)}% (la serie non ha la colonna inflazione)"
+    if not e_serie_default(path_csv):
+        return storica, "inflazione anno per anno della serie (colonna inflazione)"
+    return storica, "inflazione USA storica anno per anno (CPI dicembre su dicembre)"
 
 
 def indici_bootstrap(n_hist, n_sim, anni, blocco):
@@ -274,7 +433,8 @@ def applica_override(spazio, argv=None, flusso=None):
     Mantiene il pattern "costanti in testa allo script" aggiungendo la via non
     distruttiva e riproducibile:
         python script.py --set N_SIM=2000 --set MODELLO=bootstrap [altri argomenti]
-    - NOME deve già esistere nello script (protegge dai refusi)
+    - NOME deve già esistere nello script (protegge dai refusi), non iniziare con «_» (quelli sono fissi)
+      e non essere una funzione, una classe o un modulo
     - VALORE è interpretato con ast.literal_eval (numeri, liste, None, True/False);
       se non interpretabile resta stringa (comodo per MODELLO=bootstrap), ma una
       costante numerica non accetta una stringa (RAL_ATTUALE=abc → ERRORE, rc 1)
@@ -299,7 +459,9 @@ def applica_override(spazio, argv=None, flusso=None):
             continue
         nome, sep, val = espr.partition("=")
         nome = nome.strip()
-        if not sep or nome not in spazio:
+        # una funzione, una classe o un modulo dello script non è una costante: stesso rifiuto di un refuso
+        if (not sep or nome.startswith("_") or nome not in spazio
+                or callable(spazio[nome]) or isinstance(spazio[nome], types.ModuleType)):
             raise SystemExit(f"ERRORE: --set: costante sconosciuta o malformata '{espr}' "
                              f"(i nomi validi sono le costanti in testa allo script)")
         try:
@@ -316,9 +478,39 @@ def applica_override(spazio, argv=None, flusso=None):
     return applicati
 
 
+def e_un_esempio(dati, *percorsi):
+    """Vero se `dati` (un oggetto JSON già letto) è uno dei file d'esempio degli script, anche passato per percorso o
+    copiato: i suoi importi sono pubblici. Le note libere (chiavi con «_»), a qualunque livello, non contano."""
+    import json
+
+    def senza_note(d):
+        if isinstance(d, dict):
+            return {k: senza_note(v) for k, v in d.items() if not k.startswith("_")}
+        return [senza_note(v) for v in d] if isinstance(d, list) else d
+    for percorso in percorsi:
+        with open(percorso, encoding="utf-8") as f:
+            if senza_note(dati) == senza_note(json.load(f)):
+                return True
+    return False
+
+
+def verifica_destinazione(path, opzione):
+    """Prima di leggere o scrivere qualsiasi cosa: la destinazione è un file in una cartella che esiste ed è
+    scrivibile. Così un --json sbagliato non lascia il file di --out già riscritto, né un --out sbagliato il JSON."""
+    if os.path.isdir(path):
+        errore(f"{opzione} {path}: è una cartella, serve il percorso di un file")
+    cartella = os.path.dirname(os.path.abspath(path))
+    if not os.path.isdir(cartella):
+        errore(f"impossibile scrivere {path}: la cartella {cartella} non esiste")
+    if not os.access(path if os.path.exists(path) else cartella, os.W_OK):
+        errore(f"impossibile scrivere {path}: permesso negato")
+
+
 def scrivi_json(path, dati):
     """Scrive i risultati chiave su file JSON (UTF-8, leggibile); percorso non scrivibile → ERRORE, rc 1."""
     import json
+    if path == "-":
+        errore(_NO_STDOUT)
     try:
         with open(path, "w", encoding="utf-8") as f:
             json.dump(dati, f, ensure_ascii=False, indent=2)
