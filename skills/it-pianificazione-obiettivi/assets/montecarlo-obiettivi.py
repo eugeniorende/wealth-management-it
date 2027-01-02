@@ -344,6 +344,8 @@ def main():
         pmt_conf = pmt_per_confidenza(target_nom, g["gia"], rend, vol, anni, CONFIDENZA_TARGET,
                                       max(pmt_det, 50.0), peso_az, glide)
 
+        coperto_oggi = bool(g["permanente"] and g["coperto"])
+
         totale_pmt_det += pmt_det
         totale_pmt_conf += pmt_conf
         risultati.append({
@@ -354,6 +356,10 @@ def main():
             "versamento_deterministico": round(pmt_det, 2), "sovra_finanziato": bool(sovra_finanziato),
             "versamento_confidenza": round(pmt_conf, 2), "confidenza": CONFIDENZA_TARGET,
             "glide_path": glide is not None,
+            # una riserva permanente con l'accantonato che copre già il target di oggi: come nell'allocatore, si
+            # confronta al valore di oggi. I numeri qui sopra restano quelli della simulazione: dicono se resta al
+            # passo con l'inflazione, non se la riserva c'è.
+            "coperto_oggi": coperto_oggi,
         })
         obiettivi_def.append({
             "nome": g["nome"], "gia": g["gia"], "pmt": pmt_det, "target_nom": target_nom,
@@ -368,11 +374,17 @@ def main():
             rampa = int(np.sum(glide[0] < 1.0))
             print(f"    Glide path: {numero(peso_az*100)}% azionario, ridotto ogni anno negli ultimi {rampa} anni "
                   f"fino a {numero(ATTERRAGGIO_AZ*100)}% alla scadenza")
-        if sovra_finanziato:
+        if coperto_oggi:
+            print(f"    ✓ Già coperta oggi: l'accantonato ({euro(g['gia'])}) copre il target di oggi ({euro(g['target_oggi'])}).")
+            print(f"      È una riserva permanente: si confronta al valore di oggi, come fa l'allocatore.")
+            print(f"    Per restare al passo con l'inflazione (target nominale tra {anni} anni): {euro(pmt_det)}/mese;")
+            print(f"      probabilità di restarci con questo versamento: {numero(p_succ*100)}%. Non misura se la riserva c'è.")
+        elif sovra_finanziato:
             print(f"    Versamento necessario:              €0/mese  (capitale esistente già sufficiente ALLA MEDIA)")
+            print(f"    → Probabilità di successo con questo versamento: {numero(p_succ*100)}%")
         else:
             print(f"    Versamento deterministico:          {euro(pmt_det)}/mese")
-        print(f"    → Probabilità di successo con questo versamento: {numero(p_succ*100)}%")
+            print(f"    → Probabilità di successo con questo versamento: {numero(p_succ*100)}%")
         print(f"    Capitale finale simulato:")
         print(f"        pessimistico (10°pct):          {euro(p10)}")
         print(f"        mediano      (50°pct):          {euro(p50)}")

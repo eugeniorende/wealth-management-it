@@ -4,6 +4,14 @@ Le versioni del plugin `wealth-management-it`, dalla più recente. Le modifiche 
 
 Ogni skill ha anche una versione propria (`metadata.version` nel frontmatter di `SKILL.md`): la sua storia è in fondo, in «Storia delle skill».
 
+## Non rilasciato
+
+Due difetti emersi dalla prima revisione fatta con la 0.15.0 su dati veri.
+
+- **Allocatore, tabella allineata con i nomi lunghi**: nella «RIPARTIZIONE PER OBIETTIVO» di `allocatore-capitale.py` la colonna del nome si allarga sul nome più lungo (obiettivi e voci del capitale libero) e non scende sotto i 22 caratteri. Prima un nome oltre i 22 spingeva a destra profilo e importi della sua riga. **Output cambiati**: solo gli spazi; anche sull'esempio del plugin, che ha un nome di 23 caratteri. Nessun numero cambia.
+- **Monte Carlo degli obiettivi, riserva permanente già piena**: quando l'accantonato di un obiettivo permanente copre già il target di oggi, `montecarlo-obiettivi.py` lo dichiara («Già coperta oggi», con accantonato e target) al posto di «Probabilità di successo con questo versamento», e presenta versamento e probabilità per quello che sono: quanto serve per restare al passo con l'inflazione, e con che probabilità. Prima un fondo di emergenza pieno usciva con una «probabilità di successo» intorno al 50%, letta come un fondo a rischio. Il JSON ha il campo nuovo `coperto_oggi` per ogni obiettivo. **Output cambiati**: il testo di quegli obiettivi; nessun numero.
+- **Cruscotto**: l'indicatore «Probabilità minima degli obiettivi essenziali» non conta le riserve già coperte (se sono gli unici essenziali, l'indicatore non c'è); nella sezione degli obiettivi la riga della riserva dice che è già coperta e che cosa misura la sua probabilità. Un JSON del Monte Carlo scritto prima non ha il campo e si legge come prima.
+
 ## v0.15.0 (01/01/2027)
 
 La 0.15.0 esce con tutto ciò che è su `develop` dalla 0.14.0 (decisione del proprietario, 1/1/2027): la prima parte dell'ondata 3 (calibrazione della lente e serie azionaria non USA), l'ondata 4 (protezione e aggiustamento dei target) e i seguiti qui sotto. La seconda parte dell'ondata 3 (NASpI e parametri 2027, issue #71) aspetta le circolari INPS di febbraio e va in una versione successiva: fino ad allora i dati normativi sono quelli del 2026.
@@ -531,6 +539,10 @@ Le note di ogni iterazione, fino alla 0.10.0 tenute in fondo a ciascun `SKILL.md
 
 ### it-pianificazione-obiettivi
 
+#### v0.32
+- `allocatore-capitale.py`: tabella allineata anche con nomi di obiettivo lunghi.
+- `montecarlo-obiettivi.py`: una riserva permanente già piena è dichiarata coperta; `coperto_oggi` nel JSON.
+
 #### v0.31 (plugin 0.15.0)
 - `aggiustamento-target.py` dichiara nel report e nel JSON (`lente`) le ipotesi con cui è stata prodotta la lente.
 - `--set` rifiuta il nome di una funzione, di una classe o di un modulo in tutti gli script della skill.
@@ -816,6 +828,9 @@ Roadmap:
 - ✅ Modulazione della banda per la volatilità della classe: fatta in v0.5 (fattore clampato sulla 5/25, con la tensione teorica documentata onestamente), oltre l'allargamento cost-aware
 
 ### it-revisione
+
+#### v0.16
+- Cruscotto: le riserve già coperte (`coperto_oggi` nel JSON del Monte Carlo degli obiettivi) restano fuori dalla probabilità minima degli essenziali, e la pagina lo dice.
 
 #### v0.15 (plugin 0.15.0)
 - Chi usa l'aggiustamento dei target dal capitale umano lo rifà con i JSON dell'anno: una frase nel passo 3 e una riga nella sezione «Capitale umano» del template. Contratto di input e cruscotto non cambiano.

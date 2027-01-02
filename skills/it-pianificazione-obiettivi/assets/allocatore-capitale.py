@@ -203,7 +203,10 @@ def main():
     print("-" * 78)
 
     print("\nRIPARTIZIONE PER OBIETTIVO (ordine di priorità, poi orizzonte):")
-    print(f"  {'Obiettivo':<22}{'Profilo':<16}{'Richiesto oggi':>16}{'Allocato':>12}  Stato")
+    # la colonna del nome si allarga sul nome più lungo (obiettivi e voci del capitale libero), mai sotto i 22 caratteri
+    liberi = buckets_capitale_libero(surplus, profili) if surplus > 1e-6 else []
+    largo = max([22] + [len(n) + 2 for n in [r["nome"] for r in righe] + [b[0] for b in liberi]])
+    print(f"  {'Obiettivo':<{largo}}{'Profilo':<16}{'Richiesto oggi':>16}{'Allocato':>12}  Stato")
     for r in righe:
         base = "valore pieno (liquido)" if r["permanente"] and TRATTA_PERMANENTI_A_VALORE_PIENO else "present value"
         if r["richiesto"] <= 1e-6:
@@ -214,13 +217,13 @@ def main():
             stato = "✓ pieno"
         else:
             stato = "◐ parziale"
-        print(f"  {r['nome']:<22}{r['profilo']:<16}{euro(r['richiesto']):>16}{euro(r['allocato']):>12}  {stato}")
-        print(f"  {'':<22}{'('+base+')':<16}")
+        print(f"  {r['nome']:<{largo}}{r['profilo']:<16}{euro(r['richiesto']):>16}{euro(r['allocato']):>12}  {stato}")
+        print(f"  {'':<{largo}}{'('+base+')':<16}")
 
     # eccedenza / deficit
     if surplus > 1e-6:
-        for nome, imp, prof, waz in buckets_capitale_libero(surplus, profili):
-            print(f"  {nome:<22}{prof:<16}{'—':>16}{euro(imp):>12}  capitale libero")
+        for nome, imp, prof, waz in liberi:
+            print(f"  {nome:<{largo}}{prof:<16}{'—':>16}{euro(imp):>12}  capitale libero")
         if CAPITALE_LIBERO_SPLIT:
             print(f"\nCAPITALE LIBERO: {euro(surplus)} ({numero(surplus/capitale*100)}% del capitale), diviso tra gli")
             print("  obiettivi di lungo termine qui sopra. È la parte che pesa di più sull'aggregato:")

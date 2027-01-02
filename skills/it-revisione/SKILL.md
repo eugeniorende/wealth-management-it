@@ -2,7 +2,7 @@
 name: it-revisione
 description: "Revisione periodica personale della situazione finanziaria complessiva: il livello di sintesi che tiene insieme pensione, obiettivi, fiscalità e allocazione. Usa questa skill quando l'utente vuole «fare il punto», chiede una revisione annuale o di fine anno, dice «come sta andando il mio piano», «rivediamo il portafoglio», «check-up finanziario», «tiriamo le somme», o a novembre-dicembre vuole una verifica complessiva prima del 31/12; anche per l'Investment Policy Statement (IPS), il cruscotto patrimoniale e quello grafico del piano. È la skill di orchestrazione: non ricalcola le proiezioni delle altre, le richiama e le sintetizza in un quadro unico con azioni prioritizzate e un report. Si appoggia a `it-pianificazione` e `it-pianificazione-autonomi` (gap previdenziale), `it-pianificazione-obiettivi` (avanzamento), `it-tax-optimization` (minusvalenze di fine anno) e `it-rebalance` (deriva dell'allocazione). NON è consulenza finanziaria, fiscale o previdenziale: rinvia a un professionista abilitato."
 metadata:
-  version: "0.15"
+  version: "0.16"
 ---
 
 # Revisione periodica personale
@@ -161,6 +161,8 @@ Ogni cella di input del cruscotto ha una fonte precisa. Dove la fonte è uno scr
 | Look-through | `look-through-portafoglio.py --json` (it-pianificazione-obiettivi), con `--composizione` e `--posizioni` dal `--json` di `importa-estratto-broker.py` | `settori[]`, `paesi[]`, `regioni[]`, `valute[]` e `titoli[]` (`nome`, `peso` sulla parte coperta) con `copertura` accanto; `quota_euro` (peso dell'euro sulla parte coperta dalle valute, `null` se nessuna posizione le ha); `quota_primi_titoli` (un minimo); `senza_composizione[]` per nome | report, nessuna cella: fotografia delle composizioni alla data dei file |
 | Protezione | `fabbisogno-protezione.py --json` (it-pianificazione-obiettivi), salvato come `protezione-esito.json` (`protezione.json` è il suo `--dati`) | `persone[].morte.oggi.reddito_perso.fabbisogno` e `persone[].invalidita.oggi.reddito_perso.fabbisogno`, con la seconda misura in `oggi.bisogni.fabbisogno` (`bisogni` è `null` se le spese non sono dichiarate); di ogni evento `forma.picco`, `forma.eta_picco`, `forma.eta_esaurimento` e `forma.primo_anno_scoperto` (anni da oggi, `0` è quest'anno); `fisco.contribuenti[].detrazione` e `.detrazione_utilizzabile`. Un evento `null` non ha fabbisogno da calcolare | report, sezione 3: nessuna cella. Il capitale che mancherebbe non è un'indicazione a stipulare o cambiare una polizza, e non è consulenza |
 | Confronto | `genera-cruscotto.py --precedente … --json` (it-revisione) | `confronto.voci[]` (`prima`, `ora`, `delta`) e `confronto.obiettivi[]` (`stato`, `probabilita`, `gia` accumulato, `versamento`: `versamento` è il versamento mensile con confidenza, non quello deterministico); il `delta` di una quota è una frazione, nel report si scrive in punti percentuali | report, sezioni 1-3: nessuna cella |
+
+Un obiettivo con `coperto_oggi` vero nel JSON del Monte Carlo è una riserva permanente già piena: la sua `probabilita_successo` dice solo se resta al passo con l'inflazione, quindi nella sintesi si riporta come coperta e non entra nella probabilità minima degli essenziali (il cruscotto fa lo stesso).
 
 Le chiavi dei JSON sono quelle scritte dagli script alla data di questa versione; `--help` di ogni script elenca anche le chiavi che legge con `--from`.
 
