@@ -28,9 +28,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.PROJECT_TOKEN }}
           PROJECT_NUMBER: ${{ vars.PROJECT_NUMBER }}
-          URL: ${{ github.event.issue.html_url || github.event.pull_request.html_url }}
-        # «@me» è il titolare del token: evita la ricerca del tipo di proprietario, che con un token
-        # senza i permessi giusti falliva con il messaggio fuorviante «unknown owner type».
+          NODO: ${{ github.event.issue.node_id || github.event.pull_request.node_id }}
+        # GraphQL diretto: basta lo scope `project`. `gh project item-add` vuole anche `read:org` e
+        # `read:discussion`, e senza dava «unknown owner type». Il Project è quello del titolare del token.
         run: |
           gh api user --jq '"token di: " + .login'
-          gh project item-add "$PROJECT_NUMBER" --owner "@me" --url "$URL"
+          PROGETTO=$(gh api graphql -F numero="$PROJECT_NUMBER" \
+            -f query='query($numero: Int!) { viewer { projectV2(number: $numero) { id } } }' \
+            --jq '.data.viewer.projectV2.id')
+          gh api graphql -f progetto="$PROGETTO" -f nodo="$NODO" \
+            -f query='mutation($progetto: ID!, $nodo: ID!) { addProjectV2ItemById(input: {projectId: $progetto, contentId: $nodo}) { item { id } } }' \
+            --jq '"aggiunto: " + .data.addProjectV2ItemById.item.id'
